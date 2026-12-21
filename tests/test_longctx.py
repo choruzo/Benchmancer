@@ -1,6 +1,8 @@
 """M09: long-context and instruction-following suite, offline."""
 
 import json
+import tempfile
+from pathlib import Path
 import re
 import unittest
 
@@ -8,7 +10,7 @@ from benchmancer import longctx as L
 from benchmancer.longctx import BY_ID, FIXTURES, grade, make
 from benchmancer.suites import Backend
 
-PINNED = "db0eefa72b3697c561aeee5bb453cf850703f418eb96539466221ee9d9ee7b81"
+PINNED = "bc145469af914dd754ecda11451a704da96d07c562c228e8f2b6ac97481e29b8"
 
 
 def text_of(variant):
@@ -193,6 +195,61 @@ class Accounting(unittest.TestCase):
         self.assertNotIn("raw", L.public(rows[0]))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             L.report(rows + rows[:1])
+
+
+class CodexRegressions(unittest.TestCase):
+    """Findings of the Codex review on #21."""
+
+    def test_source_fixture_does_not_forbid_the_source(self):
+        for lang in L.LANGS:
+            variant = make(BY_ID["l20-fuente"], lang, 40, 0.5)
+            final = variant.messages[-1]["content"]
+            self.assertNotIn("exactamente", final)
+            self.assertNotIn("exactly", final)
+        plain = make(BY_ID["l01-codigo"], "es", 40, 0.5)
+        self.assertIn("exactamente", plain.messages[-1]["content"])
+
+    def test_unexpected_keys_fail_the_format(self):
+        variant = make(BY_ID["l01-codigo"], "es", 40, 0.5)
+        graded = grade(variant, json.dumps(dict(variant.expected, notas="extra")))
+        self.assertEqual((graded["category"], graded["reasons"]), ("format", ["unexpected_keys"]))
+        notes = make(BY_ID["l21-sin-notas"], "es", 40, 0.5)
+        self.assertEqual(grade(notes, json.dumps(dict(notes.expected, notas="x")))["category"], "instruction")
+        source = make(BY_ID["l20-fuente"], "es", 40, 0.5)
+        self.assertEqual(grade(source, json.dumps(source.expected))["category"], "pass")
+
+    def test_calibrate_defaults_skip_targets_without_room(self):
+        calls = []
+
+        def transport(path, payload):
+            if path == "/tokenize":
+                calls.append(1)
+                return {"count": sum(len(m["content"]) for m in payload["messages"]) // 4}
+            raise AssertionError(path)
+        import benchmancer.suites as suites
+        original = suites.Backend.post
+        suites.Backend.post = lambda self, path, payload: transport(path, payload)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                out = Path(tmp) / "units.json"
+                self.assertEqual(L.main(["calibrate", "--url", "http://x", "--model", "m", "--out", str(out)]), 0)
+                units = json.loads(out.read_text())["units"]
+        finally:
+            suites.Backend.post = original
+        self.assertNotIn("4096", units)
+        self.assertEqual(sorted(map(int, units)), [t for t in L.TARGETS if t > 4096])
+
+    def test_rows_carry_the_suite_digest(self):
+        variant = make(BY_ID["l01-codigo"], "es", 40, 0.5)
+
+        def transport(path, payload):
+            if path == "/tokenize":
+                return {"count": 100}
+            return {"choices": [{"message": {"content": json.dumps(variant.expected)}, "finish_reason": "stop"}]}
+        row = L.attempt(variant, Backend(None, "m", {}, transport=transport), target=4096, max_context=8192,
+                        context_source="props", reserve=512)
+        self.assertEqual(L.public(row)["suite_sha256"], L.SUITE_SHA256)
+        self.assertEqual(L.SUITE_SHA256, PINNED)
 
 
 class ReviewRegressions(unittest.TestCase):

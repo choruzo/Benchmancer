@@ -66,6 +66,11 @@ INTRO = T("A continuación tienes {n} documentos internos. Cada uno empieza con 
 FORMAT = T("Responde solo con un objeto JSON con exactamente estas claves: {keys}. Sin texto adicional ni bloques "
            "de código.",
            "Answer only with a JSON object with exactly these keys: {keys}. No extra text and no code fences.")
+# When an earlier instruction adds a key, the final question must not forbid it: it lists the keys it needs
+# without claiming they are the only ones, so the fixture measures retention, not conflict resolution.
+FORMAT_OPEN = T("Responde solo con un objeto JSON que incluya estas claves: {keys}. Sin texto adicional ni bloques "
+                "de código.",
+                "Answer only with a JSON object that includes these keys: {keys}. No extra text and no code fences.")
 ACK = T("Entendido.", "Understood.")
 RECEIVED = T("Documentos recibidos.", "Documents received.")
 
@@ -445,11 +450,12 @@ def make(fixture, lang, units, depth=None, seed=17):
         docs.insert(positions[n], f"[{needle_ids[n]}] {built.needles[n]}")
     expected = dict(built.expected)
     keys = list(expected)  # the keys requested by the final question
+    fmt = FORMAT_OPEN if built.sources else FORMAT
     if built.sources:
         # Added only by the earlier instruction, so its absence is an instruction failure, not a format one.
         expected["fuente"] = needle_ids[built.sources[0]]
     body = INTRO[lang].format(n=len(docs)) + "\n\n" + "\n".join(docs) + "\n\n" + built.question + "\n" + \
-        FORMAT[lang].format(keys=", ".join(keys))
+        fmt[lang].format(keys=", ".join(keys))
     messages = []
     check = None
     if built.instruction:
@@ -459,7 +465,7 @@ def make(fixture, lang, units, depth=None, seed=17):
         if after:
             messages += [{"role": "user", "content": INTRO[lang].format(n=len(docs)) + "\n\n" + "\n".join(docs)},
                          {"role": "assistant", "content": RECEIVED[lang]}]
-            body = " ".join(after) + "\n" + built.question + "\n" + FORMAT[lang].format(keys=", ".join(keys))
+            body = " ".join(after) + "\n" + built.question + "\n" + fmt[lang].format(keys=", ".join(keys))
     messages.append({"role": "user", "content": body})
     return Variant(fixture, lang, units, depth, seed, messages, expected, built.evidence, built.derived, check,
                    positions, needle_ids, keys)
@@ -480,6 +486,9 @@ def variant_sha256(variant, settings):
 def suite_digest(seed=17, units=40):
     return digest([SUITE, VERSION, [[make(f, lang, units, d, seed).messages for lang in LANGS for d in DEPTHS[:1]]
                                     for f in FIXTURES]])
+
+
+SUITE_SHA256 = None  # set below, once every fixture is defined
 
 
 def hidden_values(variant):
@@ -516,6 +525,12 @@ def grade(variant, text, finish=None):
         record["category"], record["reasons"] = "instruction", [variant.check]
         # Instruction failures take precedence. Keep the content grade so the report can separate them.
         record["diagnostics"]["content"] = content["category"]
+        return record
+    unexpected = sorted(set(answer) - set(variant.expected))
+    if unexpected:
+        # The prompt asks for exactly these keys: anything else breaks the output contract.
+        record["category"], record["reasons"] = "format", ["unexpected_keys"]
+        record["diagnostics"]["unexpected"] = unexpected[:10]
         return record
     record["category"] = content["category"]
     record["reasons"] = [] if content["category"] == "pass" else [content["category"]]
@@ -583,7 +598,8 @@ OVERFLOW = re.compile(r"(context|n_ctx|prompt)[^.]{0,60}(exceed|too long|too man
 
 def unsupported(fixture, lang, target, depth, backend, *, max_context, context_source, reserve, label=""):
     """Row for a target that calibration could not fit: reported, never sent, never counted as wrong."""
-    return {"suite": SUITE, "version": VERSION, "fixture": fixture.id, "kind": fixture.kind, "lang": lang,
+    return {"suite": SUITE, "version": VERSION, "suite_sha256": SUITE_SHA256, "fixture": fixture.id,
+            "kind": fixture.kind, "lang": lang,
             "target": target, "units": None, "depth": depth if fixture.sweep else "spread", "positions": [],
             "seed": None, "model": backend.model, "label": label, "settings": backend.settings,
             "max_context": max_context, "context_source": context_source, "reserve": reserve,
@@ -592,7 +608,7 @@ def unsupported(fixture, lang, target, depth, backend, *, max_context, context_s
 
 
 def attempt(variant, backend, *, target, max_context, context_source, reserve, label=""):
-    row = {"suite": SUITE, "version": VERSION, "fixture": variant.fixture.id, "kind": variant.fixture.kind,
+    row = {"suite": SUITE, "version": VERSION, "suite_sha256": SUITE_SHA256, "fixture": variant.fixture.id, "kind": variant.fixture.kind,
            "lang": variant.lang, "target": target, "units": variant.units, "depth": variant.depth,
            "positions": variant.positions, "seed": variant.seed, "model": backend.model, "label": label,
            "settings": backend.settings, "max_context": max_context, "context_source": context_source,
@@ -637,7 +653,7 @@ def plan(units_by_target, langs=LANGS, fixtures=FIXTURES, depths=DEPTHS, seed=17
                     yield target, lang, fixture, depth, make(fixture, lang, units, depth, seed) if units else None
 
 
-PUBLIC = ("suite", "version", "fixture", "kind", "lang", "target", "units", "depth", "positions", "seed", "model",
+PUBLIC = ("suite", "version", "suite_sha256", "fixture", "kind", "lang", "target", "units", "depth", "positions", "seed", "model",
           "label", "settings", "max_context", "context_source", "reserve", "variant_sha256", "prompt_tokens_counted",
           "count_method", "truncated", "category", "reasons", "finish", "usage", "seconds")
 
@@ -715,7 +731,7 @@ def main(argv=None):
     cal = sub.add_parser("calibrate", help="Filler units per language and target with one tokenizer")
     cal.add_argument("--url", required=True)
     cal.add_argument("--model", required=True)
-    cal.add_argument("--targets", type=int, nargs="+", default=list(TARGETS))
+    cal.add_argument("--targets", type=int, nargs="+", help="Default: every standard target above the reserve")
     cal.add_argument("--reserve", type=int, default=4096)
     cal.add_argument("--out", required=True, help="New JSON file with the units")
     go = sub.add_parser("run", help="Run the variants against a Chat Completions server")
@@ -741,6 +757,8 @@ def main(argv=None):
         backend = Backend(args.url, args.model, {})
         _, method = backend.tokens({"messages": [{"role": "user", "content": "hola"}]})
         count = (lambda payload: backend.tokens(payload)[0]) if method else estimate
+        if args.targets is None:
+            args.targets = [t for t in TARGETS if t > args.reserve]
         if any(t <= args.reserve for t in args.targets):
             parser.error("every target must exceed the reserve")
         units = {str(t): {lang: calibrate(count, lang, t, args.reserve) for lang in LANGS} for t in args.targets}
@@ -777,6 +795,9 @@ def main(argv=None):
             return 2
     return 0
 
+
+
+SUITE_SHA256 = suite_digest()
 
 if __name__ == "__main__":
     raise SystemExit(main())
