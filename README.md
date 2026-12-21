@@ -1,18 +1,4 @@
-# Benchmancer
-
-```text
-+---------------------------------------------------------------------+
-|                                                                     |
-|  ####  ##### #   #  #### #   # #   #  ###  #   #  #### ##### ####   |
-|  #   # #     ##  # #     #   # ## ## #   # ##  # #     #     #   #  |
-|  ####  ####  # # # #     ##### # # # ##### # # # #     ####  ####   |
-|  #   # #     #  ## #     #   # #   # #   # #  ## #     #     #  #   |
-|  ####  ##### #   #  #### #   # #   # #   # #   #  #### ##### #   #  |
-|                                                                     |
-|           B E Y O N D   T O K E N S   P E R   S E C O N D           |
-|                                                                     |
-+---------------------------------------------------------------------+
-```
+# ![Benchmancer — Beyond tokens per second.](assets/benchmancer-banner.webp)
 
 Benchmancer is an open-source, inference-engine-agnostic framework designed to evaluate local LLM agents beyond traditional tokens-per-second benchmarks.
 
