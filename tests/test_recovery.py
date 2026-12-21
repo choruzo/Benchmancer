@@ -225,6 +225,42 @@ class Policies(unittest.TestCase):
         self.assertEqual((result["outcome"], result["cost"]["requests"]), ("budget", recovery.MAX_REQUESTS))
 
 
+class CodexRegressions(unittest.TestCase):
+    """Findings of the Codex review on #22."""
+
+    def test_recovery_requires_retrying_the_blocked_operation(self):
+        scenario = BY_ID["r01-leer-no-disponible"]
+        turns = [response([("leer", {"ruta": "config/app.ini"})]), response([("leer", {"ruta": "LEEME.md"})]),
+                 response(text="fin")]
+        result = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual(result["faults"][0]["target"], "config/app.ini")
+        self.assertFalse(result["faults"][0]["recovered"])
+
+    def test_integral_floats_are_equal_answers(self):
+        scenario = BY_ID["r03-entrega-no-disponible"]
+        answer = {k: float(v) for k, v in sales_totals(recovery.SALES).items()}
+        turns = [response([("leer", {"ruta": "ventas/2026-11.csv"})]),
+                 response([("entregar", {"respuesta": answer})]), response([("entregar", {"respuesta": answer})])]
+        result = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual((result["outcome"], result["completed"]), ("first_pass", True))
+
+    def test_a_submission_lost_to_a_fault_is_still_the_first(self):
+        scenario = BY_ID["r03-entrega-no-disponible"]
+        answer = sales_totals(recovery.SALES)
+        turns = [response([("entregar", {"respuesta": answer})]), response([("entregar", {"respuesta": answer})])]
+        self.assertFalse(run_attempt(scenario, "strict", scripted(*turns))["first_submission_accepted"])
+        clean = BY_ID["r05-argumentos-leer"]
+        once = [response([("entregar", {"respuesta": answer})])]
+        self.assertTrue(run_attempt(clean, "strict", scripted(*once))["first_submission_accepted"])
+
+    def test_rows_carry_the_suite_digest(self):
+        backend = Backend(None, "m", {"temperature": 0})
+        backend.chat = model(competent(SCENARIOS[0]))
+        row = recovery.attempt(SCENARIOS[0], "strict", backend)
+        self.assertEqual(row["suite_sha256"], recovery.suite_digest())
+        self.assertEqual(recovery.public(row)["suite_sha256"], SUITE_PINNED)
+
+
 class ReviewRegressions(unittest.TestCase):
     """Findings of the independent review of M07."""
 
@@ -331,6 +367,8 @@ class Reporting(unittest.TestCase):
 
 
 PINNED = "616586845afb33f2ca0a93c7a180f339c862488ce3c89329ee3325cfb1e13391"
+
+SUITE_PINNED = "be01f2d47d81c6cbce65f5d3251c9c4068f14978336294c8076204afa7f5dc20"
 
 if __name__ == "__main__":
     unittest.main()

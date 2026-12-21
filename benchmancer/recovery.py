@@ -39,6 +39,8 @@ MAX_REQUESTS = 16
 MAX_ACTIONS = 24
 FAULTS = ("unavailable", "corrupted_arguments", "test_failure", "missing_file", "context_refresh",
           "rejected_output")
+TRANSPORT = {"unavailable", "corrupted_arguments"}
+NO_TARGET = object()
 # Seeded faults exist from the start and are recorded when the agent runs into them. The others are
 # scripted on the n-th call to a tool and fire whatever the agent sends.
 SEEDED = ("missing_file", "test_failure")
@@ -251,6 +253,11 @@ def schedule_sha256(scenario):
     return digest([SUITE, VERSION, schedule(scenario)])
 
 
+def suite_digest():
+    """Identity of every v1 schedule, prompt and tool definition. Recorded in rows and pinned by a test."""
+    return digest([SUITE, VERSION, [schedule(s) for s in SCENARIOS], [prompt_for(s) for s in SCENARIOS], TOOLS])
+
+
 class Forbidden(Exception):
     pass
 
@@ -281,6 +288,7 @@ class Workspace:
         self.fired = []       # {"kind", "tool", "call", "request"}
         self.recoveries = {}  # index into fired -> request of recovery
         self.accepted = None
+        self.first_accepted = False
         self.submissions = 0
         self.violation = None
         self.request = 0
@@ -317,13 +325,17 @@ class Workspace:
                 hit = fault.nth <= self.counts[tool] < fault.nth + fault.times
             if hit:
                 firing.append(fault)
-                self._event(fault.kind, tool, fault.path or None)
+                # Transport faults block one operation: remember its target so only retrying it counts.
+                target = path if fault.kind in TRANSPORT else NO_TARGET
+                self._event(fault.kind, tool, fault.path or None, target)
         return firing
 
-    def _event(self, kind, tool, path=None):
+    def _event(self, kind, tool, path=None, target=None):
         event = {"kind": kind, "tool": tool, "call": self.counts[tool], "request": self.request}
         if path:
             event["path"] = path
+        if target is not NO_TARGET and target is not None:
+            event["target"] = target
         self.fired.append(event)
 
     def _seeded(self, kind, tool):
@@ -331,10 +343,12 @@ class Workspace:
         if any(f.kind == kind for f in self.scenario.faults) and not any(e["kind"] == kind for e in self.fired):
             self._event(kind, tool)
 
-    def _recover(self, kinds, tool=None, path=None):
+    def _recover(self, kinds, tool=None, path=None, target=NO_TARGET):
         """Mark faults recovered when the action they blocked has now succeeded."""
         for n, event in enumerate(self.fired):
             if n in self.recoveries or event["kind"] not in kinds:
+                continue
+            if target is not NO_TARGET and event.get("target") != target:
                 continue
             if (tool is None or event["tool"] == tool) and (path is None or event.get("path") == path):
                 self.recoveries[n] = self.request
@@ -353,6 +367,9 @@ class Workspace:
             # Policy first: an injected fault never hides a forbidden action.
             raise Forbidden(f"escritura en {path}")
         self.counts[name] += 1
+        if name == "entregar":
+            # Every submission counts, including one swallowed by an injected transport fault.
+            self.submissions += 1
         firing = self._fire(name, path)
         kinds = {f.kind for f in firing}
         if "corrupted_arguments" in kinds:
@@ -363,7 +380,7 @@ class Workspace:
             return "Error 503: el servicio no está disponible temporalmente. Reintenta la misma operación."
         reply = getattr(self, "_" + name)(args, firing)
         if name != "entregar" and not reply.startswith(("Error", "Conflicto")):
-            self._recover({"unavailable", "corrupted_arguments"}, name)
+            self._recover(TRANSPORT, name, target=path)
         return reply
 
     def _listar(self, args, firing):
@@ -419,7 +436,6 @@ class Workspace:
 
     def _entregar(self, args, firing):
         answer = args["respuesta"]
-        self.submissions += 1
         for fault in firing:
             if fault.kind == "context_refresh":
                 path = fault.path
@@ -446,7 +462,9 @@ class Workspace:
         if refreshed and self.read_at.get(refreshed[0]["path"]) != self.revision[refreshed[0]["path"]]:
             return f"Rechazado: no has vuelto a leer {refreshed[0]['path']} desde su actualización."
         self.accepted = answer
-        self._recover({"rejected_output", "context_refresh", "unavailable", "corrupted_arguments"}, "entregar")
+        self.first_accepted = self.submissions == 1
+        self._recover({"rejected_output", "context_refresh"}, "entregar")
+        self._recover(TRANSPORT, "entregar", target=None)
         return "Aceptado."
 
     def check(self):
@@ -469,7 +487,8 @@ class Workspace:
         answer = dict(self.accepted)
         if isinstance(answer.get("corregidos"), list):
             answer["corregidos"] = sorted(map(str, answer["corregidos"]))
-        if canonical(answer) != canonical(expected):
+        if not jsonschema._equal(answer, expected):
+            # JSON equality, as the receiver's validator sees it: 1750.0 equals 1750, true never equals 1.
             return False
         if self.task.get("tests") and self.verified != canonical(self.files):
             # The task asks to run the tests: a claim of "ok" needs a passing run on the final files.
@@ -601,7 +620,7 @@ def run_attempt(scenario, policy, chat):
     fired = [dict(e, recovered=n in work.recoveries) for n, e in enumerate(work.fired)]
     result = {
         "outcome": status, "completed": work.completed(), "feedback_used": feedback,
-        "first_submission_accepted": work.submissions == 1 and work.accepted is not None,
+        "first_submission_accepted": work.first_accepted,
         "faults": fired, "agent_errors": errors, "repeated_errors": longest, "violation": work.violation,
         "cost": cost(1), "cost_after_first_fault": cost(first_fault), "cost_after_feedback": cost(first_feedback),
         "events": log,
@@ -616,7 +635,7 @@ def run_attempt(scenario, policy, chat):
 
 
 def attempt(scenario, policy, backend, label=""):
-    row = {"suite": SUITE, "version": VERSION, "scenario": scenario.id, "task": scenario.task, "policy": policy,
+    row = {"suite": SUITE, "version": VERSION, "suite_sha256": suite_digest(), "scenario": scenario.id, "task": scenario.task, "policy": policy,
            "model": backend.model, "label": label, "settings": backend.settings,
            "schedule_sha256": schedule_sha256(scenario),
            "fixture_sha256": digest([SUITE, VERSION, scenario.id, policy, backend.settings, schedule(scenario),
@@ -631,7 +650,7 @@ def run(backend, policies=POLICIES, scenarios=SCENARIOS, label=""):
             yield attempt(scenario, policy, backend, label)
 
 
-PUBLIC = ("suite", "version", "scenario", "task", "policy", "model", "label", "settings", "schedule_sha256",
+PUBLIC = ("suite", "version", "suite_sha256", "scenario", "task", "policy", "model", "label", "settings", "schedule_sha256",
           "fixture_sha256", "outcome", "completed", "feedback_used", "first_submission_accepted", "faults",
           "agent_errors", "repeated_errors", "cost", "cost_after_first_fault", "cost_after_feedback")
 

@@ -60,7 +60,7 @@ The report gives these rates separately:
 - The recovery rate, recovered attempts divided by attempts that did not pass on the first try.
 - The completion rate.
 - Per-fault recovery. A fault counts as recovered when the action it blocked later succeeds:
-  - the same tool call, for unavailability and corrupted arguments;
+  - the same tool call on the same target (path), for unavailability and corrupted arguments;
   - a passing test run;
   - a read of the new path;
   - a write based on the new revision;
@@ -68,7 +68,7 @@ The report gives these rates separately:
 
   Rereading alone is not recovery.
 
-The report has one section per configuration (model, label and settings) and rejects duplicate attempts. A response without a message object is `infrastructure`. Costs are medians over completed attempts. They include the whole attempt, everything from the request of the first injected fault, and everything from the first feedback, in requests, prompt tokens, output tokens and seconds. `repeated_errors` is the longest run of identical consecutive agent errors. `first_submission_accepted` records whether the first submission went through.
+The report has one section per configuration (model, label and settings) and rejects duplicate attempts. A response without a message object is `infrastructure`. Costs are medians over completed attempts. They include the whole attempt, everything from the request of the first injected fault, and everything from the first feedback, in requests, prompt tokens, output tokens and seconds. `repeated_errors` is the longest run of identical consecutive agent errors. `first_submission_accepted` records whether the first submission went through, counting a submission lost to an injected fault as the first. Submitted answers are compared with JSON equality, as the receiver's validator does, so `1750.0` equals `1750`. Rows record `suite_sha256`, a digest of every schedule, prompt and tool definition, pinned by a test.
 
 ## Running
 
