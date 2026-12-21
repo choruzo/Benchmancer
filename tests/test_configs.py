@@ -191,7 +191,8 @@ class Statistics(unittest.TestCase):
         low, high = r["ci95"]
         self.assertTrue(0 < low < r["difference"] < high)
         self.assertEqual(r, paired(outcomes, "a", "b", 2, seed=1))
-        self.assertLess(r["mcnemar_p"], 0.001)
+        self.assertEqual((r["cases"], r["case_only_b"]), (20, 6))
+        self.assertAlmostEqual(r["mcnemar_p"], 2 / 64)  # six discordant cases, not twelve pairs
 
 
 class Analysis(unittest.TestCase):
@@ -214,6 +215,7 @@ class Analysis(unittest.TestCase):
             text = configs.analyze(B50, index, root)
             self.assertIn("## Presupuesto controlado", text)
             self.assertIn("| reasoning | matched | base → no-reasoning | 12 | 6 | 4 | 0 | 2 | 83% | 50% | -33% ", text)
+            self.assertIn("| 2/0 | 0.500 | 0 |", text)
             self.assertIn("| kv-q8 | 2 | 8 |", text)
             self.assertNotIn("Reloj fijo", text)
             with self.assertRaisesRegex(ValueError, "different manifest"):
@@ -222,6 +224,18 @@ class Analysis(unittest.TestCase):
                                                                "suite_sha256": "other"}) + "\n")
             with self.assertRaisesRegex(ValueError, "suite digest"):
                 configs.analyze(B50, index, root)
+
+
+class Published(unittest.TestCase):
+    def test_b50_analysis_is_reproducible(self):
+        run = ROOT / "results/m10-b50/2026-12-21"
+        manifest = json.loads((run / "manifest.json").read_text())
+        index = json.loads((run / "index.json").read_text())
+        self.assertEqual(manifest, B50)
+        self.assertEqual(configs.analyze(manifest, index, run), (run / "analysis.md").read_text())
+        rows = [json.loads(line) for path in run.glob("attempts-*.jsonl") for line in path.read_text().splitlines()]
+        self.assertEqual(len(rows), 264)
+        self.assertFalse(any("raw" in row for row in rows))
 
 
 class Historical(unittest.TestCase):

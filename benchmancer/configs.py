@@ -334,6 +334,7 @@ def paired(outcomes, a, b, repeats, seed=0, resamples=2000):
     cases = sorted({k for (c, _, k) in outcomes if c in (a, b)}, key=canonical)
     table = Counter()
     by_case = defaultdict(list)
+    votes = defaultdict(lambda: [0, 0, 0])  # per case: passes of a, passes of b, scored repeats
     missing = 0
     for case in cases:
         for repeat in range(repeats):
@@ -343,13 +344,26 @@ def paired(outcomes, a, b, repeats, seed=0, resamples=2000):
                 continue
             table[x, y] += 1
             by_case[case].append(int(y) - int(x))
+            votes[case][0] += x
+            votes[case][1] += y
+            votes[case][2] += 1
+    # Repeats of one case are not independent: the exact test runs on cases, each decided by the majority of
+    # its repeats. A tie within a case counts as no preference.
+    discordant = Counter()
+    for pa, pb, n_case in votes.values():
+        wa, wb = 2 * pa > n_case, 2 * pb > n_case
+        ta, tb = 2 * pa == n_case, 2 * pb == n_case
+        if not (ta or tb) and wa != wb:
+            discordant["a" if wa else "b"] += 1
     n = sum(table.values())
     result = {"pairs": n, "missing": missing, "both_pass": table[True, True], "only_a": table[True, False],
               "only_b": table[False, True], "both_fail": table[False, False],
               "rate_a": (table[True, True] + table[True, False]) / n if n else None,
               "rate_b": (table[True, True] + table[False, True]) / n if n else None}
     result["difference"] = (result["rate_b"] - result["rate_a"]) if n else None
-    result["mcnemar_p"] = mcnemar(table[True, False], table[False, True])
+    result["cases"] = len(votes)
+    result["case_only_a"], result["case_only_b"] = discordant["a"], discordant["b"]
+    result["mcnemar_p"] = mcnemar(discordant["a"], discordant["b"])
     clusters = list(by_case.values())
     if len(clusters) >= 2:
         rng = random.Random(seed)
@@ -401,8 +415,8 @@ def analyze(manifest, index, root):
             continue
         out += [f"## {titles[mode]}", "",
                 "| Comparación | Tipo | A → B | Pares | Ambas bien | Solo A | Solo B | Ambas mal | Tasa A | Tasa B | "
-                "Diferencia B − A [IC 95 %] | McNemar p | Sin puntuar |",
-                "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|"]
+                "Diferencia B − A [IC 95 %] | Casos discordantes A/B | McNemar p (casos) | Sin puntuar |",
+                "|---|---|---|---:|---:|---:|---:|---:|---:|---:|---|---:|---:|---:|"]
         notes = []
         for comparison in modes[mode]:
             for a, b in comparison["pairs"]:
@@ -411,10 +425,11 @@ def analyze(manifest, index, root):
                            f"{r['both_pass']} | {r['only_a']} | {r['only_b']} | {r['both_fail']} | "
                            f"{_pct(r['rate_a'])} | {_pct(r['rate_b'])} | "
                            f"{'—' if r['difference'] is None else format(r['difference'], '+.0%')} "
-                           f"{_interval(r['ci95'])} | {r['mcnemar_p']:.3f} | {r['missing']} |")
-                if r["only_a"] + r["only_b"] < 6:
-                    notes.append(f"{comparison['id']} ({a} → {b}): solo {r['only_a'] + r['only_b']} pares discordantes; "
-                                 "la prueba tiene muy poca potencia.")
+                           f"{_interval(r['ci95'])} | {r['case_only_a']}/{r['case_only_b']} | {r['mcnemar_p']:.3f} | "
+                           f"{r['missing']} |")
+                if r["case_only_a"] + r["case_only_b"] < 6:
+                    notes.append(f"{comparison['id']} ({a} → {b}): solo {r['case_only_a'] + r['case_only_b']} casos "
+                                 "discordantes; la prueba tiene muy poca potencia.")
             if comparison["kind"] == "native":
                 notes.append(f"{comparison['id']}: comparación nativa, cada configuración con sus valores por defecto. "
                              "Describe diferencias, no el efecto de un factor.")

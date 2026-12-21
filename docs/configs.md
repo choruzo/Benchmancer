@@ -61,12 +61,16 @@ For each pair it reports these values over (case, repeat) pairs scored in both c
 - the counts of both passing, only A, only B and both failing;
 - the pass rates and their difference;
 - a 95 % cluster-bootstrap interval that resamples cases, so repeats of one case stay together and are not counted as independent;
-- the exact two-sided McNemar p-value on the discordant pairs;
+- the exact two-sided McNemar p-value on discordant cases. Each case is decided by the majority of its repeats, so repeats are never counted as independent evidence;
 - the number of pairs left unscored, for example unsupported features or infrastructure errors.
 
-With fewer than six discordant pairs, it warns that the test has very little power. Incidents, thermal pauses and the highest recorded temperature are totalled per configuration. Outcomes during incidents stay in the analysis. Unscored rows count as missing, never as passes or failures.
+With fewer than six discordant cases, it warns that the test has very little power. Incidents, thermal pauses and the highest recorded temperature are totalled per configuration. Outcomes during incidents stay in the analysis. Unscored rows count as missing, never as passes or failures.
 
 Supported suites are `contracts` (outcome per fixture and mode), `recovery` (completed per scenario and policy), `longctx` (pass per fixture, language, target and depth) and the original `matrix` (pass per case, with the effort fixed by the configuration).
+
+## Published validation run
+
+[results/m10-b50/2026-12-21](../results/m10-b50/2026-12-21/README.md) is a real same-model matched comparison on the Intel Arc Pro B50. It covers reasoning on and off and KV cache f16 and q8_0 for gemma-4-E4B, with 2 ABBA repeats and the contracts suite. A test regenerates its analysis.
 
 ## Historical runs
 
