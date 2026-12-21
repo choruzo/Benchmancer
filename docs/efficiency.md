@@ -11,7 +11,7 @@ python3 -m benchmancer.dashboard "$run/qwen4" "$run/nemochonk-nano" --out build-
 python3 -m benchmancer.dashboard "$run/qwen4" --out build-quality/qwen.html
 ```
 
-Supply one or more run directories, either original or filtered exports. Each needs scored attempts at both effort levels. The page compares the intersection of scored problems. Select a model, effort or family to change the comparison. The PNG button downloads the current comparison, including the sample size and scope. Include the quantization, engine revision and MTP setting in the matrix runner’s `--label`. The dashboard displays that label in the chart legend and the advanced metrics. Review it before sharing.
+Supply one or more run directories, either original or filtered exports. Each needs scored attempts at both effort levels. The page compares the intersection of scored problems. Select a model, effort or family to change the comparison. The PNG button downloads the current comparison, including the sample size and scope. Include the quantization, engine revision and MTP setting in the matrix runner’s `--label`. The dashboard displays that label in the chart legend, the advanced metrics and every PNG export, next to the run date. Review it before sharing.
 
 The page reads from top to bottom:
 

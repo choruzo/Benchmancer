@@ -380,13 +380,16 @@ function reportSVG(){
   });
  });
  y+=fh+18;
- const st=statusData(), sh=70+st.length*32+30;
- s+=panel(P,y,W-2*P,sh,"¿Por qué fallan?");
+ // Each row names the configuration and its label and date, so a shared
+ // image still identifies the quantization, engine revision and settings.
+ const st=statusData(), row=46, sh=70+st.length*row+30;
+ s+=panel(P,y,W-2*P,sh,"¿Por qué fallan? · configuraciones");
  st.forEach(({v,counts},i)=>{
-  const yy=y+52+i*32, x0=P+240, bw=W-2*P-300;
-  s+='<rect x="'+(P+20)+'" y="'+(yy+6)+'" width="10" height="10" rx="3" fill="'+colour(v.index)+'"/>'+txt(P+38,yy+16,short(configs[v.index]),{fill:t.fg,size:13});
-  let x=x0;for(const [k,n] of counts){const w=bw*n/v.n;s+='<rect x="'+x.toFixed(1)+'" y="'+yy+'" width="'+w.toFixed(1)+'" height="22" fill="'+statusInfo(k)[1]+'"/>';x+=w;}
-  s+=txt(W-P-20,yy+16,v.wins+"/"+v.n,{fill:t.fg,anchor:"end",weight:600,size:13});
+  const c=configs[v.index], yy=y+52+i*row, x0=P+400, bw=W-2*P-460, meta=metadata(c);
+  s+='<rect x="'+(P+20)+'" y="'+(yy+2)+'" width="10" height="10" rx="3" fill="'+colour(v.index)+'"/>'+txt(P+38,yy+12,short(c),{fill:t.fg,size:13,weight:600});
+  s+=txt(P+38,yy+30,meta.length>58?meta.slice(0,57)+"…":meta,{fill:t.muted,size:11.5});
+  let x=x0;for(const [k,n] of counts){const w=bw*n/v.n;s+='<rect x="'+x.toFixed(1)+'" y="'+(yy+4)+'" width="'+w.toFixed(1)+'" height="22" fill="'+statusInfo(k)[1]+'"/>';x+=w;}
+  s+=txt(W-P-20,yy+20,v.wins+"/"+v.n,{fill:t.fg,anchor:"end",weight:600,size:13});
  });
  let lx=P+20,ly=y+sh-22;
  for(const k of presentStatuses(st)){const name=statusInfo(k)[0], step=30+name.length*6.6;if(lx+step>W-P-10){lx=P+20;ly+=20;}s+='<rect x="'+lx+'" y="'+(ly-9)+'" width="10" height="10" rx="3" fill="'+statusInfo(k)[1]+'"/>'+txt(lx+15,ly,name,{fill:t.muted,size:12});lx+=step;}
