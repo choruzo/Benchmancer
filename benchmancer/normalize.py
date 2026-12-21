@@ -110,6 +110,12 @@ def extract(text):
                 return str(exc), "fenced", None
             except (ValueError, RecursionError):
                 return "malformed", "fenced", None
+        # An object outside the fences is another candidate, never ignored.
+        outside, _, value = _embedded(FENCE.sub("\n", body))
+        if outside == "ok":
+            values.append(value)
+        elif outside != "no_json":
+            return outside, "fenced", None
         return _single(values, "fenced")
     return _embedded(body)
 

@@ -46,8 +46,10 @@ def rubric_ref(rubric):
 
 
 def attempt_id(row):
-    """Opaque key for one attempt. Hashing hides identity from the review file name."""
-    parts = [row["case"], row.get("seed"), row.get("settings"), row["fixture_sha256"], row["model"], row["label"]]
+    """Opaque key for one attempt, bound to the reviewed answer so repeated runs never share reviews."""
+    answer = hashlib.sha256(final_answer(row).encode()).hexdigest()
+    parts = [row["case"], row.get("seed"), row.get("settings"), row["fixture_sha256"], row["model"], row["label"],
+             answer]
     return hashlib.sha256(canonical(parts).encode()).hexdigest()
 
 
@@ -94,7 +96,8 @@ def parse_judge(text, rubric):
         return abstain
     claims = value["claims"]
     if not isinstance(claims, list) or not all(
-        isinstance(c, dict) and c.keys() == {"criterion", "quote"} and c["criterion"] in rubric["criteria"]
+        isinstance(c, dict) and c.keys() == {"criterion", "quote"} and isinstance(c["criterion"], str)
+        and c["criterion"] in rubric["criteria"]
         and isinstance(c["quote"], str) for c in claims
     ):
         return abstain

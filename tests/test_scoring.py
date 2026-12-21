@@ -183,6 +183,7 @@ class Normalization(unittest.TestCase):
             "[" * 40 + "]" * 40: "too_deep",
             "```json\n{\"n\": 1}\n```\n```json\n{\"n\": 2}\n```": "ambiguous",
             "```json\n{\"n\": 1\n```": "malformed",
+            'Alternativa: {"n": 2}\n```json\n{"n": 1}\n```': "ambiguous",
         }
         for text, outcome in cases.items():
             result = self.grade(text)

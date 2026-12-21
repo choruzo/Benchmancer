@@ -60,6 +60,16 @@ class PublishedAudit(unittest.TestCase):
             (copy / "scores.jsonl").write_text("\n".join(lines) + "\n")
             with self.assertRaisesRegex(ValueError, "does not match"):
                 audit.overlay(copy)
+            # A field outside the fingerprint, such as patch_status, still invalidates the sidecar.
+            shutil.copy(MODELS[0] / "scores.jsonl", copy / "scores.jsonl")
+            audit.overlay(copy)
+            lines = (copy / "scores.jsonl").read_text().splitlines()
+            row = json.loads(lines[0])
+            self.assertEqual(row["patch_status"], "pass")
+            lines[0] = json.dumps(dict(row, patch_status="hidden_failed"))
+            (copy / "scores.jsonl").write_text("\n".join(lines) + "\n")
+            with self.assertRaisesRegex(ValueError, "does not match"):
+                audit.overlay(copy)
 
 
 class Classification(unittest.TestCase):

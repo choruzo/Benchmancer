@@ -67,8 +67,10 @@ class ReviewTests(unittest.TestCase):
                          "fail")
         self.assertEqual(review.parse_judge(judge_reply(FULL, critical=True)["choices"][0]["message"]["content"],
                                             RUBRIC)["decision"], "fail")
-        for bad in ("APROBADO", '{"decision": "pass"}', json.dumps({"abstain": False, "scores": dict(FULL, stock=3),
-                    "critical": False, "uncertainty": "low", "claims": [], "reason": ""})):
+        weird = {"abstain": False, "scores": FULL, "critical": False, "uncertainty": "low",
+                 "claims": [{"criterion": [], "quote": "x"}], "reason": ""}
+        for bad in ("APROBADO", '{"decision": "pass"}', json.dumps(weird), json.dumps({"abstain": False,
+                    "scores": dict(FULL, stock=3), "critical": False, "uncertainty": "low", "claims": [], "reason": ""})):
             self.assertEqual(review.parse_judge(bad, RUBRIC), {"decision": "abstain", "reason": "invalid_judge_output"})
         abstained = review.parse_judge(judge_reply({}, abstain=True)["choices"][0]["message"]["content"], RUBRIC)
         self.assertEqual(abstained["decision"], "abstain")
@@ -94,6 +96,10 @@ class ReviewTests(unittest.TestCase):
             log.write_text(lines[0].replace('"pass"', '"fail"') + "\n" + lines[1] + "\n")
             with self.assertRaisesRegex(ValueError, "altered"):
                 review.load(log)
+
+    def test_review_identity_follows_the_answer(self):
+        self.assertNotEqual(review.attempt_id(row("respuesta A")), review.attempt_id(row("respuesta B")))
+        self.assertEqual(review.attempt_id(row("respuesta A")), review.attempt_id(row("respuesta A")))
 
     def test_disagreement_and_abstention_are_unknown(self):
         candidate = row("x")

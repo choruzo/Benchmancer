@@ -105,7 +105,9 @@ def overlay(directory):
         return None
     data = json.loads(path.read_text())
     rows = scored(directory)
-    if data.get("version") != AUDIT_VERSION or data.get("run_sha256") != fingerprint(rows):
+    digest = hashlib.sha256((directory / "scores.jsonl").read_bytes()).hexdigest()
+    if (data.get("version") != AUDIT_VERSION or data.get("run_sha256") != fingerprint(rows)
+            or data.get("scores_sha256") != digest):
         raise ValueError(f"{path}: scoring sidecar does not match scores")
     if data["attempts"].keys() != rows.keys():
         raise ValueError(f"{path}: scoring sidecar does not cover every scored attempt")
