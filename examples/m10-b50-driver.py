@@ -70,15 +70,24 @@ def main(manifest_path, out_dir):
     if index["plan_sha256"] != configs.plan_sha256(manifest):
         raise SystemExit("index from another plan")
     done = {(b["config"], b["repeat"]) for b in index["blocks"]}
+    index.setdefault("failed", [])
     by_id = configs.config_map(manifest)
     for block in configs.plan(manifest):
         if (block["config"], block["repeat"]) in done:
             continue
         config = by_id[block["config"]]
         subset = config["metadata"]["suite"]["subset"]
-        path = f"{block['config']}-r{block['repeat']}.jsonl"
+        attempt = sum(f["config"] == block["config"] and f["repeat"] == block["repeat"] for f in index["failed"])
+        path = f"{block['config']}-r{block['repeat']}" + (f"-a{attempt}" if attempt else "") + ".jsonl"
         started = time.time()
-        start(config)
+        incidents = []
+        try:
+            start(config)
+        except RuntimeError as exc:
+            # The block never ran: recorded as an infrastructure failure and retried on the next invocation.
+            index["failed"].append(dict(block, path=None, incidents=[{"type": "infrastructure", "detail": str(exc)}]))
+            index_path.write_text(json.dumps(index, indent=2) + "\n")
+            raise SystemExit(f"server failed to start for {block}")
         before = temperature()
         run = subprocess.run(
             ["nice", sys.executable, "-m", "benchmancer.contracts", "run", "--url", URL, "--model", "gemma-4-e4b-b50",
@@ -86,14 +95,22 @@ def main(manifest_path, out_dir):
              "--modes", *subset["modes"], "--capabilities", *subset["capabilities"], "--out", str(out / path)],
             capture_output=True, text=True)
         after = temperature()
-        incidents = []
+        rows = [json.loads(line) for line in (out / path).read_text().splitlines()] if (out / path).exists() else []
+        broken = sum(r.get("outcome") == "infrastructure" for r in rows)
+        entry = dict(block, path=path, started=round(started), seconds=round(time.time() - started),
+                     temperature_c={"before": before, "after": after})
         if run.returncode:
-            incidents.append({"type": "infrastructure", "detail": run.stderr[-300:]})
-        index["blocks"].append(dict(block, path=path, incidents=incidents, started=round(started),
-                                    seconds=round(time.time() - started), temperature_c={"before": before,
-                                                                                         "after": after}))
+            # Stopped by repeated infrastructure errors: keep the partial file, record the failure, retry later.
+            entry["incidents"] = [{"type": "infrastructure", "detail": run.stderr[-300:], "rows": len(rows)}]
+            index["failed"].append(entry)
+            index_path.write_text(json.dumps(index, indent=2) + "\n")
+            raise SystemExit(f"block {block} failed; rerun to retry it")
+        if broken:
+            # Isolated infrastructure rows stay unscored and are counted as missing pairs, never rerun selectively.
+            incidents.append({"type": "infrastructure", "rows": broken})
+        index["blocks"].append(dict(entry, incidents=incidents))
         index_path.write_text(json.dumps(index, indent=2) + "\n")
-        print(block, run.returncode, round(time.time() - started), before, after, flush=True)
+        print(block, round(time.time() - started), before, after, flush=True)
 
 
 if __name__ == "__main__":

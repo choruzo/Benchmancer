@@ -49,7 +49,7 @@ class Manifests(unittest.TestCase):
         unknown = manifest_with(kv_q8=("hardware.driver", "unknown"))
         self.assertTrue(any("hardware.driver" in p for p in validate(unknown)))
         budget = manifest_with(kv_q8=("budget.mode", "wall_clock"))
-        self.assertTrue(any("mix wall-clock and controlled" in p for p in validate(budget)))
+        self.assertTrue(any("mixes wall-clock and controlled" in p for p in validate(budget)))
         two = copy.deepcopy(B50)
         two["comparisons"].append({"id": "both", "kind": "matched", "vary": ["reasoning"],
                                    "pairs": [["no-reasoning", "kv-q8"]]})
@@ -76,6 +76,99 @@ class Manifests(unittest.TestCase):
         shuffled = dict(copy.deepcopy(B50), design=dict(B50["design"], order="shuffled", repeats=4))
         self.assertEqual(plan(shuffled), plan(copy.deepcopy(shuffled)))
         self.assertNotEqual(configs.plan_sha256(B50), configs.plan_sha256(shuffled))
+
+
+class ReviewRegressions(unittest.TestCase):
+    """Findings of the independent review of M10."""
+
+    def test_launch_command_must_match_outside_the_factor_flags(self):
+        sneaky = copy.deepcopy(B50)
+        command = next(c for c in sneaky["configurations"] if c["id"] == "no-reasoning")["metadata"]["engine"]["command"]
+        command[command.index("-c") + 1] = "8192"
+        self.assertTrue(any("engine.command differs" in p for p in validate(sneaky)))
+        actual = manifest_with(no_reasoning=("context.actual", 1024))
+        self.assertTrue(any("context.actual is not known" in p or "context.actual differs" in p
+                            for p in validate(actual)))
+
+    def test_factor_levels_are_complete_and_agree_with_metadata(self):
+        missing = copy.deepcopy(B50)
+        del next(c for c in missing["configurations"] if c["id"] == "no-reasoning")["factors"]["reasoning"]
+        self.assertTrue(any("no level for factors ['reasoning']" in p for p in validate(missing)))
+        liar = copy.deepcopy(B50)
+        next(c for c in liar["configurations"] if c["id"] == "no-reasoning")["metadata"]["decoding"]["reasoning"] = "on"
+        self.assertTrue(any("factor reasoning disagrees" in p for p in validate(liar)))
+
+    def test_empty_pairs_and_no_runnable_configuration(self):
+        empty = dict(copy.deepcopy(B50), comparisons=[{"id": "x", "kind": "matched", "vary": ["reasoning"], "pairs": []}])
+        self.assertTrue(any("needs at least one pair" in p for p in validate(empty)))
+        blocked = copy.deepcopy(B50)
+        for config in blocked["configurations"]:
+            config["status"] = "blocked"
+        for comparison in blocked["comparisons"]:
+            comparison["status"] = "blocked"
+        self.assertIn("no runnable configuration", validate(blocked))
+
+    def test_suite_digest_is_required_and_checked(self):
+        absent = copy.deepcopy(B50)
+        del absent["configurations"][0]["metadata"]["suite"]["digest"]
+        self.assertTrue(any("missing metadata suite.digest" in p for p in validate(absent)))
+        wrong = manifest_with(base=("suite.digest", "0" * 64))
+        self.assertTrue(any("does not match the installed contracts suite" in p for p in validate(wrong)))
+
+    def test_r9700_becomes_analysable_once_runnable_values_are_filled(self):
+        filled = copy.deepcopy(R9700)
+
+        def fill(node):
+            for key, value in node.items():
+                if isinstance(value, dict):
+                    fill(value)
+                elif isinstance(value, str) and value.startswith("pending:"):
+                    node[key] = "measured"
+        for config in filled["configurations"]:
+            if config.get("status") != "blocked":
+                fill(config["metadata"])
+        self.assertEqual(validate(filled), [])
+        self.assertEqual(len(configs.pending(R9700)), 18)
+
+    def test_matrix_effort_comparisons_pair_by_case(self):
+        rows = {("iq3-mtp3-low", 0): "low", ("iq3-mtp3-high", 0): "high"}
+        outcomes = {}
+        for (config, repeat), effort in rows.items():
+            row = {"case": "opencode/x", "settings": {"reasoning_effort": effort}, "passed": effort == "high"}
+            key, passed = configs.outcome("matrix", row)
+            outcomes[config, repeat, key] = passed
+        result = paired(outcomes, "iq3-mtp3-low", "iq3-mtp3-high", 1)
+        self.assertEqual((result["pairs"], result["only_b"]), (1, 1))
+
+    def test_index_blocks_must_be_planned_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "a.jsonl").write_text("")
+            index = {"suite": "contracts", "plan_sha256": configs.plan_sha256(B50),
+                     "blocks": [{"config": "base", "repeat": 0, "path": "a.jsonl"}] * 2}
+            with self.assertRaisesRegex(ValueError, "duplicate or unplanned"):
+                configs.load_blocks(index, root, B50)
+            index["blocks"] = [{"config": "base", "repeat": 7, "path": "a.jsonl"}]
+            with self.assertRaisesRegex(ValueError, "duplicate or unplanned"):
+                configs.load_blocks(index, root, B50)
+            index["blocks"], index["suite"] = [{"config": "base", "repeat": 0, "path": "a.jsonl"}], "recovery"
+            with self.assertRaisesRegex(ValueError, "suite"):
+                configs.load_blocks(index, root, B50)
+
+    def test_historical_labels(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for label, quant, draft in (("abc1234 Q4_K_M mtp off", "Q4_K_M", "off"),
+                                        ("deadbee IQ2_S MTP 3", "IQ2_S", "mtp"), ("Quick test", "unknown", "unknown")):
+                run = Path(tmp) / quant
+                run.mkdir(exist_ok=True)
+                (run / "protocol.json").write_text(json.dumps({"model": "m", "label": label, "version": 1,
+                                                               "settings": [{"max_tokens": 1}], "timeout": 1,
+                                                               "max_requests": 1}))
+                (run / "scores.jsonl").write_text(json.dumps({"passed": True}) + "\n\n")
+                record = configs.historical(run)
+                meta = record["metadata"]
+                self.assertEqual((meta["model"]["quantization"], meta["decoding"]["draft"]), (quant, draft), label)
+                self.assertEqual(record["attempts"], 1)
 
 
 class Statistics(unittest.TestCase):

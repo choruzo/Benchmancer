@@ -23,6 +23,7 @@ import json
 import math
 import platform
 import random
+import re
 import sys
 import urllib.request
 from collections import Counter, defaultdict
@@ -40,7 +41,7 @@ REQUIRED = (
     "engine.name", "engine.revision", "engine.backend",
     "decoding.draft", "decoding.reasoning", "decoding.temperature", "decoding.max_tokens",
     "context.declared", "hardware.accelerator", "hardware.driver", "hardware.power_limit_w",
-    "budget.mode", "suite.name", "suite.version",
+    "budget.mode", "suite.name", "suite.version", "suite.digest",
 )
 # Metadata a factor may change. Everything else must match in a matched comparison.
 FACTOR_PATHS = {
@@ -50,8 +51,19 @@ FACTOR_PATHS = {
     "reasoning": {"decoding.reasoning"},
     "effort": {"decoding.reasoning"},
 }
-# Observed values that never take part in matching: they are measured, not configured.
-OBSERVED = {"context.actual", "hardware.thermal", "notes", "engine.command"}
+# Where each factor's level is stated in the metadata. ``mtp`` only fixes whether drafting is on.
+FACTOR_META = {"quantization": "model.quantization", "kv_cache": "model.kv_cache", "reasoning": "decoding.reasoning",
+               "effort": "decoding.reasoning", "mtp": "decoding.draft"}
+# Launch flags each factor may change in ``engine.command``. Every other flag must be identical.
+FACTOR_FLAGS = {
+    "quantization": {"-m", "--model"},
+    "kv_cache": {"-ctk", "-ctv", "--cache-type-k", "--cache-type-v"},
+    "mtp": {"-md", "--model-draft", "--draft", "--draft-max", "--draft-min", "--spec-type", "--mtp", "--n-draft"},
+    "reasoning": {"-rea", "--reasoning", "--reasoning-budget", "--reasoning-effort"},
+    "effort": {"-rea", "--reasoning", "--reasoning-budget", "--reasoning-effort"},
+}
+# Free-form records that are never configuration: they take no part in matching.
+OBSERVED = {"hardware.thermal", "notes"}
 UNKNOWN = "unknown"
 
 
@@ -66,6 +78,32 @@ def flatten(value, prefix=""):
 
 def config_map(manifest):
     return {c["id"]: c for c in manifest["configurations"]}
+
+
+def _command(value, flags):
+    """A launch command without the flags (and their values) that the varied factors control."""
+    if not isinstance(value, list):
+        return value
+    out, skip = [], False
+    for token in value:
+        if skip:
+            skip = False
+            continue
+        if token in flags:
+            skip = True
+            continue
+        out.append(token)
+    return out
+
+
+def factor_consistent(config, factor):
+    level = config.get("factors", {}).get(factor)
+    stated = flatten(config.get("metadata", {})).get(FACTOR_META.get(factor))
+    if factor not in FACTOR_META or stated is None:
+        return True
+    if factor == "mtp":
+        return (level == "off") == (stated == "off")
+    return level == stated
 
 
 def check_pair(manifest, comparison, a, b):
@@ -86,6 +124,10 @@ def check_pair(manifest, comparison, a, b):
         problems.append(f"{comparison['id']}: {a} vs {b} change factors {sorted(changed)}, declared {sorted(vary)}")
     allowed = set().union(*(FACTOR_PATHS.get(f, set()) for f in vary)) | OBSERVED
     ma, mb = flatten(first["metadata"]), flatten(second["metadata"])
+    flags = set().union(*(FACTOR_FLAGS.get(f, set()) for f in vary))
+    for meta in (ma, mb):
+        if "engine.command" in meta:
+            meta["engine.command"] = _command(meta["engine.command"], flags)
     for path in sorted((ma.keys() | mb.keys()) - allowed):
         va, vb = ma.get(path), mb.get(path)
         if UNKNOWN in (va, vb) or (path not in ma or path not in mb):
@@ -99,8 +141,12 @@ def check_pair(manifest, comparison, a, b):
 
 
 def pending(manifest):
-    """Metadata still to be filled in on the target machine, written as ``"pending: <how>"``."""
+    """Metadata still to be filled in on the target machine, written as ``"pending: <how>"``.
+
+    Blocked configurations are never run, so their placeholders are not pending work.
+    """
     return [f"{c.get('id')}: {path} {value}" for c in manifest.get("configurations", [])
+            if c.get("status") != "blocked"
             for path, value in flatten(c.get("metadata", {})).items()
             if isinstance(value, str) and value.startswith("pending:")]
 
@@ -118,8 +164,26 @@ def validate(manifest, allow_pending=False):
     if len(set(ids)) != len(ids) or None in ids:
         problems.append("configuration ids must be present and unique")
     factors = manifest.get("factors", {})
+    if not any(c.get("status") != "blocked" for c in configs):
+        problems.append("no runnable configuration")
     for config in configs:
         meta = flatten(config.get("metadata", {}))
+        missing_levels = factors.keys() - config.get("factors", {}).keys()
+        if missing_levels:
+            problems.append(f"{config.get('id')}: no level for factors {sorted(missing_levels)}")
+        for name in factors.keys() & config.get("factors", {}).keys():
+            if not factor_consistent(config, name):
+                problems.append(f"{config.get('id')}: factor {name} disagrees with {FACTOR_META[name]}")
+        if config.get("status") == "blocked":
+            continue
+        if config.get("provenance") != "historical" and isinstance(meta.get("suite.digest"), str) \
+                and not meta["suite.digest"].startswith("pending:"):
+            try:
+                if meta["suite.digest"] != suite_digest(meta.get("suite.name")):
+                    problems.append(f"{config.get('id')}: suite.digest does not match the installed "
+                                    f"{meta.get('suite.name')} suite")
+            except (ImportError, AttributeError, ValueError):
+                problems.append(f"{config.get('id')}: unknown suite {meta.get('suite.name')!r}")
         for path in REQUIRED:
             if path not in meta:
                 problems.append(f"{config.get('id')}: missing metadata {path}")
@@ -143,11 +207,18 @@ def validate(manifest, allow_pending=False):
         if not set(comparison.get("vary", [])) <= factors.keys():
             problems.append(f"{comparison['id']}: varies an undeclared factor")
             continue
-        for a, b in comparison.get("pairs", []):
+        pairs = comparison.get("pairs", [])
+        if not pairs or any(not isinstance(p, list) or len(p) != 2 or p[0] == p[1] for p in pairs):
+            problems.append(f"{comparison['id']}: needs at least one pair of two distinct configurations")
+            continue
+        if comparison.get("status") == "blocked":
+            continue
+        for a, b in pairs:
             problems += check_pair(manifest, comparison, a, b)
-            modes = {flatten(by_id[x]["metadata"]).get("budget.mode") for x in (a, b) if x in by_id}
-            if len(modes) > 1:
-                problems.append(f"{comparison['id']}: {a} and {b} mix wall-clock and controlled budgets")
+        # One comparison, one budget mode: wall-clock and controlled results are never mixed.
+        modes = {flatten(by_id[x]["metadata"]).get("budget.mode") for pair in pairs for x in pair if x in by_id}
+        if len(modes) > 1:
+            problems.append(f"{comparison['id']}: mixes wall-clock and controlled budgets")
     blocked = [c for c in configs if c.get("status") == "blocked"]
     for comparison in manifest.get("comparisons", []):
         for pair in comparison.get("pairs", []):
@@ -191,8 +262,8 @@ def outcome(suite, row):
         key = (row["fixture"], row["lang"], row["target"], str(row["depth"]))
         return key, None if row["category"] in ("unsupported", "infrastructure") else row["category"] == "pass"
     if suite == "matrix":
-        key = (row["case"], row["settings"]["reasoning_effort"])
-        return key, row.get("passed")
+        # Effort is a configuration in this protocol, so the case alone identifies the outcome.
+        return (row["case"],), row.get("passed")
     raise ValueError(f"unsupported suite {suite!r}")
 
 
@@ -210,18 +281,32 @@ def load_blocks(index, root, manifest=None):
     """Outcomes keyed by (config, repeat, case) from a run index written while executing the plan."""
     outcomes, incidents = {}, defaultdict(list)
     configs = config_map(manifest) if manifest else {}
+    if manifest:
+        planned = {(b["config"], b["repeat"]) for b in plan(manifest)}
+        seen = [(b["config"], b["repeat"]) for b in index["blocks"]]
+        if len(seen) != len(set(seen)) or not set(seen) <= planned:
+            raise ValueError("the run index has duplicate or unplanned blocks")
+        names = {flatten(c["metadata"]).get("suite.name") for c in configs.values() if c.get("status") != "blocked"}
+        if names != {index["suite"]}:
+            raise ValueError(f"the run index is for suite {index['suite']!r}, the manifest for {sorted(names)}")
     for block in index["blocks"]:
         rows = [json.loads(line) for line in (Path(root) / block["path"]).read_text().splitlines() if line.strip()]
-        declared = flatten(configs[block["config"]]["metadata"]).get("suite.digest") if configs else None
+        meta = flatten(configs[block["config"]]["metadata"]) if configs else {}
+        declared = meta.get("suite.digest")
         for row in rows:
-            if declared and row.get("suite_sha256", declared) != declared:
-                raise ValueError(f"{block['path']}: suite digest differs from the manifest")
+            if declared and index["suite"] != "matrix" and row.get("suite_sha256") != declared:
+                raise ValueError(f"{block['path']}: suite digest missing or different from the manifest")
+            if index["suite"] == "matrix" and meta and row["settings"]["reasoning_effort"] != meta["decoding.reasoning"]:
+                raise ValueError(f"{block['path']}: effort differs from the configuration")
             key, passed = outcome(index["suite"], row)
             slot = (block["config"], block["repeat"], key)
             if slot in outcomes:
                 raise ValueError(f"duplicate outcome for {slot}")
             outcomes[slot] = passed
         incidents[block["config"]] += block.get("incidents", [])
+        temperature = [t for t in (block.get("temperature_c") or {}).values() if isinstance(t, (int, float))]
+        if temperature:
+            incidents[block["config"]].append({"type": "temperature", "max_c": max(temperature)})
     return outcomes, incidents
 
 
@@ -308,8 +393,7 @@ def analyze(manifest, index, root):
     for comparison in manifest["comparisons"]:
         if comparison.get("status") == "blocked":
             continue
-        first = comparison["pairs"][0][0]
-        modes[flatten(configs[first]["metadata"])["budget.mode"]].append(comparison)
+        modes[flatten(configs[comparison["pairs"][0][0]]["metadata"])["budget.mode"]].append(comparison)
     titles = {"controlled": "Presupuesto controlado de tokens y peticiones (comparación de capacidad)",
               "wall_clock": "Reloj fijo de extremo a extremo (utilidad práctica)"}
     for mode in BUDGETS:
@@ -339,11 +423,13 @@ def analyze(manifest, index, root):
                              "metadatos es conocido e idéntico.")
         out += [""] + [f"- {n}" for n in notes] + [""]
     out += ["## Incidencias", "", "Las incidencias se registran por bloque y no excluyen resultados.", "",
-            "| Configuración | Incidencias | Pausas térmicas (s) |", "|---|---:|---:|"]
+            "| Configuración | Incidencias | Pausas térmicas (s) | Temperatura máx. (°C) |", "|---|---:|---:|---:|"]
     for config in configs:
         events = incidents.get(config, [])
         pauses = sum(e.get("seconds", 0) for e in events if e.get("type") == "thermal_pause")
-        out.append(f"| {config} | {len(events)} | {pauses:g} |")
+        hottest = max((e["max_c"] for e in events if e.get("type") == "temperature"), default=None)
+        count = sum(e.get("type") != "temperature" for e in events)
+        out.append(f"| {config} | {count} | {pauses:g} | {'—' if hottest is None else format(hottest, 'g')} |")
     blocked = [c["id"] for c in manifest["configurations"] if c.get("status") == "blocked"]
     if blocked:
         out += ["", "Configuraciones bloqueadas (pesos o hardware no disponibles): " + ", ".join(blocked) + "."]
@@ -356,24 +442,29 @@ def historical(run_dir):
     """Read a published matrix export as an unmatched configuration. Unknown metadata stays unknown."""
     run_dir = Path(run_dir)
     protocol = json.loads((run_dir / "protocol.json").read_text())
-    tokens = protocol["label"].split()
-    quant = next((t for t in tokens if any(t.upper().startswith(p) for p in ("IQ", "Q", "DMIX", "F16", "BF16"))),
-                 UNKNOWN)
-    draft = "mtp" if any(t.upper().startswith("MTP") and t.upper() != "MTP" for t in tokens) else UNKNOWN
-    if "MTP" in tokens and "off" in tokens:
+    label = protocol["label"]
+    tokens = label.split()
+    quant = re.search(r"(?<![\w-])((?:DMix-)?I?Q\d\w*|BF16|F16)(?![\w-])", label, re.IGNORECASE)
+    quant = quant[1] if quant else UNKNOWN
+    if re.search(r"\bMTP[\s_-]*off\b", label, re.IGNORECASE):
         draft = "off"
+    elif re.search(r"\bMTP[\s_-]*\d+\b", label, re.IGNORECASE):
+        draft = "mtp"
+    else:
+        draft = UNKNOWN
+    revision = tokens[0] if tokens and re.fullmatch(r"[0-9a-f]{7,40}", tokens[0]) else UNKNOWN
     meta = {
         "model": {"name": protocol["model"], "weights_sha256": UNKNOWN, "quantization": quant, "kv_cache": UNKNOWN},
-        "engine": {"name": UNKNOWN, "revision": tokens[0] if tokens else UNKNOWN, "backend": UNKNOWN},
+        "engine": {"name": UNKNOWN, "revision": revision, "backend": UNKNOWN},
         "decoding": {"draft": draft, "reasoning": "low+high", "temperature": 0,
                      "max_tokens": protocol["settings"][0]["max_tokens"]},
         "context": {"declared": UNKNOWN}, "hardware": {"accelerator": UNKNOWN, "driver": UNKNOWN,
                                                        "power_limit_w": UNKNOWN},
         "budget": {"mode": "wall_clock", "limits": {"timeout_s": protocol["timeout"],
                                                      "max_requests": protocol["max_requests"]}},
-        "suite": {"name": "matrix", "version": protocol["version"]},
+        "suite": {"name": "matrix", "version": protocol["version"], "digest": UNKNOWN},
     }
-    rows = [json.loads(line) for line in (run_dir / "scores.jsonl").read_text().splitlines()]
+    rows = [json.loads(line) for line in (run_dir / "scores.jsonl").read_text().splitlines() if line.strip()]
     return {"id": run_dir.name, "provenance": "historical", "matched": False, "metadata": meta,
             "unknown": sorted(k for k, v in flatten(meta).items() if v == UNKNOWN), "attempts": len(rows),
             "passed": sum(bool(r["passed"]) for r in rows)}
