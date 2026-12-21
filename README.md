@@ -46,7 +46,7 @@ diff -u "$run/final.md" /tmp/benchmancer-report.md
 
 ## Explore results and export PNGs
 
-[![Warm night dashboard with the scores, quantization and efficiency of each configuration](assets/efficiency.png)](https://choruzo.github.io/Benchmancer/)
+[![Dashboard comparing success rate against seconds per success, the effect of higher reasoning, success by task family and failure causes for each configuration](assets/efficiency.png)](https://choruzo.github.io/Benchmancer/)
 
 [GitHub Pages](https://choruzo.github.io/Benchmancer/) automatically includes new exports after CI passes on `main`. Add a completed model under `results/YYYY-MM-DD/<run>/` using [the publishing guide](docs/efficiency.md#publish-results-on-github-pages). The site compares compatible runs across dates and separates groups with different protocols or fixtures.
 

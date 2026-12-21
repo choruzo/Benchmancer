@@ -19,16 +19,24 @@ const { chromium } = require("playwright");
       assert.equal(await page.locator("#records tr").count(), expected * 100);
       for (const width of [320, 390, 768, 1024, 1440]) {
         await page.setViewportSize({ width, height: 850 });
-        await page.waitForFunction(() => {
-          const columns = matchMedia("(max-width:760px)").matches ? 2 : 4;
-          return document.querySelectorAll("#readable table").length ===
-            Math.ceil((document.querySelector("#model").options.length - 1) * 2 / columns);
-        });
-        assert.equal(await page.locator("#readable .total td").count(), expected * 2);
+        await page.waitForFunction(n =>
+          document.querySelectorAll("#scatter circle.point").length === n &&
+          document.querySelectorAll("#fails .stack").length === n &&
+          document.querySelectorAll("#kpis .kpi").length === 4 &&
+          [...document.querySelectorAll(".chart svg")].every(svg =>
+            svg.width.baseVal.value === Math.max(260, svg.parentElement.clientWidth)), expected * 2);
+        assert.equal(await page.locator("#slope line.slope").count(), expected);
         const overflow = await page.evaluate(() => Array.from(
-          document.querySelectorAll("body,main,section,table,th,td,#readable")
-        ).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName));
+          document.querySelectorAll("body,main,section,.kpi,.chart,.stack,table,th,td")
+        ).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName + "." + el.className));
         assert.deepEqual(overflow, [], "overflow at " + width + "px: " + overflow);
+        const clipped = await page.evaluate(() => Array.from(
+          document.querySelectorAll("#scatter svg text, #slope svg text")
+        ).filter(el => {
+          const box = el.getBBox(), svg = el.ownerSVGElement.viewBox.baseVal;
+          return box.x < -1 || box.x + box.width > svg.width + 1;
+        }).map(el => el.textContent));
+        assert.deepEqual(clipped, [], "clipped chart labels at " + width + "px");
       }
     }
     if (fs.statSync(file).isDirectory()) {
@@ -55,21 +63,28 @@ const { chromium } = require("playwright");
       const png = fs.readFileSync(dest);
       assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
       assert.ok(png.readUInt32BE(16) > 1000 && png.length > 20000);
+      assert.ok(png.readUInt32BE(20) > 1000);
       return png;
     };
     assert.equal(await page.locator("#records tr").count(), 200);
-    assert.match(await page.locator("#readable").textContent(), /IQ3_XXS.*DMix-Q2_K/);
+    assert.match(await page.locator("#legend").textContent(), /IQ3_XXS.*DMix-Q2_K/);
+    assert.match(await page.locator("#insight").textContent(), /Qwen4 gana 1 tarea.*NemoChonk Nano pierde 7 tareas/);
     const combined = await capture();
     await page.selectOption("#model", "1");
     await page.click("#theme");
     assert.equal(await page.locator("#records tr").count(), 100);
-    assert.doesNotMatch(await page.locator("#readable").textContent(), /IQ3_XXS/);
+    assert.doesNotMatch(await page.locator("#legend").textContent(), /IQ3_XXS/);
+    assert.equal(await page.locator("#scatter circle.point").count(), 2);
     const single = await capture();
-    assert.ok(combined.readUInt32BE(16) > single.readUInt32BE(16));
+    // Four status rows instead of two make the combined report taller.
+    assert.ok(combined.readUInt32BE(20) > single.readUInt32BE(20));
     await page.selectOption("#effort", "high");
     await page.selectOption("#family", "planning");
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.waitForSelector("#readable", { state: "visible" });
+    await page.waitForSelector("#scatter svg", { state: "visible" });
+    assert.equal(await page.locator("#slope line.slope").count(), 0);
+    assert.match(await page.locator("#insight").textContent(), /un solo nivel/);
+    assert.equal(await page.locator('#fams i[title="NemoChonk Nano high: 3/5"]').count(), 1);
     assert.equal(await page.locator("#records tr").count(), 5);
     assert.equal(await page.evaluate(() => document.body.scrollWidth), 390);
     await page.fill("#search", "plan-slices");

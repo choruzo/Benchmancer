@@ -6,74 +6,90 @@
 <title>Benchmancer · Resultados</title>
 <style>
 *{box-sizing:border-box}
-:root{color-scheme:dark;--bg:#211e1a;--panel:#2d2923;--pill:#3a342c;--fg:#e8dbc4;--muted:#c0af95;--line:#4e4539;--accent:#dcb480;--ink:#292219;--ok:#b4c29b}
-:root.day{color-scheme:light;--bg:#e6dbc5;--panel:#f0e6d3;--pill:#e6d8bf;--fg:#382f25;--muted:#695942;--line:#cdbfa5;--accent:#754920;--ink:#f7ecd5;--ok:#435b3a}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
-main{width:min(1160px,95%);margin:24px auto 60px}
-header,nav,.tools,.title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
-header{margin-bottom:20px}
-h1,h2,p{margin:0}h1{font:600 28px Georgia,serif;letter-spacing:-.7px}h1 span{color:var(--accent)}
-h2{font:600 23px Georgia,serif}small,label,p{color:var(--muted);font-size:13px}
-button,select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:100%}
+:root{color-scheme:dark;--bg:#0f1216;--panel:#151a20;--raise:#1b2129;--line:#242b34;--fg:#e6e9ee;--muted:#949eac;--accent:#7dd3c0;--good:#7dd3a0;--bad:#f08a6c;--note:#12261f;--noteline:#1f4a3c;--notefg:#b7ebdc}
+:root.day{color-scheme:light;--bg:#f3f5f7;--panel:#ffffff;--raise:#f6f8fa;--line:#dde2e8;--fg:#161b22;--muted:#5b6573;--accent:#0f7a67;--good:#1d8a55;--bad:#c4502f;--note:#e8f5f1;--noteline:#b5ddd2;--notefg:#155c4d}
+body{margin:0;background:var(--bg);color:var(--fg);font:14px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif}
+main{width:min(1240px,95%);margin:0 auto;padding:20px 0 60px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;padding-bottom:16px;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:17px;font-weight:750;letter-spacing:.3px}h1 span{color:var(--accent)}
+h1 small{color:var(--muted);font-weight:500;font-size:14px;margin-left:4px}
+.actions{display:flex;gap:8px}
+button,select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:8px 12px;max-width:100%}
 button,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}
-:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
-#download{background:var(--accent);color:var(--ink);font-weight:650}
-nav{margin:0 0 16px;align-items:flex-end}label{flex:1;min-width:145px}label:first-child{flex:1.55}
-select{display:block;width:100%;margin-top:5px;font-size:14px;text-overflow:ellipsis}
-section{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:14px 0}
-.title,.notes,.tools{padding:18px 22px}.notes p+p{margin-top:8px}
-table{width:100%;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums;table-layout:fixed;overflow-wrap:anywhere}
-th,td{text-align:center;padding:9px 7px}
-th{font-weight:500}th:first-child{text-align:left}
-#readable{padding:0 14px 15px}
-#readable table{border-spacing:5px 4px}
-#readable th:first-child{width:23%}
-#readable small{display:block;font-weight:400;line-height:1.45;margin-top:3px}
-#readable th[scope=colgroup]{font-weight:700;font-size:16px}
-#readable .effort{color:var(--accent);font-size:12px;letter-spacing:1px;font-weight:700;text-transform:uppercase;padding:2px 0 7px}
-#readable td{border-radius:6px;font-weight:650}
-#readable .total>*{font-weight:700;font-size:16px;color:var(--accent);padding-block:12px}
-#readable .total small{display:inline;font-size:13px;color:var(--muted);margin-left:7px}
-#readable .metric th{color:var(--muted)}
-#readable .metric:nth-child(even)>*{background:var(--pill);border-radius:6px}
-#readable table+table{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
-.divider{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:12px 0 4px;border-top:1px solid var(--line)}
-.divider b{font:600 19px Georgia,serif}
-#attempts{font-size:13px}
-#attempts th,#attempts td{text-align:right;border-top:1px solid var(--line);padding:11px 6px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+#download{background:var(--accent);color:var(--bg);border-color:var(--accent);font-weight:650}
+nav{display:flex;gap:10px;flex-wrap:wrap;margin:16px 0 0}
+nav label{flex:1;min-width:150px;color:var(--muted);font-size:12px}nav label:first-child{flex:1.6}
+nav select{display:block;width:100%;margin-top:4px;font-size:14px;text-overflow:ellipsis}
+#caption{color:var(--muted);font-size:13px;margin:12px 0 0}
+.kpis{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:16px 0}
+.kpi{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:14px 16px;min-width:0}
+.kpi .l{color:var(--muted);font-size:11.5px;text-transform:uppercase;letter-spacing:.7px}
+.kpi .v{font-size:26px;font-weight:700;margin-top:4px;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.kpi .v small{display:inline-block;font-size:13px;color:var(--muted);font-weight:500;margin-left:6px}
+.kpi .w{display:flex;align-items:center;gap:7px;margin-top:4px;overflow-wrap:anywhere}
+.sw{flex:none;width:10px;height:10px;border-radius:3px;display:inline-block}
+.grid{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(0,1fr);gap:14px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 20px;margin-top:14px;min-width:0}
+.grid>section{margin-top:0}
+h2{font-size:16px;margin:0}
+p.d{color:var(--muted);margin:3px 0 12px;font-size:13px}
+.chart{width:100%;overflow:hidden}.chart svg{display:block}
+.legend{display:flex;gap:6px 16px;flex-wrap:wrap;font-size:12.5px;margin-top:8px}
+.legend span{display:inline-flex;align-items:center;gap:6px;min-width:0;overflow-wrap:anywhere}
+.legend small{color:var(--muted)}
+#legend{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr))}
+#legend span{flex-wrap:wrap;column-gap:6px;row-gap:0}#legend span small{flex-basis:100%;padding-left:16px}
+.note{background:var(--note);border:1px solid var(--noteline);color:var(--notefg);border-radius:12px;padding:10px 14px;margin-top:12px;font-size:13px}
+.note p+p{margin-top:4px}.note p{margin:0}
+.fams{display:grid;grid-template-columns:repeat(auto-fit,minmax(128px,1fr));gap:22px 12px;margin-top:6px}
+.fam h3{margin:0 0 22px;font-size:12.5px;font-weight:600;min-height:34px}
+.bars{display:flex;align-items:flex-end;gap:4px;height:92px;border-bottom:1px solid var(--line)}
+.bars i{flex:1;min-width:0;border-radius:4px 4px 0 0;position:relative;min-height:2px}
+.bars i::after{content:attr(data-v);position:absolute;bottom:100%;left:-4px;right:-4px;text-align:center;font-style:normal;font-size:10.5px;color:var(--muted);padding-bottom:2px}
+.fam small{color:var(--muted);display:block;margin-top:6px}
+.stack{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 48px;gap:10px;align-items:center;margin:9px 0}
+.stack .s{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--raise)}
+.stack .s i{display:block;height:100%}
+.stack span{overflow-wrap:anywhere}.stack b{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:12px}
+summary{cursor:pointer;font-weight:600}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin-top:12px}
+.card{background:var(--raise);border:1px solid var(--line);border-radius:12px;padding:12px 14px;min-width:0}
+.card dl{display:grid;grid-template-columns:1fr auto;gap:5px 10px;margin:8px 0 0;font-size:13px}
+.card dt{color:var(--muted)}.card dd{margin:0;text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.card b{display:flex;align-items:center;gap:7px}
+.notes p{color:var(--muted);font-size:13px;margin:0}.notes p+p{margin-top:6px}
+.tools{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:8px}
+#attempts{width:100%;border-spacing:0;font-size:13px;font-variant-numeric:tabular-nums;table-layout:fixed;overflow-wrap:anywhere}
+#attempts th,#attempts td{text-align:right;border-top:1px solid var(--line);padding:10px 6px}
+#attempts th{color:var(--muted);font-size:12px;font-weight:500}
 #attempts :is(td,th):nth-child(-n+3){text-align:left}
-#attempts :is(td,th):first-child{width:15%;padding-left:16px}
-#attempts :is(td,th):nth-child(2){width:21%}
-#attempts :is(td,th):nth-child(3){width:13%}
-#attempts :is(td,th):last-child{padding-right:14px}
-#attempts th{color:var(--muted);font-size:12px}
-#attempts small{display:block;font-size:12px}
-#records tr:hover{background:var(--pill)}
-.pass{color:var(--ok)}.fail{color:var(--accent)}
-#empty{padding:15px 20px}
+#attempts :is(td,th):first-child{width:15%}
+#attempts :is(td,th):nth-child(2){width:20%}
+#attempts :is(td,th):nth-child(3){width:15%}
+#attempts small{display:block;font-size:12px;color:var(--muted)}
+#records tr:hover{background:var(--raise)}
+.st{display:inline-flex;align-items:center;gap:6px}.st::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
+#empty{color:var(--muted);padding:12px 6px;margin:0}
 @media(max-width:980px){
+ .grid{grid-template-columns:minmax(0,1fr)}
+ .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
  #attempts thead{display:none}
  #attempts,#records{display:block}
- #records tr{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid var(--line);padding:16px}
+ #records tr{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;border-top:1px solid var(--line);padding:14px 4px}
  #attempts #records td{border:none;text-align:left;width:auto;padding:0}
- #records td:nth-child(1){grid-column:span 2;font-size:15px;font-weight:650}
+ #records td:nth-child(1){grid-column:span 2;font-weight:650}
  #records td:nth-child(2){grid-column:1/-1;grid-row:2}
  #records td:nth-child(3){grid-column:3/5;justify-self:end}
  #records td:nth-child(n+4)::before{content:attr(data-title);display:block;color:var(--muted);font-size:12px}
 }
-@media(max-width:760px){
- main{margin-top:14px}header{gap:9px}h1{font-size:22px}button{font-size:13px;padding:8px}nav{gap:8px}label:first-child{flex-basis:100%}
- .tools,.notes,.title{padding:14px;gap:4px}input{width:100%;margin-top:7px}
- h2{font-size:20px}
- #readable{padding:0 5px 8px}#readable table{font-size:13px;border-spacing:3px}
- #readable th:first-child{width:39%}#readable th,#readable td{padding:7px 3px}
- #readable .total small{display:block;margin-left:0}#readable small{font-size:12px}
- #readable th[scope=colgroup]{font-size:14px}
-}
-@media(max-width:480px){
- header{justify-content:center}header div{display:flex;gap:6px}
- nav label{min-width:120px}
- #records tr{grid-template-columns:repeat(2,1fr)}
+@media(max-width:600px){
+ main{padding-top:12px}section{padding:14px}
+ nav label,nav label:first-child{flex-basis:100%}
+ .kpi{padding:12px}.kpi .v{font-size:21px}
+ .stack{grid-template-columns:minmax(0,1fr) 42px}.stack span{grid-column:1/-1}.stack .s{grid-column:1}
+ #records tr{grid-template-columns:repeat(2,minmax(0,1fr))}
  #records td:nth-child(1){grid-column:1}
  #records td:nth-child(3){grid-column:2}
 }
@@ -81,27 +97,29 @@ th{font-weight:500}th:first-child{text-align:left}
 </head>
 <body>
 <main>
-<header><h1><span>▦</span> Benchmancer</h1><div><button id="theme">Arena clara</button> <button id="download">↓ Exportar PNG</button></div></header>
+<header><h1><span>◆</span> Benchmancer<small id="day"></small></h1><div class="actions"><button id="theme">Modo claro</button><button id="download">↓ Exportar PNG</button></div></header>
 <nav aria-label="Filtros">
 <label>Modelo y configuración<select id="model"><option value="all">Todos los modelos</option></select></label>
 <label>Razonamiento<select id="effort"><option value="all">Low y high</option><option>low</option><option>high</option></select></label>
 <label>Familia<select id="family"><option value="all">Todas las familias</option></select></label>
 <label id="batchLabel" hidden>Batería compatible<select id="batch"></select></label>
 </nav>
-<section>
-<div class="title"><h2>Aciertos por familia</h2><p id="caption"></p></div>
-<div id="readable"></div>
-<canvas id="matrix" hidden></canvas>
-</section>
-<section class="notes">
-<p id="source"></p>
-<p>El coste por acierto incluye los intentos fallidos. La energía se compara solo en los casos con potencia válida en todas las columnas visibles. Al cambiar los filtros puede cambiar esa muestra. ≥ indica recuentos de salida incompletos.</p>
-<p>La correlación r relaciona el éxito con la duración o el consumo. Si es negativa, los aciertos tendieron a consumir menos. La dificultad y los límites de tiempo también influyen. Un guion indica datos insuficientes o sin variación.</p>
+<p id="caption"></p>
+<div class="kpis" id="kpis"></div>
+<div class="grid">
+<section><h2>Precisión frente a coste</h2><p class="d">Arriba a la izquierda es mejor: más aciertos con menos tiempo por acierto. El tamaño del círculo es la energía de GPU por acierto.</p><div class="chart" id="scatter"></div><div class="legend" id="legend"></div></section>
+<section><h2>¿Compensa razonar más?</h2><p class="d">Cambio al pasar de low a high en las mismas tareas.</p><div class="chart" id="slope"></div><div class="note" id="insight"></div></section>
+</div>
+<section><h2>Aciertos por familia</h2><p class="d">Porcentaje de tareas resueltas. Las etiquetas indican aciertos sobre tareas.</p><div class="fams" id="fams"></div></section>
+<section><h2>¿Por qué fallan?</h2><p class="d">Resultado de cada intento, por configuración.</p><div id="fails"></div><div class="legend" id="failLegend"></div></section>
+<section class="notes"><p id="source"></p><p>El coste por acierto incluye el gasto de los intentos fallidos. La energía se compara solo en los casos con potencia válida en todas las configuraciones visibles, así que la muestra puede cambiar con los filtros. ≥ indica recuentos de salida incompletos.</p>
+<details><summary>Métricas avanzadas</summary><p style="margin-top:8px">La correlación r relaciona el éxito con la duración o el consumo. Si es negativa, los aciertos tendieron a costar menos. La dificultad y los límites de tiempo también influyen. Un guion indica datos insuficientes o sin variación.</p><div class="cards" id="advanced"></div></details>
 </section>
 <section>
 <div class="tools"><h2 id="count"></h2><input id="search" type="search" aria-label="Buscar caso o resultado" placeholder="Buscar caso o resultado"></div>
 <table id="attempts"><thead><tr><th>Caso</th><th>Configuración</th><th>Veredicto</th><th>Tiempo · s</th><th>Salida · tok</th><th>GPU · Wh</th><th>Media · W</th><th>Pico · °C</th><th>VRAM · MiB</th><th>Uso · %</th></tr></thead><tbody id="records"></tbody></table><p id="empty" hidden>No hay intentos para esta búsqueda.</p>
 </section>
+<canvas id="matrix" hidden></canvas>
 </main>
 <script>
 "use strict";
@@ -113,193 +131,294 @@ if(links.length){
  links.forEach(([file,title],i)=>byId("batch").add(new Option((i+1)+" · "+title,file,false,i===current)));
  byId("batch").onchange=()=>location.assign(byId("batch").value);
 }
-const canvas = byId("matrix"), ctx = canvas.getContext("2d");
+const esc = s => String(s).replace(/[&<>"']/g, ch => "&#"+ch.charCodeAt(0)+";");
 const fmt = (v, places=0) => v == null ? "—" : v.toLocaleString("es-ES", {minimumFractionDigits:places,maximumFractionDigits:places});
 const tokens = (n, partial) => n ? (partial ? "≥" : "") + fmt(Math.floor(n)) : "—";
+const pct = v => Math.round(100*v.wins/v.n);
 const modelTitle = c => c.model==="qwen4"?"Qwen4":c.model==="nemochonk-nano"?"NemoChonk Nano":c.model;
 const label = c => c.label.replace(/^([a-f0-9]{8}) (.+)$/, "$2 · $1");
+const short = c => modelTitle(c)+" "+c.effort;
+const metadata = c => [label(c),c.date?.replaceAll("-","‑")].filter(Boolean).join(" · ");
 const configName = c => [modelTitle(c), label(c), c.date, c.effort].filter(Boolean).join(" · ");
+const HUES = [["#6cc3b0","#2e9c88"],["#e8b06a","#c27432"],["#b49af0","#7f61d6"],["#7fb0ee","#3d7bd0"],["#ee95b4","#cb5785"],["#a9cf72","#6b9a2e"]];
+const colour = i => HUES[Math.floor(i/2)%HUES.length][configs[i].effort==="high"?1:0];
+const STATUS = {pass:["Resuelto","#3fa58f"],timeout:["Fuera de plazo","#e0784f"],request_budget:["Sin presupuesto de llamadas","#d6b04c"],hidden_failed:["Falla tests ocultos","#a07ad6"],invalid_json:["JSON inválido","#5f8fe0"],invalid_tool:["Herramienta inválida","#6d7f99"],wrong_answer:["Respuesta errónea","#d65c8a"],length:["Corte por longitud","#9a9a9a"],no_patch:["Sin parche","#6b6b6b"]};
+const statusInfo = s => STATUS[s] || [s.replaceAll("_"," "),"#888888"];
+const theme = () => {
+ const css=getComputedStyle(document.documentElement), get=k=>css.getPropertyValue("--"+k).trim();
+ return {bg:get("bg"),panel:get("panel"),raise:get("raise"),line:get("line"),fg:get("fg"),muted:get("muted"),accent:get("accent"),good:get("good"),bad:get("bad")};
+};
 for(let i=0;i<configs.length;i+=2) model.add(new Option([modelTitle(configs[i]),label(configs[i]),configs[i].date].filter(Boolean).join(" · "),i/2));
 for(const [id,title] of Object.entries(categories)) if(views["all/all/"+id]) family.add(new Option(title,id));
+const dates=[...new Set(configs.map(c=>c.date).filter(Boolean))];
+byId("day").textContent=dates.length?"/ "+dates.join(" · "):"";
 const view = () => views[[model.value,effort.value,family.value].join("/")];
 const families = () => [...family.options].slice(1).filter(o=>family.value==="all" || family.value===o.value);
 const rows = c => c.cases.filter(r=>family.value==="all" || r.category===family.value);
-const metrics = [
- ["Mediana · s",v=>fmt(v.median,1)],["Fuera de plazo",v=>fmt(v.timeouts)],
- ["Segundos / acierto",v=>fmt(v.seconds_per_win,1)],["Salida · tok / acierto",v=>tokens(v.tokens_per_win,v.partial)],
- ["r · tiempo y éxito",v=>fmt(v.time_r,2)],["Cobertura de potencia",v=>v.coverage+"/"+v.n],
- ["Aciertos con GPU medida",v=>v.paired ? v.gpu_wins+"/"+v.paired : "—"],
- ["GPU · Wh / acierto",v=>fmt(v.wh_per_win,2)],["r · energía y éxito",v=>fmt(v.energy_r,2)]
-];
-function cell(tr,value,tag="td"){
- const el=document.createElement(tag);el.textContent=value;tr.append(el);return el;
-}
-function heading(tr,value,scope="row"){
- const el=cell(tr,value,"th"); el.scope=scope; return el;
-}
-function metadata(c){
- return [label(c),c.date?.replaceAll("-","‑")].filter(Boolean).join(" · ");
-}
-function sub(el,value){
- const line=document.createElement("small");line.textContent=value;el.append(line);
+function caption(){
+ const n=view().length, tasks=view()[0].n;
+ return tasks+" problemas · "+n+(n===1?" configuración":" configuraciones")+" · "+tasks*n+" intentos";
 }
 function telemetryNote(){
  const timing=view().map(v=>configs[v.index].timing);
  return timing.includes("reconstructed")?"GPU estimada con inicios reconstruidos":timing.some(Boolean)?"GPU estimada con Prometheus":"Sin telemetría de GPU";
 }
-const powerNote = v => v.paired ? "Energía comparable en "+v.paired+" de "+v.n+" casos" : "Sin muestras comunes de potencia";
-const caption = () => {
- const n=view().length, tasks=view()[0].n;
- return tasks+" problemas  ·  "+n+(n===1?" configuración":" configuraciones")+"  ·  "+tasks*n+" intentos";
-};
-function heat(wins,count){
- const bucket=Math.floor(5*wins/count);
- const day=document.documentElement.classList.contains("day");
- const palette=day?["#ded2ba","#d9c29f","#d4b383","#c79962","#89582e","#704c2d"]:["#413931","#564738","#735536","#845c36","#c79b65","#e0bd88"];
- return [palette[bucket],(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16"];
+// Pick the best visible configuration for a metric; ties go to the first.
+function leader(key, better){
+ return view().filter(v=>v[key]!=null).reduce((a,v)=>!a||better(v[key],a[key])?v:a,null);
 }
+const KPIS = [
+ ["Más aciertos",()=>leader("wins",(a,b)=>a>b),v=>pct(v)+"%<small>"+v.wins+"/"+v.n+"</small>"],
+ ["Más rápido",()=>leader("median",(a,b)=>a<b),v=>fmt(v.median,1)+" s<small>mediana</small>"],
+ ["Menos energía",()=>leader("wh_per_win",(a,b)=>a<b),v=>fmt(v.wh_per_win,2)+" Wh<small>por acierto</small>"],
+ ["Menos tokens",()=>leader("tokens_per_win",(a,b)=>a<b),v=>(v.partial?"≥":"")+fmt(v.tokens_per_win/1000,1)+" k<small>por acierto</small>"]
+];
+function niceTicks(lo, hi, count){
+ const raw=(hi-lo)/count, mag=10**Math.floor(Math.log10(raw||1));
+ const step=[1,2,2.5,5,10].map(m=>m*mag).find(s=>s>=raw)||mag*10;
+ const out=[];for(let t=Math.ceil(lo/step)*step;t<=hi+1e-9;t+=step)out.push(+t.toFixed(6));return out;
+}
+function pctDomain(values){
+ const lo=Math.max(0,Math.floor((Math.min(...values)-6)/10)*10), hi=Math.min(100,Math.ceil((Math.max(...values)+4)/10)*10);
+ return hi-lo<20?[Math.max(0,hi-20),Math.max(hi,20)]:[lo,hi];
+}
+function wrap(text,max){
+ const lines=[];let line="";
+ for(const word of text.split(" ")){if(line&&(line+" "+word).length>max){lines.push(line);line=word;}else line=line?line+" "+word:word;}
+ return line?[...lines,line]:lines;
+}
+function svg(w,h,body,title){
+ return '<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="'+esc(title)+'" viewBox="0 0 '+w+' '+h+'" width="'+w+'" height="'+h+'" font-family="system-ui,-apple-system,Segoe UI,sans-serif">'+body+'</svg>';
+}
+function txt(x,y,s,o={}){
+ return '<text x="'+x.toFixed(1)+'" y="'+y.toFixed(1)+'" font-size="'+(o.size||12)+'" fill="'+o.fill+'"'+(o.anchor?' text-anchor="'+o.anchor+'"':'')+(o.weight?' font-weight="'+o.weight+'"':'')+'>'+esc(s)+'</text>';
+}
+function scatterChart(w,h,t){
+ const pts=view().filter(v=>v.seconds_per_win!=null);
+ const L=46,R=14,T=14,B=40, pw=w-L-R, ph=h-T-B;
+ if(!pts.length)return {svg:svg(w,h,txt(w/2,h/2,"Ninguna configuración visible tiene aciertos",{fill:t.muted,anchor:"middle"}),"Sin datos"),pts};
+ const xmax=Math.max(...pts.map(v=>v.seconds_per_win))*1.12;
+ const [ylo,yhi]=pctDomain(pts.map(pct));
+ const x=v=>L+v/xmax*pw, y=v=>T+ph-(v-ylo)/(yhi-ylo)*ph;
+ let s="";
+ for(const tk of niceTicks(ylo,yhi,4))s+='<line x1="'+L+'" x2="'+(w-R)+'" y1="'+y(tk)+'" y2="'+y(tk)+'" stroke="'+t.line+'"/>'+txt(L-8,y(tk)+4,tk+"%",{fill:t.muted,anchor:"end"});
+ for(const tk of niceTicks(0,xmax,w<500?3:5))s+='<line y1="'+T+'" y2="'+(T+ph)+'" x1="'+x(tk)+'" x2="'+x(tk)+'" stroke="'+t.line+'"/>'+txt(x(tk),T+ph+17,fmt(tk)+" s",{fill:t.muted,anchor:"middle"});
+ s+=txt(L+pw/2,h-6,"segundos por acierto →",{fill:t.muted,anchor:"middle"});
+ s+=txt(L+8,T+16,"↖ mejor",{fill:t.accent,weight:600});
+ const byModel={};for(const v of pts)(byModel[Math.floor(v.index/2)]??=[]).push(v);
+ for(const pair of Object.values(byModel))if(pair.length===2)s+='<line x1="'+x(pair[0].seconds_per_win)+'" y1="'+y(pct(pair[0]))+'" x2="'+x(pair[1].seconds_per_win)+'" y2="'+y(pct(pair[1]))+'" stroke="'+colour(pair[1].index)+'" stroke-dasharray="4 4" opacity=".8"/>';
+ const whMax=Math.max(0,...pts.map(v=>v.wh_per_win||0));
+ const size=w<420?11:12.5, labelOf=v=>short(configs[v.index])+" · "+pct(v)+"%";
+ const marks=pts.map(v=>({v,r:v.wh_per_win!=null&&whMax?7+13*Math.sqrt(v.wh_per_win/whMax):7,cx:x(v.seconds_per_win),cy:y(pct(v))}));
+ // Greedy placement: try right, left, above and below each circle and keep the
+ // first box inside the plot that avoids every circle and earlier label.
+ const boxes=[], hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+ const circles=marks.map(o=>({x:o.cx-o.r,y:o.cy-o.r,w:2*o.r,h:2*o.r}));
+ const compact=v=>modelTitle(configs[v.index]).split(" ")[0]+" "+configs[v.index].effort+" · "+pct(v)+"%";
+ for(const m of [...marks].sort((a,b)=>a.cy-b.cy)){
+  let placed=null;
+  for(const text of [labelOf(m.v),compact(m.v)]){
+   const width=text.length*size*.6, hgt=size+3;
+   const base=[[m.cx+m.r+5,m.cy-hgt/2],[m.cx-m.r-5-width,m.cy-hgt/2],[m.cx-width/2,m.cy-m.r-4-hgt],[m.cx-width/2,m.cy+m.r+4]];
+   const options=[...base];
+   for(let shift=15;shift<=60;shift+=15)for(const sign of[1,-1])for(const [ox,oy] of base)options.push([ox,oy+sign*shift]);
+   for(const [ox,oy] of options){
+    const b={x:ox,y:oy,w:width,h:hgt};
+    if(ox<L+2||ox+width>w-2||oy<T||oy+hgt>T+ph)continue;
+    if(circles.some(c=>hit(b,c))||boxes.some(o=>hit(b,o)))continue;
+    placed={text,box:b};break;
+   }
+   if(placed)break;
+  }
+  // Nothing fits: keep the compact label inside the plot, beside the circle.
+  if(!placed){const text=compact(m.v), width=text.length*size*.6;placed={text,box:{x:Math.max(L+2,Math.min(m.cx-width/2,w-2-width)),y:m.cy+m.r+4,w:width,h:size+3}};}
+  boxes.push(placed.box);m.box=placed.box;
+  Object.assign(m,{text:placed.text,lx:placed.box.x,ly:placed.box.y+size-1});
+ }
+ for(const m of [...marks].sort((a,b)=>b.r-a.r)){
+  const c=colour(m.v.index), filled=m.v.wh_per_win!=null;
+  s+='<circle class="point" cx="'+m.cx.toFixed(1)+'" cy="'+m.cy.toFixed(1)+'" r="'+m.r.toFixed(1)+'" fill="'+c+'" fill-opacity="'+(filled?.85:0)+'" stroke="'+(filled?t.panel:c)+'" stroke-width="2"><title>'+esc(short(configs[m.v.index])+": "+pct(m.v)+"%, "+fmt(m.v.seconds_per_win,1)+" s por acierto, "+fmt(m.v.wh_per_win,2)+" Wh por acierto")+'</title></circle>';
+ }
+ for(const m of marks){
+  // Leader line when the label had to move away from its circle.
+  const b=m.box, nx=Math.max(b.x,Math.min(m.cx,b.x+b.w)), ny=Math.max(b.y,Math.min(m.cy,b.y+b.h)), d=Math.hypot(nx-m.cx,ny-m.cy);
+  if(d>m.r+12)s+='<line x1="'+(m.cx+(nx-m.cx)*m.r/d).toFixed(1)+'" y1="'+(m.cy+(ny-m.cy)*m.r/d).toFixed(1)+'" x2="'+nx.toFixed(1)+'" y2="'+ny.toFixed(1)+'" stroke="'+colour(m.v.index)+'" stroke-width="1.2"/>';
+  s+=txt(m.lx,m.ly,m.text,{fill:t.fg,weight:600,size});
+ }
+ return {svg:svg(w,h,s,"Precisión frente a segundos por acierto"),pts};
+}
+// Per-task changes when moving one model from low to high in the visible family.
+function pairs(){
+ if(effort.value!=="all")return [];
+ const out=[];
+ for(let i=0;i<configs.length;i+=2){
+  if(model.value!=="all"&&+model.value!==i/2)continue;
+  const lo=view().find(v=>v.index===i), hi=view().find(v=>v.index===i+1);
+  if(!lo||!hi)continue;
+  const after=new Map(rows(configs[i+1]).map(r=>[r.name,r.passed]));
+  let up=0,down=0;for(const r of rows(configs[i])){const b=after.get(r.name);if(b==null)continue;if(b&&!r.passed)up++;if(!b&&r.passed)down++;}
+  out.push({lo,hi,up,down,name:modelTitle(configs[i])});
+ }
+ return out;
+}
+function slopeChart(w,h,t){
+ const ps=pairs();
+ if(!ps.length)return svg(w,h,txt(w/2,h/2,"Elige «Low y high» para comparar",{fill:t.muted,anchor:"middle"}),"Sin comparación");
+ const [lo,hi]=pctDomain(ps.flatMap(p=>[pct(p.lo),pct(p.hi)]));
+ const xl=54, xr=w-Math.min(w*.45,22+Math.max(64,...ps.map(p=>p.name.length*6.6))), T=20, B=36, y=v=>T+(h-T-B)-(v-lo)/(hi-lo)*(h-T-B);
+ let s=txt(xl,h-10,"low",{fill:t.muted,anchor:"middle"})+txt(xr,h-10,"high",{fill:t.muted,anchor:"middle"});
+ s+='<line x1="'+xl+'" x2="'+xl+'" y1="'+T+'" y2="'+(h-B)+'" stroke="'+t.line+'"/><line x1="'+xr+'" x2="'+xr+'" y1="'+T+'" y2="'+(h-B)+'" stroke="'+t.line+'"/>';
+ const right=ps.map(p=>({p,y:y(pct(p.hi))})).sort((a,b)=>a.y-b.y);
+ for(let i=1;i<right.length;i++)if(right[i].y-right[i-1].y<30)right[i].y=right[i-1].y+30;
+ const left=ps.map(p=>({p,y:y(pct(p.lo))})).sort((a,b)=>a.y-b.y);
+ for(let i=1;i<left.length;i++)if(left[i].y-left[i-1].y<15)left[i].y=left[i-1].y+15;
+ for(const p of ps){
+  const a=pct(p.lo),b=pct(p.hi),d=p.hi.wins-p.lo.wins,c=colour(p.hi.index);
+  s+='<line class="slope" x1="'+xl+'" y1="'+y(a)+'" x2="'+xr+'" y2="'+y(b)+'" stroke="'+c+'" stroke-width="3"/>';
+  s+='<circle cx="'+xl+'" cy="'+y(a)+'" r="6" fill="'+colour(p.lo.index)+'"/><circle cx="'+xr+'" cy="'+y(b)+'" r="6" fill="'+c+'"/>';
+  const ly=left.find(e=>e.p===p).y, ry=right.find(e=>e.p===p).y;
+  s+=txt(xl-12,ly+4,a+"%",{fill:t.fg,anchor:"end",weight:600});
+  s+='<text x="'+(xr+12)+'" y="'+(ry+4)+'" font-size="12.5" font-weight="600" fill="'+t.fg+'">'+b+'% <tspan fill="'+(d<0?t.bad:d>0?t.good:t.muted)+'">'+(d>0?"+":"")+d+'</tspan></text>';
+  s+=txt(xr+12,ry+19,p.name,{fill:t.muted,size:11.5});
+ }
+ return svg(w,h,s,"Aciertos con razonamiento low y high");
+}
+function insight(){
+ const ps=pairs();
+ if(!ps.length)return ["Con un solo nivel de razonamiento no hay cambio que medir."];
+ return ps.map(p=>{
+  const d=p.hi.wins-p.lo.wins, a=p.lo.seconds_per_win, b=p.hi.seconds_per_win;
+  const ratio=a&&b?b/a:null;
+  const time=ratio==null?"":ratio>=1.5?" y tarda "+fmt(ratio,1)+"× más por acierto":", tiempo por acierto "+(ratio>=1?"+":"−")+fmt(Math.abs(ratio-1)*100)+" %";
+  const verb=d>0?"gana "+d:d<0?"pierde "+(-d):"empata en";
+  return p.name+" "+verb+(Math.abs(d)===1?" tarea":" tareas")+" (mejora en "+p.up+", empeora en "+p.down+")"+time+".";
+ });
+}
+function familyData(){
+ return families().map(g=>({title:g.text,values:view().map(v=>{const subset=configs[v.index].cases.filter(r=>r.category===g.value);return {index:v.index,wins:subset.filter(r=>r.passed).length,n:subset.length};})}));
+}
+function statusData(){
+ return view().map(v=>{const counts={};for(const r of rows(configs[v.index]))counts[r.status]=(counts[r.status]||0)+1;return {v,counts:Object.entries(counts).sort((a,b)=>(b[0]==="pass")-(a[0]==="pass")||b[1]-a[1])};});
+}
+const presentStatuses = data => [...new Set(data.flatMap(d=>d.counts.map(c=>c[0])))].sort((a,b)=>(b==="pass")-(a==="pass"));
 function draw(){
- const selected=view(), container=byId("readable");
- container.replaceChildren();
+ const t=theme(), selected=view();
  byId("caption").textContent=caption();
- const perTable=window.matchMedia("(max-width:760px)").matches?2:4;
- for(let start=0;start<selected.length;start+=perTable){
-  const block=selected.slice(start,start+perTable);
-  const table=document.createElement("table");
-  container.append(table);
-  const head=table.createTHead(), header=head.insertRow(), levels=head.insertRow();
-  heading(header,"Modelo","col");heading(levels,"Razonamiento","col");
-  let previous=-1;
-  for(const v of block){
-   const c=configs[v.index], id=Math.floor(v.index/2);
-   if(previous===id) header.lastElementChild.colSpan++;
-   else{
-    const th=heading(header,modelTitle(c),"colgroup");
-    sub(th,metadata(c));
-   }
-   previous=id;
-   heading(levels,c.effort,"col").className="effort";
-  }
-  const body=table.createTBody();
-  for(const group of families()){
-   const tr=body.insertRow();heading(tr,group.text);
-   for(const v of block){
-    const subset=configs[v.index].cases.filter(r=>r.category===group.value);
-    const wins=subset.filter(r=>r.passed).length;
-    const td=cell(tr,wins+" / "+subset.length);
-    [td.style.backgroundColor,td.style.color]=heat(wins,subset.length);
-   }
-  }
-  const total=body.insertRow();total.className="total";heading(total,"Total");
-  for(const v of block)sub(cell(total,fmt(100*v.wins/v.n)+"%"),v.wins+" / "+v.n);
-  const section=heading(body.insertRow(),"","colgroup");
-  section.colSpan=block.length+1;
-  const title=document.createElement("div");title.className="divider";
-  const name=document.createElement("b");name.textContent="Eficiencia";title.append(name);
-  sub(title,powerNote(selected[0]));section.append(title);
-  for(const [title,format] of metrics){
-   const tr=body.insertRow();tr.className="metric";heading(tr,title);
-   for(const v of block)cell(tr,format(v));
-  }
- }
- const source=telemetryNote();
- byId("source").textContent=source+". La matriz muestra aciertos sobre intentos. El tono más intenso indica mayor proporción de aciertos.";
-}
-function drawPNG(){
- const selected=view(), groups=families(), n=selected.length;
- const css=getComputedStyle(document.documentElement);
- const color=k=>css.getPropertyValue("--"+k).trim();
- const W=Math.max(690,280+196*n), H=247+groups.length*44+metrics.length*34+80;
- const x0=252, col=(W-x0-22)/n, center=i=>x0+(i+.5)*col;
- const scale=Math.min(2,8192/W);
- canvas.width=Math.ceil(W*scale); canvas.height=Math.ceil(H*scale);
- ctx.scale(scale,scale);
- function rect(x,y,w,h,fill,r=0){
-  ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
- }
- function text(s,x,y,size,fill=color("fg"),weight=500,align="left",max=W-55,font="system-ui"){
-  ctx.font=weight+" "+size+"px "+font;ctx.textAlign=align;ctx.fillStyle=fill;
-  ctx.fillText(s,x,y,max);
- }
- const fg=color("fg"), muted=color("muted"), accent=color("accent");
- rect(0,0,W,H,color("panel"));
- text("Aciertos por familia",26,43,29,fg,600,"left",325,"Georgia");
- text("▦  BENCHMANCER",W-27,39,14,accent,700,"right");
- text(caption(),27,71,14,muted);
- text("Modelo",27,112,14,muted);text("Cuantización y motor",27,135,13,muted);text("Razonamiento",27,157,13,muted);
- selected.forEach((v,i)=>{
-  const c=configs[v.index];
-  text(modelTitle(c),center(i),112,18,fg,700,"center",col-12);
-  text(label(c)||"Sin etiqueta",center(i),135,13,muted,500,"center",col-10);
-  text([c.effort.toUpperCase(),c.date].filter(Boolean).join(" · "),center(i),157,13,accent,700,"center");
- });
- let y=174;
- for(const group of groups){
-  text(group.text,27,y+25,15,fg,500,"left",214);
-  selected.forEach((v,i)=>{
-   const subset=configs[v.index].cases.filter(r=>r.category===group.value);
-   const wins=subset.filter(r=>r.passed).length;
-   const [bg,ink]=heat(wins,subset.length);
-   rect(x0+i*col+3,y,col-6,39,bg,6);
-   text(wins+" / "+subset.length,center(i),y+26,17,ink,700,"center");
-  });
-  y+=44;
- }
- text("Total",27,y+28,18,fg,700);
- selected.forEach((v,i)=>{
-  const value=fmt(100*v.wins/v.n)+"%  ·  "+v.wins+"/"+v.n;
-  text(value,center(i),y+29,17,accent,700,"center");
- });
- y+=53;
- rect(25,y-3,W-50,1,color("line"));
- text("Eficiencia",27,y+28,21,fg,600,"left",150,"Georgia");
- text(powerNote(selected[0]),W-26,y+26,14,muted,500,"right");
- y+=42;
- metrics.forEach(([title,format],j)=>{
-  if(j%2===0)rect(19,y,W-38,33,color("pill"),5);
-  text(title,27,y+22,14,muted);
-  selected.forEach((v,i)=>{
-   const value=format(v);
-   text(value,center(i),y+22,15,fg,600,"center",col-8);
-  });
-  y+=34;
- });
- const source=telemetryNote();
- text(source+"  ·  Costes con fallos incluidos  ·  ≥ mínimo registrado",27,y+31,13,muted);
+ byId("kpis").innerHTML=KPIS.map(([title,pick,value])=>{const v=pick();
+  return '<div class="kpi"><div class="l">'+title+'</div><div class="v">'+(v?value(v):"—")+'</div><div class="w">'+(v?'<span class="sw" style="background:'+colour(v.index)+'"></span>'+esc(short(configs[v.index])):'<span>Sin datos</span>')+'</div></div>';}).join("");
+ const sc=byId("scatter"), sw=Math.max(260,sc.clientWidth);
+ sc.innerHTML=scatterChart(sw,Math.round(Math.min(380,Math.max(260,sw*.56))),t).svg;
+ byId("legend").innerHTML=selected.map(v=>{const c=configs[v.index];return '<span><span class="sw" style="background:'+colour(v.index)+'"></span>'+esc(short(c))+' <small>'+esc(metadata(c))+' · '+fmt(v.wh_per_win,1)+' Wh/acierto</small></span>';}).join("")+'<span><small>'+(selected[0].paired?"Energía comparable en "+selected[0].paired+" de "+selected[0].n+" casos":"Sin muestras comunes de potencia")+'</small></span>';
+ const sl=byId("slope"), lw=Math.max(260,sl.clientWidth);
+ sl.innerHTML=slopeChart(lw,300,t);
+ byId("insight").innerHTML=insight().map(s=>"<p>"+esc(s)+"</p>").join("");
+ byId("fams").innerHTML=familyData().map(f=>'<div class="fam"><h3>'+esc(f.title)+'</h3><div class="bars">'+f.values.map(v=>'<i title="'+esc(short(configs[v.index])+": "+v.wins+"/"+v.n)+'" data-v="'+v.wins+'/'+v.n+'" style="height:'+(100*v.wins/v.n)+'%;background:'+colour(v.index)+'"></i>').join("")+'</div><small>'+f.values[0].n+' tareas</small></div>').join("");
+ const st=statusData();
+ byId("fails").innerHTML=st.map(({v,counts})=>'<div class="stack"><span><span class="sw" style="background:'+colour(v.index)+'"></span> '+esc(short(configs[v.index]))+'</span><div class="s">'+counts.map(([k,n])=>'<i title="'+esc(statusInfo(k)[0]+": "+n)+'" style="width:'+(100*n/v.n)+'%;background:'+statusInfo(k)[1]+'"></i>').join("")+'</div><b>'+v.wins+'/'+v.n+'</b></div>').join("");
+ byId("failLegend").innerHTML=presentStatuses(st).map(k=>'<span><span class="sw" style="background:'+statusInfo(k)[1]+'"></span>'+esc(statusInfo(k)[0])+'</span>').join("");
+ const adv=[["Mediana · s",v=>fmt(v.median,1)],["Fuera de plazo",v=>fmt(v.timeouts)],["Segundos / acierto",v=>fmt(v.seconds_per_win,1)],["Salida · tok / acierto",v=>tokens(v.tokens_per_win,v.partial)],["GPU · Wh / acierto",v=>fmt(v.wh_per_win,2)],["r · tiempo y éxito",v=>fmt(v.time_r,2)],["r · energía y éxito",v=>fmt(v.energy_r,2)],["Cobertura de potencia",v=>v.coverage+"/"+v.n],["Aciertos con GPU medida",v=>v.paired?v.gpu_wins+"/"+v.paired:"—"]];
+ byId("advanced").innerHTML=selected.map(v=>'<div class="card"><b><span class="sw" style="background:'+colour(v.index)+'"></span>'+esc(short(configs[v.index]))+'</b><small style="color:var(--muted)">'+esc(metadata(configs[v.index]))+'</small><dl>'+adv.map(([k,f])=>'<dt>'+k+'</dt><dd>'+f(v)+'</dd>').join("")+'</dl></div>').join("");
+ byId("source").textContent=telemetryNote()+". Cada color es una configuración: el tono claro es low y el oscuro, high.";
 }
 function details(){
  const needle=byId("search").value.trim().toLowerCase();
  const tbody=byId("records");tbody.replaceChildren();
+ const heads=[...byId("attempts").tHead.rows[0].cells].map(c=>c.textContent);
  for(const v of view()){
   const c=configs[v.index];
   for(const r of rows(c)){
-   if(![r.name,r.status,configName(c)].join(" ").toLowerCase().includes(needle))continue;
-   const tr=tbody.insertRow();cell(tr,r.name);
-   sub(cell(tr,modelTitle(c)+" · "+c.effort),metadata(c));
-   cell(tr,r.status).className=r.passed?"pass":"fail";
+   const [name,col]=statusInfo(r.status);
+   if(![r.name,r.status,name,configName(c)].join(" ").toLowerCase().includes(needle))continue;
+   const tr=tbody.insertRow();
+   tr.insertCell().textContent=r.name;
+   const conf=tr.insertCell();conf.textContent=short(c);const meta=document.createElement("small");meta.textContent=metadata(c);conf.append(meta);
+   const verdict=document.createElement("span");verdict.className="st";verdict.style.setProperty("--c",col);verdict.textContent=name;verdict.title=r.status;tr.insertCell().append(verdict);
    for(const value of [fmt(r.seconds,2),tokens(r.tokens,r.partial),fmt(r.energy_wh,2),fmt(r.power_w,1),fmt(r.hotspot_c),fmt(r.vram_mib),fmt(r.busy_pct,1)]){
-    const td=cell(tr,value);
-    td.dataset.title=byId("attempts").tHead.rows[0].cells[td.cellIndex].textContent;
+    const td=tr.insertCell();td.textContent=value;td.dataset.title=heads[td.cellIndex];
    }
   }
  }
  byId("empty").hidden=tbody.rows.length>0;
  byId("count").textContent="Intentos · "+tbody.rows.length;
 }
+// The PNG is one SVG composed from the same charts, rasterised offline.
+function reportSVG(){
+ const t=theme(), selected=view(), W=1240, P=28;
+ let s='<rect width="'+W+'" height="100%" fill="'+t.bg+'"/>';
+ s+=txt(P,44,"◆ BENCHMANCER",{fill:t.accent,weight:750,size:15})+txt(P,78,"Precisión y coste por acierto",{fill:t.fg,weight:700,size:28});
+ s+=txt(W-P,44,[dates.join(" · "),caption()].filter(Boolean).join("  ·  "),{fill:t.muted,anchor:"end",size:14});
+ let y=104;
+ const kw=(W-2*P-36)/4;
+ KPIS.forEach(([title,pick,value],i)=>{
+  const v=pick(), x=P+i*(kw+12);
+  s+='<rect x="'+x+'" y="'+y+'" width="'+kw+'" height="96" rx="14" fill="'+t.panel+'" stroke="'+t.line+'"/>';
+  s+=txt(x+16,y+26,title.toUpperCase(),{fill:t.muted,size:11.5});
+  if(v){
+   const [main,unit=""]=value(v).replace(/<\/small>/,"").split("<small>");
+   s+='<text x="'+(x+16)+'" y="'+(y+58)+'" font-size="24" font-weight="700" fill="'+t.fg+'">'+esc(main)+'<tspan font-size="13" font-weight="500" fill="'+t.muted+'" dx="6">'+esc(unit)+'</tspan></text>';
+   s+='<rect x="'+(x+16)+'" y="'+(y+70)+'" width="10" height="10" rx="3" fill="'+colour(v.index)+'"/>'+txt(x+32,y+80,short(configs[v.index]),{fill:t.fg,size:13});
+  }
+ });
+ y+=118;
+ const panel=(x,yy,w,h,title)=>'<rect x="'+x+'" y="'+yy+'" width="'+w+'" height="'+h+'" rx="16" fill="'+t.panel+'" stroke="'+t.line+'"/>'+txt(x+20,yy+30,title,{fill:t.fg,weight:700,size:16});
+ const lw=760, rw=W-2*P-lw-14, ch=360;
+ s+=panel(P,y,lw,ch+60,"Precisión frente a coste")+'<g transform="translate('+(P+10)+','+(y+44)+')">'+scatterChart(lw-20,ch,t).svg+'</g>';
+ s+=panel(P+lw+14,y,rw,ch+60,"¿Compensa razonar más?")+'<g transform="translate('+(P+lw+24)+','+(y+50)+')">'+slopeChart(rw-20,250,t)+'</g>';
+ let iy=y+318;
+ for(const para of insight()){for(const line of wrap(para,62)){s+=txt(P+lw+34,iy,line,{fill:t.muted,size:12.5});iy+=18;}iy+=6;}
+ y+=ch+78;
+ const fam=familyData(), fh=210;
+ s+=panel(P,y,W-2*P,fh,"Aciertos por familia");
+ const cw=(W-2*P-40)/fam.length;
+ fam.forEach((f,i)=>{
+  const x=P+20+i*cw, bw=(cw-18)/f.values.length;
+  s+=txt(x,y+60,f.title.length>24?f.title.slice(0,23)+"…":f.title,{fill:t.fg,weight:600,size:12.5});
+  s+='<line x1="'+x+'" x2="'+(x+cw-14)+'" y1="'+(y+180)+'" y2="'+(y+180)+'" stroke="'+t.line+'"/>';
+  f.values.forEach((v,j)=>{const bh=90*v.wins/v.n, bx=x+j*bw;
+   s+='<rect x="'+(bx+1).toFixed(1)+'" y="'+(y+180-bh).toFixed(1)+'" width="'+(bw-3).toFixed(1)+'" height="'+Math.max(bh,2).toFixed(1)+'" rx="3" fill="'+colour(v.index)+'"/>';
+   s+=txt(bx+bw/2-1,y+175-bh,v.wins+"/"+v.n,{fill:t.muted,anchor:"middle",size:f.values.length>4?9:10.5});
+  });
+ });
+ y+=fh+18;
+ const st=statusData(), sh=70+st.length*32+30;
+ s+=panel(P,y,W-2*P,sh,"¿Por qué fallan?");
+ st.forEach(({v,counts},i)=>{
+  const yy=y+52+i*32, x0=P+240, bw=W-2*P-300;
+  s+='<rect x="'+(P+20)+'" y="'+(yy+6)+'" width="10" height="10" rx="3" fill="'+colour(v.index)+'"/>'+txt(P+38,yy+16,short(configs[v.index]),{fill:t.fg,size:13});
+  let x=x0;for(const [k,n] of counts){const w=bw*n/v.n;s+='<rect x="'+x.toFixed(1)+'" y="'+yy+'" width="'+w.toFixed(1)+'" height="22" fill="'+statusInfo(k)[1]+'"/>';x+=w;}
+  s+=txt(W-P-20,yy+16,v.wins+"/"+v.n,{fill:t.fg,anchor:"end",weight:600,size:13});
+ });
+ let lx=P+20,ly=y+sh-22;
+ for(const k of presentStatuses(st)){const name=statusInfo(k)[0], step=30+name.length*6.6;if(lx+step>W-P-10){lx=P+20;ly+=20;}s+='<rect x="'+lx+'" y="'+(ly-9)+'" width="10" height="10" rx="3" fill="'+statusInfo(k)[1]+'"/>'+txt(lx+15,ly,name,{fill:t.muted,size:12});lx+=step;}
+ const extra=ly-(y+sh-22);
+ if(extra)s=s.replace('height="'+sh+'" rx="16"','height="'+(sh+extra)+'" rx="16"');
+ y+=extra;
+ y+=sh+30;
+ s+=txt(P,y,telemetryNote()+" · Costes con fallos incluidos · Círculo = Wh por acierto · ≥ mínimo registrado",{fill:t.muted,size:12.5});
+ y+=22;
+ return {markup:svg(W,y,s,"Benchmancer"),W,H:y};
+}
+byId("download").onclick=()=>{
+ const {markup,W,H}=reportSVG(), canvas=byId("matrix"), img=new Image();
+ img.onload=()=>{
+  const scale=Math.min(2,8192/W);
+  canvas.width=Math.ceil(W*scale);canvas.height=Math.ceil(H*scale);
+  const ctx=canvas.getContext("2d");ctx.scale(scale,scale);ctx.drawImage(img,0,0,W,H);
+  const tag=model.value==="all"&&configs.length>2?"comparativa":configs[view()[0].index].model;
+  const link=document.createElement("a");
+  link.download=["benchmancer",tag,effort.value,family.value].join("-").replace(/[^a-zA-Z0-9_-]/g,"_")+".png";
+  link.href=canvas.toDataURL("image/png");link.click();
+ };
+ img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(markup);
+};
 for(const el of [model,effort,family])el.onchange=()=>{draw();details()};
 byId("search").oninput=details;
 byId("theme").onclick=()=>{
  const light=document.documentElement.classList.toggle("day");
- byId("theme").textContent=light?"Modo noche":"Arena clara";draw();
+ byId("theme").textContent=light?"Modo oscuro":"Modo claro";draw();
 };
-byId("download").onclick=()=>{
- drawPNG();
- const tag=model.value==="all" && configs.length>2?"comparativa":configs[view()[0].index].model;
- const link=document.createElement("a");
- link.download=["benchmancer",tag,effort.value,family.value].join("-").replace(/[^a-zA-Z0-9_-]/g,"_")+".png";
- link.href=canvas.toDataURL("image/png");link.click();
-};
-window.matchMedia("(max-width:760px)").addEventListener("change",draw);
+let pending;
+new ResizeObserver(()=>{cancelAnimationFrame(pending);pending=requestAnimationFrame(draw);}).observe(byId("scatter"));
 draw();details();
 </script>
 </body></html>
