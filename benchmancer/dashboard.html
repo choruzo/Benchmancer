@@ -48,7 +48,7 @@ p.d{color:var(--muted);margin:3px 0 12px;font-size:13px}
 .bars i{flex:1;min-width:0;border-radius:4px 4px 0 0;position:relative;min-height:2px}
 .bars i::after{content:attr(data-v);position:absolute;bottom:100%;left:-4px;right:-4px;text-align:center;font-style:normal;font-size:10.5px;color:var(--muted);padding-bottom:2px}
 .fam small{color:var(--muted);display:block;margin-top:6px}
-.stack{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) 48px;gap:10px;align-items:center;margin:9px 0}
+.stack{display:grid;grid-template-columns:minmax(0,190px) minmax(0,1fr) max-content;gap:10px;align-items:center;margin:9px 0}
 .stack .s{display:flex;height:22px;border-radius:6px;overflow:hidden;background:var(--raise)}
 .stack .s i{display:block;height:100%}
 .stack span{overflow-wrap:anywhere}.stack b{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
@@ -88,7 +88,7 @@ summary{cursor:pointer;font-weight:600}
  main{padding-top:12px}section{padding:14px}
  nav label,nav label:first-child{flex-basis:100%}
  .kpi{padding:12px}.kpi .v{font-size:21px}
- .stack{grid-template-columns:minmax(0,1fr) 42px}.stack span{grid-column:1/-1}.stack .s{grid-column:1}
+ .stack{grid-template-columns:minmax(0,1fr) max-content}.stack span{grid-column:1/-1}.stack .s{grid-column:1}
  #records tr{grid-template-columns:repeat(2,minmax(0,1fr))}
  #records td:nth-child(1){grid-column:1}
  #records td:nth-child(3){grid-column:2}
