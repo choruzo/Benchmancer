@@ -11,7 +11,17 @@ python3 -m benchmancer.dashboard "$run/qwen4" "$run/nemochonk-nano" --out build-
 python3 -m benchmancer.dashboard "$run/qwen4" --out build-quality/qwen.html
 ```
 
-Supply one or more run directories, either original or filtered exports. Each needs scored attempts at both effort levels. The page compares the intersection of scored problems. Select a model, effort or family to change the comparison. The PNG button downloads the current comparison, including the sample size and scope. Include the quantization, engine revision and MTP setting in the matrix runner’s `--label`. The dashboard displays that label on each column and in both the night and sand PNG exports. Review them before sharing.
+Supply one or more run directories, either original or filtered exports. Each needs scored attempts at both effort levels. The page compares the intersection of scored problems. Select a model, effort or family to change the comparison. The PNG button downloads the current comparison, including the sample size and scope. Include the quantization, engine revision and MTP setting in the matrix runner’s `--label`. The dashboard displays that label in the chart legend, the advanced metrics and every PNG export, next to the run date. Review it before sharing.
+
+The page reads from top to bottom:
+
+- Four cards name the visible configuration with the most successes, the lowest median time, the lowest GPU energy per success and the fewest output tokens per success.
+- *Precisión frente a coste* plots the success rate against seconds per success. Circle area grows with GPU Wh per success. A hollow circle means no comparable energy. A dashed line joins the low and high runs of the same model.
+- *¿Compensa razonar más?* shows how the success rate changes from low to high for each model, with the tasks that improved and regressed. It needs both effort levels visible.
+- *Aciertos por familia* and *¿Por qué fallan?* break results down by task family and by verdict, such as timeouts, exhausted request budgets or failed hidden tests.
+- *Métricas avanzadas* keeps the correlations and power coverage. The attempt table lists every case with its GPU measurements.
+
+Each model gets its own hue, light for low and dark for high. Both the dark and light themes export to PNG.
 
 ## Add Prometheus measurements
 
