@@ -152,7 +152,7 @@ TASKS = {
         expected={"archivo": "config/app.ini", "timeout": 45, "pruebas": "ok"}),
     "inventario": dict(
         prompt=("Las pruebas del inventario fallan. Ejecútalas, corrige los datos según notas.txt y vuelve a "
-                "ejecutarlas. Entrega {\"total\": entero, \"corregidos\": [SKU de inventario.json cuya cantidad "
+                "ejecutarlas. Entrega {\"total\": suma de las cantidades de inventario.json, \"corregidos\": [SKU de inventario.json cuya cantidad "
                 "hayas cambiado; lista vacía si ninguno]}."),
         files={"inventario.json": json.dumps(INVENTORY), "resumen.json": json.dumps({"total": 12}),
                "notas.txt": "El -3 de B-2 es un error de signo: hay 3 unidades. El resumen debe cuadrar.\n"},

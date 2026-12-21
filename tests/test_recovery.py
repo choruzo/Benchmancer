@@ -320,7 +320,7 @@ class Reporting(unittest.TestCase):
             recovery.report(rows + [changed])
 
 
-PINNED = "84fb6191a375fa765cbc3c48d77cb367f4ca147f577f04cd4806098cc5c50798"
+PINNED = "616586845afb33f2ca0a93c7a180f339c862488ce3c89329ee3325cfb1e13391"
 
 if __name__ == "__main__":
     unittest.main()
