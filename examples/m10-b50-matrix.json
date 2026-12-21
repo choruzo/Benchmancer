@@ -1,0 +1,307 @@
+{
+  "version": 1,
+  "name": "b50-gemma4-e4b-reasoning-kv",
+  "purpose": "Functional validation of the M10 protocol on the secondary Intel Arc Pro B50. Not a performance benchmark.",
+  "factors": {
+    "reasoning": [
+      "on",
+      "off"
+    ],
+    "kv_cache": [
+      "f16",
+      "q8_0"
+    ]
+  },
+  "configurations": [
+    {
+      "id": "base",
+      "factors": {
+        "reasoning": "on",
+        "kv_cache": "f16"
+      },
+      "metadata": {
+        "model": {
+          "name": "gemma-4-E4B-it-qat",
+          "weights_sha256": "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3",
+          "quantization": "UD-Q4_K_XL",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "llama.cpp",
+          "revision": "451b89bae",
+          "backend": "Vulkan (Mesa ANV)",
+          "command": [
+            "llama-server",
+            "-m",
+            "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+            "-dev",
+            "Vulkan0",
+            "-ngl",
+            "999",
+            "-c",
+            "32768",
+            "-np",
+            "1",
+            "-t",
+            "4",
+            "-tb",
+            "4",
+            "-fa",
+            "on",
+            "--jinja",
+            "-rea",
+            "on",
+            "-ctk",
+            "f16",
+            "-ctv",
+            "f16"
+          ]
+        },
+        "decoding": {
+          "draft": "off",
+          "reasoning": "on",
+          "temperature": 0,
+          "max_tokens": 2048
+        },
+        "context": {
+          "declared": 32768
+        },
+        "hardware": {
+          "accelerator": "Intel Arc Pro B50 16 GB, PCI 07:00.0",
+          "driver": "xe, Linux 7.0.0-48-generic, mesa-vulkan-drivers 26.2.4-1ubuntu1~26.04.1",
+          "power_limit_w": 70,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "controlled",
+          "limits": {
+            "max_tokens": 2048,
+            "requests_per_attempt": 1
+          }
+        },
+        "suite": {
+          "name": "contracts",
+          "version": 1,
+          "digest": "296af053fe257363b403836dfe7b9af7a5d1174fdbebb1a0b10f7af9fcd1abfc",
+          "subset": {
+            "modes": [
+              "prompt",
+              "tool"
+            ],
+            "capabilities": [
+              "json_schema",
+              "tools",
+              "tool_choice"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "no-reasoning",
+      "factors": {
+        "reasoning": "off",
+        "kv_cache": "f16"
+      },
+      "metadata": {
+        "model": {
+          "name": "gemma-4-E4B-it-qat",
+          "weights_sha256": "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3",
+          "quantization": "UD-Q4_K_XL",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "llama.cpp",
+          "revision": "451b89bae",
+          "backend": "Vulkan (Mesa ANV)",
+          "command": [
+            "llama-server",
+            "-m",
+            "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+            "-dev",
+            "Vulkan0",
+            "-ngl",
+            "999",
+            "-c",
+            "32768",
+            "-np",
+            "1",
+            "-t",
+            "4",
+            "-tb",
+            "4",
+            "-fa",
+            "on",
+            "--jinja",
+            "-rea",
+            "off",
+            "-ctk",
+            "f16",
+            "-ctv",
+            "f16"
+          ]
+        },
+        "decoding": {
+          "draft": "off",
+          "reasoning": "off",
+          "temperature": 0,
+          "max_tokens": 2048
+        },
+        "context": {
+          "declared": 32768
+        },
+        "hardware": {
+          "accelerator": "Intel Arc Pro B50 16 GB, PCI 07:00.0",
+          "driver": "xe, Linux 7.0.0-48-generic, mesa-vulkan-drivers 26.2.4-1ubuntu1~26.04.1",
+          "power_limit_w": 70,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "controlled",
+          "limits": {
+            "max_tokens": 2048,
+            "requests_per_attempt": 1
+          }
+        },
+        "suite": {
+          "name": "contracts",
+          "version": 1,
+          "digest": "296af053fe257363b403836dfe7b9af7a5d1174fdbebb1a0b10f7af9fcd1abfc",
+          "subset": {
+            "modes": [
+              "prompt",
+              "tool"
+            ],
+            "capabilities": [
+              "json_schema",
+              "tools",
+              "tool_choice"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "kv-q8",
+      "factors": {
+        "reasoning": "on",
+        "kv_cache": "q8_0"
+      },
+      "metadata": {
+        "model": {
+          "name": "gemma-4-E4B-it-qat",
+          "weights_sha256": "df0fd4ee07072c607c29a0a1cb4f98918426cca12f45a2776bdd6ee6d09a4de3",
+          "quantization": "UD-Q4_K_XL",
+          "kv_cache": "q8_0"
+        },
+        "engine": {
+          "name": "llama.cpp",
+          "revision": "451b89bae",
+          "backend": "Vulkan (Mesa ANV)",
+          "command": [
+            "llama-server",
+            "-m",
+            "gemma-4-E4B-it-qat-UD-Q4_K_XL.gguf",
+            "-dev",
+            "Vulkan0",
+            "-ngl",
+            "999",
+            "-c",
+            "32768",
+            "-np",
+            "1",
+            "-t",
+            "4",
+            "-tb",
+            "4",
+            "-fa",
+            "on",
+            "--jinja",
+            "-rea",
+            "on",
+            "-ctk",
+            "q8_0",
+            "-ctv",
+            "q8_0"
+          ]
+        },
+        "decoding": {
+          "draft": "off",
+          "reasoning": "on",
+          "temperature": 0,
+          "max_tokens": 2048
+        },
+        "context": {
+          "declared": 32768
+        },
+        "hardware": {
+          "accelerator": "Intel Arc Pro B50 16 GB, PCI 07:00.0",
+          "driver": "xe, Linux 7.0.0-48-generic, mesa-vulkan-drivers 26.2.4-1ubuntu1~26.04.1",
+          "power_limit_w": 70,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "controlled",
+          "limits": {
+            "max_tokens": 2048,
+            "requests_per_attempt": 1
+          }
+        },
+        "suite": {
+          "name": "contracts",
+          "version": 1,
+          "digest": "296af053fe257363b403836dfe7b9af7a5d1174fdbebb1a0b10f7af9fcd1abfc",
+          "subset": {
+            "modes": [
+              "prompt",
+              "tool"
+            ],
+            "capabilities": [
+              "json_schema",
+              "tools",
+              "tool_choice"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "reasoning",
+      "kind": "matched",
+      "vary": [
+        "reasoning"
+      ],
+      "pairs": [
+        [
+          "base",
+          "no-reasoning"
+        ]
+      ]
+    },
+    {
+      "id": "kv-cache",
+      "kind": "matched",
+      "vary": [
+        "kv_cache"
+      ],
+      "pairs": [
+        [
+          "base",
+          "kv-q8"
+        ]
+      ]
+    }
+  ],
+  "design": {
+    "repeats": 2,
+    "order": "abba",
+    "seed": 2027,
+    "notes": "Temperature 0: repeats measure run-to-run variation of the engine, not sampling."
+  },
+  "thermal": {
+    "policy": "record",
+    "sensor": "xe hwmon temp, if readable"
+  }
+}

@@ -1,0 +1,86 @@
+{
+  "suite": "contracts",
+  "manifest": "b50-gemma4-e4b-reasoning-kv",
+  "plan_sha256": "51d6a7cb051fbd2d50ca3db82e6fb780e6eb745a8b8aa48c6bcdafad8b403d5c",
+  "blocks": [
+    {
+      "repeat": 0,
+      "position": 0,
+      "config": "base",
+      "path": "attempts-base-r0.jsonl",
+      "started": 1797877510,
+      "seconds": 453,
+      "temperature_c": {
+        "before": 42.0,
+        "after": 68.0
+      },
+      "incidents": []
+    },
+    {
+      "repeat": 0,
+      "position": 1,
+      "config": "no-reasoning",
+      "path": "attempts-no-reasoning-r0.jsonl",
+      "started": 1797877964,
+      "seconds": 62,
+      "temperature_c": {
+        "before": 64.0,
+        "after": 67.0
+      },
+      "incidents": []
+    },
+    {
+      "repeat": 0,
+      "position": 2,
+      "config": "kv-q8",
+      "path": "attempts-kv-q8-r0.jsonl",
+      "started": 1797878026,
+      "seconds": 404,
+      "temperature_c": {
+        "before": 62.0,
+        "after": 70.0
+      },
+      "incidents": []
+    },
+    {
+      "repeat": 1,
+      "position": 0,
+      "config": "kv-q8",
+      "path": "attempts-kv-q8-r1.jsonl",
+      "started": 1797878430,
+      "seconds": 397,
+      "temperature_c": {
+        "before": 64.0,
+        "after": 68.0
+      },
+      "incidents": []
+    },
+    {
+      "repeat": 1,
+      "position": 1,
+      "config": "no-reasoning",
+      "path": "attempts-no-reasoning-r1.jsonl",
+      "started": 1797878827,
+      "seconds": 65,
+      "temperature_c": {
+        "before": 64.0,
+        "after": 68.0
+      },
+      "incidents": []
+    },
+    {
+      "repeat": 1,
+      "position": 2,
+      "config": "base",
+      "path": "attempts-base-r1.jsonl",
+      "started": 1797878892,
+      "seconds": 365,
+      "temperature_c": {
+        "before": 64.0,
+        "after": 72.0
+      },
+      "incidents": []
+    }
+  ],
+  "failed": []
+}

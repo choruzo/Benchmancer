@@ -41,7 +41,7 @@ Use Python 3.10+ on Linux. The checkout needs no host dependencies beyond the st
 | Budget | 40 requests, 360 s per task | 18 requests, 16 actions, 180 s per HTTP request |
 | Input | OpenCode advertises a 65,536-position context | History plus evidence requested by the model |
 
-The runner alternates effort order between adjacent tasks. Model order is up to the operator. Record the engine revision, quantization and speculative decoding settings in `--label`. Verify that the server honors each effort. Reuse the same image ID and OpenCode version. The Dockerfile pins pytest, while the base image tag and OS packages can change. Keep the built image for exact environment reuse.
+The runner alternates effort order between adjacent tasks. Model order is up to the operator. Record the engine revision, quantization and speculative decoding settings in `--label`. For controlled comparisons across these settings, declare them in a [configuration matrix](configs.md). Verify that the server honors each effort. Reuse the same image ID and OpenCode version. The Dockerfile pins pytest, while the base image tag and OS packages can change. Keep the built image for exact environment reuse.
 
 Each run directory has a protocol manifest, an exclusive file lock during execution and atomic per-case results. Changing the protocol or model requires a fresh directory. Two infrastructure errors stop the current invocation. Resolve the cause and rerun the same command. An incomplete report requires `--partial` and uses the intersection of scored cases across all columns. Reports reject mismatched protocols, duplicate configurations and mismatched fixture hashes for the same case and effort.
 
@@ -61,6 +61,7 @@ These suites are versioned separately and never change the 50-task scores or the
 | `benchmancer.recovery` | Recovery from scripted tool and integration faults, comparing the strict no-retry policy with bounded feedback | [recovery v1](recovery.md) |
 | `benchmancer.perf` | Time, allocation and RSS of functionally equivalent code against reference implementations | [perf v1](perf.md) |
 | `benchmancer.longctx` | Retrieval, calculation and instruction retention as context grows, in matched Spanish and English | [longctx v1](longctx.md) |
+| `benchmancer.configs` | Matrix manifests for quantization, KV cache, MTP and reasoning, with matched-comparison validation and paired analysis | [configs v1](configs.md) |
 
 ## Direct API pilot
 

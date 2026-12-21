@@ -1,0 +1,368 @@
+{
+  "version": 1,
+  "name": "r9700-qwen4-mtp-effort-quant",
+  "purpose": "Prepared for later execution on the R9700 once the Qwen4 optimisation work releases it. Not run.",
+  "factors": {
+    "quantization": [
+      "IQ3_XXS",
+      "Q4_K_M"
+    ],
+    "mtp": [
+      "off",
+      "mtp3"
+    ],
+    "effort": [
+      "low",
+      "high"
+    ]
+  },
+  "configurations": [
+    {
+      "id": "iq3-mtp3-low",
+      "factors": {
+        "quantization": "IQ3_XXS",
+        "mtp": "mtp3",
+        "effort": "low"
+      },
+      "metadata": {
+        "model": {
+          "name": "Qwen4-35B-A3B",
+          "weights_sha256": "pending: sha256sum both GGUF parts in /mnt/ai/tintero/models/tintero-b50 on inference-motor",
+          "quantization": "IQ3_XXS",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "Tintero",
+          "revision": "pending: git rev-parse HEAD of the deployed HIP build",
+          "backend": "HIP (ROCm 10.0, HIP 7.15)",
+          "command": "pending: launcher arguments from arranque-r9700 for this configuration"
+        },
+        "decoding": {
+          "draft": "mtp",
+          "draft_tokens": 3,
+          "draft_weights_sha256": "pending: sha256sum models/drafts/mtp.safetensors",
+          "reasoning": "low",
+          "temperature": 0,
+          "max_tokens": 8192
+        },
+        "context": {
+          "declared": 260096
+        },
+        "hardware": {
+          "accelerator": "AMD Radeon AI PRO R9700 32 GB, gfx1201, PCI 03:00.0",
+          "driver": "pending: amdgpu kernel module and ROCm runtime versions",
+          "power_limit_w": 250,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "wall_clock",
+          "limits": {
+            "timeout_s": 360,
+            "max_requests": 40,
+            "workflow_max_requests": 18,
+            "workflow_max_actions": 16
+          }
+        },
+        "suite": {
+          "name": "matrix",
+          "version": 1,
+          "digest": "98301d7ff51c0264f0a8b8a0c6c32922acca78a403da1c8c7d00281fe4463afb"
+        }
+      }
+    },
+    {
+      "id": "iq3-mtp3-high",
+      "factors": {
+        "quantization": "IQ3_XXS",
+        "mtp": "mtp3",
+        "effort": "high"
+      },
+      "metadata": {
+        "model": {
+          "name": "Qwen4-35B-A3B",
+          "weights_sha256": "pending: sha256sum both GGUF parts in /mnt/ai/tintero/models/tintero-b50 on inference-motor",
+          "quantization": "IQ3_XXS",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "Tintero",
+          "revision": "pending: git rev-parse HEAD of the deployed HIP build",
+          "backend": "HIP (ROCm 10.0, HIP 7.15)",
+          "command": "pending: launcher arguments from arranque-r9700 for this configuration"
+        },
+        "decoding": {
+          "draft": "mtp",
+          "draft_tokens": 3,
+          "draft_weights_sha256": "pending: sha256sum models/drafts/mtp.safetensors",
+          "reasoning": "high",
+          "temperature": 0,
+          "max_tokens": 8192
+        },
+        "context": {
+          "declared": 260096
+        },
+        "hardware": {
+          "accelerator": "AMD Radeon AI PRO R9700 32 GB, gfx1201, PCI 03:00.0",
+          "driver": "pending: amdgpu kernel module and ROCm runtime versions",
+          "power_limit_w": 250,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "wall_clock",
+          "limits": {
+            "timeout_s": 360,
+            "max_requests": 40,
+            "workflow_max_requests": 18,
+            "workflow_max_actions": 16
+          }
+        },
+        "suite": {
+          "name": "matrix",
+          "version": 1,
+          "digest": "98301d7ff51c0264f0a8b8a0c6c32922acca78a403da1c8c7d00281fe4463afb"
+        }
+      }
+    },
+    {
+      "id": "iq3-off-low",
+      "factors": {
+        "quantization": "IQ3_XXS",
+        "mtp": "off",
+        "effort": "low"
+      },
+      "metadata": {
+        "model": {
+          "name": "Qwen4-35B-A3B",
+          "weights_sha256": "pending: sha256sum both GGUF parts in /mnt/ai/tintero/models/tintero-b50 on inference-motor",
+          "quantization": "IQ3_XXS",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "Tintero",
+          "revision": "pending: git rev-parse HEAD of the deployed HIP build",
+          "backend": "HIP (ROCm 10.0, HIP 7.15)",
+          "command": "pending: launcher arguments from arranque-r9700 for this configuration"
+        },
+        "decoding": {
+          "draft": "off",
+          "draft_tokens": 0,
+          "draft_weights_sha256": null,
+          "reasoning": "low",
+          "temperature": 0,
+          "max_tokens": 8192
+        },
+        "context": {
+          "declared": 260096
+        },
+        "hardware": {
+          "accelerator": "AMD Radeon AI PRO R9700 32 GB, gfx1201, PCI 03:00.0",
+          "driver": "pending: amdgpu kernel module and ROCm runtime versions",
+          "power_limit_w": 250,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "wall_clock",
+          "limits": {
+            "timeout_s": 360,
+            "max_requests": 40,
+            "workflow_max_requests": 18,
+            "workflow_max_actions": 16
+          }
+        },
+        "suite": {
+          "name": "matrix",
+          "version": 1,
+          "digest": "98301d7ff51c0264f0a8b8a0c6c32922acca78a403da1c8c7d00281fe4463afb"
+        }
+      }
+    },
+    {
+      "id": "iq3-off-high",
+      "factors": {
+        "quantization": "IQ3_XXS",
+        "mtp": "off",
+        "effort": "high"
+      },
+      "metadata": {
+        "model": {
+          "name": "Qwen4-35B-A3B",
+          "weights_sha256": "pending: sha256sum both GGUF parts in /mnt/ai/tintero/models/tintero-b50 on inference-motor",
+          "quantization": "IQ3_XXS",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "Tintero",
+          "revision": "pending: git rev-parse HEAD of the deployed HIP build",
+          "backend": "HIP (ROCm 10.0, HIP 7.15)",
+          "command": "pending: launcher arguments from arranque-r9700 for this configuration"
+        },
+        "decoding": {
+          "draft": "off",
+          "draft_tokens": 0,
+          "draft_weights_sha256": null,
+          "reasoning": "high",
+          "temperature": 0,
+          "max_tokens": 8192
+        },
+        "context": {
+          "declared": 260096
+        },
+        "hardware": {
+          "accelerator": "AMD Radeon AI PRO R9700 32 GB, gfx1201, PCI 03:00.0",
+          "driver": "pending: amdgpu kernel module and ROCm runtime versions",
+          "power_limit_w": 250,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "wall_clock",
+          "limits": {
+            "timeout_s": 360,
+            "max_requests": 40,
+            "workflow_max_requests": 18,
+            "workflow_max_actions": 16
+          }
+        },
+        "suite": {
+          "name": "matrix",
+          "version": 1,
+          "digest": "98301d7ff51c0264f0a8b8a0c6c32922acca78a403da1c8c7d00281fe4463afb"
+        }
+      }
+    },
+    {
+      "id": "q4km-mtp3-low",
+      "factors": {
+        "quantization": "Q4_K_M",
+        "mtp": "mtp3",
+        "effort": "low"
+      },
+      "metadata": {
+        "model": {
+          "name": "Qwen4-35B-A3B",
+          "weights_sha256": "pending: Q4_K_M weights are not available",
+          "quantization": "Q4_K_M",
+          "kv_cache": "f16"
+        },
+        "engine": {
+          "name": "Tintero",
+          "revision": "pending: git rev-parse HEAD of the deployed HIP build",
+          "backend": "HIP (ROCm 10.0, HIP 7.15)",
+          "command": "pending: launcher arguments from arranque-r9700 for this configuration"
+        },
+        "decoding": {
+          "draft": "mtp",
+          "draft_tokens": 3,
+          "draft_weights_sha256": "pending: sha256sum models/drafts/mtp.safetensors",
+          "reasoning": "low",
+          "temperature": 0,
+          "max_tokens": 8192
+        },
+        "context": {
+          "declared": 260096
+        },
+        "hardware": {
+          "accelerator": "AMD Radeon AI PRO R9700 32 GB, gfx1201, PCI 03:00.0",
+          "driver": "pending: amdgpu kernel module and ROCm runtime versions",
+          "power_limit_w": 250,
+          "host": "Ryzen 9 9900X, 32 GB DDR5"
+        },
+        "budget": {
+          "mode": "wall_clock",
+          "limits": {
+            "timeout_s": 360,
+            "max_requests": 40,
+            "workflow_max_requests": 18,
+            "workflow_max_actions": 16
+          }
+        },
+        "suite": {
+          "name": "matrix",
+          "version": 1,
+          "digest": "98301d7ff51c0264f0a8b8a0c6c32922acca78a403da1c8c7d00281fe4463afb"
+        }
+      },
+      "status": "blocked"
+    }
+  ],
+  "comparisons": [
+    {
+      "id": "mtp-low",
+      "kind": "matched",
+      "vary": [
+        "mtp"
+      ],
+      "pairs": [
+        [
+          "iq3-off-low",
+          "iq3-mtp3-low"
+        ]
+      ]
+    },
+    {
+      "id": "mtp-high",
+      "kind": "matched",
+      "vary": [
+        "mtp"
+      ],
+      "pairs": [
+        [
+          "iq3-off-high",
+          "iq3-mtp3-high"
+        ]
+      ]
+    },
+    {
+      "id": "effort-mtp3",
+      "kind": "matched",
+      "vary": [
+        "effort"
+      ],
+      "pairs": [
+        [
+          "iq3-mtp3-low",
+          "iq3-mtp3-high"
+        ]
+      ]
+    },
+    {
+      "id": "effort-off",
+      "kind": "matched",
+      "vary": [
+        "effort"
+      ],
+      "pairs": [
+        [
+          "iq3-off-low",
+          "iq3-off-high"
+        ]
+      ]
+    },
+    {
+      "id": "quantization",
+      "kind": "matched",
+      "vary": [
+        "quantization"
+      ],
+      "status": "blocked",
+      "pairs": [
+        [
+          "iq3-mtp3-low",
+          "q4km-mtp3-low"
+        ]
+      ]
+    }
+  ],
+  "design": {
+    "repeats": 3,
+    "order": "abba",
+    "seed": 2027,
+    "notes": "One block runs the 50 tasks at one effort with benchmancer.matrix --efforts <level> into a fresh directory. Restart the server between blocks with the configuration's launcher arguments."
+  },
+  "thermal": {
+    "policy": "record",
+    "pause_above_c": 97,
+    "resume_below_c": 85,
+    "sensor": "gpu_junction_temperature from Prometheus (examples/r9700.json)",
+    "rule": "Pauses and retries are recorded per block in the run index and never used to exclude outcomes."
+  }
+}
