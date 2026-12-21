@@ -1,0 +1,540 @@
+{
+  "attempts": {
+    "high/barrel-list": {
+      "busy_pct": 99.6,
+      "energy_wh": 7.14251,
+      "hotspot_c": 99.0,
+      "power_w": 250.2,
+      "samples": 10,
+      "vram_mib": 18298.0
+    },
+    "high/binary-units": {
+      "busy_pct": 99.0,
+      "energy_wh": 1.87234,
+      "hotspot_c": 95.0,
+      "power_w": 249.0,
+      "samples": 2,
+      "vram_mib": 17858.0
+    },
+    "high/bits-width": {},
+    "high/close-context": {
+      "busy_pct": 88.462,
+      "energy_wh": 16.7119,
+      "hotspot_c": 95.0,
+      "power_w": 224.538,
+      "samples": 26,
+      "vram_mib": 18852.0
+    },
+    "high/collection-bounds": {
+      "busy_pct": 99.528,
+      "energy_wh": 25.00137,
+      "hotspot_c": 96.0,
+      "power_w": 249.806,
+      "samples": 36,
+      "vram_mib": 18852.0
+    },
+    "high/command-suggestions": {
+      "busy_pct": 74.12,
+      "energy_wh": 12.77558,
+      "hotspot_c": 91.0,
+      "power_w": 189.12,
+      "samples": 25,
+      "vram_mib": 18765.0
+    },
+    "high/completion-prefixes": {
+      "busy_pct": 99.667,
+      "hotspot_c": 94.0,
+      "vram_mib": 18984.0
+    },
+    "high/delegate-bounds": {},
+    "high/delegate-copy": {},
+    "high/delegate-peek": {},
+    "high/delegate-products": {},
+    "high/delegate-stability": {},
+    "high/echo-streams": {
+      "busy_pct": 82.5,
+      "energy_wh": 7.21437,
+      "hotspot_c": 95.0,
+      "power_w": 210.417,
+      "samples": 12,
+      "vram_mib": 18456.0
+    },
+    "high/edit-paths": {
+      "busy_pct": 100.0,
+      "energy_wh": 1.96926,
+      "hotspot_c": 92.0,
+      "power_w": 216.667,
+      "samples": 3,
+      "vram_mib": 18214.0
+    },
+    "high/ellipsize": {
+      "busy_pct": 78.0,
+      "energy_wh": 4.89609,
+      "hotspot_c": 92.0,
+      "power_w": 197.556,
+      "samples": 9,
+      "vram_mib": 18214.0
+    },
+    "high/even-zero": {
+      "busy_pct": 92.429,
+      "energy_wh": 13.64033,
+      "hotspot_c": 97.0,
+      "power_w": 234.571,
+      "samples": 21,
+      "vram_mib": 18588.0
+    },
+    "high/extend-self": {
+      "busy_pct": 99.0,
+      "energy_wh": 2.3587,
+      "hotspot_c": 96.0,
+      "power_w": 251.0,
+      "samples": 4,
+      "vram_mib": 17950.0
+    },
+    "high/extract-stream": {
+      "busy_pct": 88.571,
+      "energy_wh": 4.07672,
+      "hotspot_c": 90.0,
+      "power_w": 225.857,
+      "samples": 7,
+      "vram_mib": 17951.0
+    },
+    "high/flag-types": {
+      "busy_pct": 97.567,
+      "energy_wh": 20.15323,
+      "hotspot_c": 94.0,
+      "power_w": 248.567,
+      "samples": 30,
+      "vram_mib": 18852.0
+    },
+    "high/help-decorator": {
+      "busy_pct": 94.154,
+      "energy_wh": 8.57013,
+      "hotspot_c": 90.0,
+      "power_w": 237.692,
+      "samples": 13,
+      "vram_mib": 18501.0
+    },
+    "high/help-metadata": {
+      "busy_pct": 99.0,
+      "energy_wh": 5.40237,
+      "hotspot_c": 92.0,
+      "power_w": 249.5,
+      "samples": 8,
+      "vram_mib": 18039.0
+    },
+    "high/indexed-set": {
+      "busy_pct": 64.333,
+      "energy_wh": 1.30361,
+      "hotspot_c": 89.0,
+      "power_w": 169.667,
+      "samples": 3,
+      "vram_mib": 17897.0
+    },
+    "high/interleave-empty": {
+      "busy_pct": 99.0,
+      "energy_wh": 1.02989,
+      "hotspot_c": 95.0,
+      "power_w": 249.0,
+      "samples": 2,
+      "vram_mib": 18544.0
+    },
+    "high/lazy-errors": {
+      "busy_pct": 67.667,
+      "energy_wh": 1.48704,
+      "hotspot_c": 90.0,
+      "power_w": 166.667,
+      "samples": 3,
+      "vram_mib": 18127.0
+    },
+    "high/mapping-equality": {
+      "busy_pct": 99.0,
+      "energy_wh": 1.11289,
+      "hotspot_c": 96.0,
+      "power_w": 249.0,
+      "samples": 2,
+      "vram_mib": 17950.0
+    },
+    "high/mapping-pickle": {
+      "busy_pct": 99.4,
+      "energy_wh": 3.31494,
+      "hotspot_c": 91.0,
+      "power_w": 249.4,
+      "samples": 5,
+      "vram_mib": 17994.0
+    },
+    "high/mapping-union": {
+      "busy_pct": 98.5,
+      "energy_wh": 2.38347,
+      "hotspot_c": 91.0,
+      "power_w": 244.25,
+      "samples": 4,
+      "vram_mib": 18258.0
+    },
+    "high/mean-window": {
+      "busy_pct": 88.333,
+      "hotspot_c": 90.0,
+      "vram_mib": 18545.0
+    },
+    "high/negative-index": {
+      "busy_pct": 99.636,
+      "energy_wh": 7.41349,
+      "hotspot_c": 92.0,
+      "power_w": 246.182,
+      "samples": 11,
+      "vram_mib": 18303.0
+    },
+    "high/numeric-range": {
+      "busy_pct": 88.667,
+      "energy_wh": 3.31937,
+      "hotspot_c": 96.0,
+      "power_w": 225.0,
+      "samples": 6,
+      "vram_mib": 18018.0
+    },
+    "high/pager-ownership": {
+      "busy_pct": 96.367,
+      "energy_wh": 20.17128,
+      "hotspot_c": 93.0,
+      "power_w": 241.967,
+      "samples": 30,
+      "vram_mib": 18808.0
+    },
+    "high/peek-cache": {
+      "busy_pct": 79.8,
+      "energy_wh": 3.31916,
+      "hotspot_c": 91.0,
+      "power_w": 202.8,
+      "samples": 5,
+      "vram_mib": 18127.0
+    },
+    "high/plan-help": {},
+    "high/plan-paths": {},
+    "high/plan-replace": {},
+    "high/plan-slices": {},
+    "high/plan-table": {},
+    "high/progress-hide": {
+      "busy_pct": 98.5,
+      "energy_wh": 2.17574,
+      "hotspot_c": 91.0,
+      "power_w": 245.0,
+      "samples": 4,
+      "vram_mib": 18083.0
+    },
+    "high/prompt-default": {
+      "busy_pct": 99.25,
+      "energy_wh": 5.71792,
+      "hotspot_c": 96.0,
+      "power_w": 251.0,
+      "samples": 8,
+      "vram_mib": 18214.0
+    },
+    "high/readline-zero": {
+      "busy_pct": 99.4,
+      "energy_wh": 3.77772,
+      "hotspot_c": 97.0,
+      "power_w": 249.4,
+      "samples": 5,
+      "vram_mib": 18078.0
+    },
+    "high/research-enter": {
+      "busy_pct": 99.333,
+      "energy_wh": 4.70483,
+      "hotspot_c": 93.0,
+      "power_w": 249.667,
+      "samples": 6,
+      "vram_mib": 18082.0
+    },
+    "high/seek-index": {
+      "busy_pct": 99.8,
+      "energy_wh": 6.5577,
+      "hotspot_c": 91.0,
+      "power_w": 250.4,
+      "samples": 10,
+      "vram_mib": 18303.0
+    },
+    "high/singular-ss": {
+      "busy_pct": 51.5,
+      "energy_wh": 0.94467,
+      "hotspot_c": 96.0,
+      "power_w": 133.0,
+      "samples": 2,
+      "vram_mib": 17946.0
+    },
+    "high/stats-cache": {
+      "busy_pct": 99.909,
+      "energy_wh": 7.8776,
+      "hotspot_c": 90.0,
+      "power_w": 249.818,
+      "samples": 11,
+      "vram_mib": 18501.0
+    },
+    "high/support-bucket": {},
+    "high/support-histogram": {},
+    "high/support-reverse": {},
+    "high/support-split": {},
+    "high/support-trace": {},
+    "high/unique-key": {},
+    "low/barrel-list": {
+      "busy_pct": 99.0,
+      "energy_wh": 3.23187,
+      "hotspot_c": 99.0,
+      "power_w": 245.2,
+      "samples": 5,
+      "vram_mib": 18040.0
+    },
+    "low/binary-units": {
+      "busy_pct": 96.0,
+      "energy_wh": 0.92449,
+      "hotspot_c": 94.0,
+      "power_w": 244.0,
+      "samples": 2,
+      "vram_mib": 17990.0
+    },
+    "low/bits-width": {},
+    "low/close-context": {
+      "busy_pct": 99.478,
+      "energy_wh": 16.09557,
+      "hotspot_c": 96.0,
+      "power_w": 249.565,
+      "samples": 23,
+      "vram_mib": 18984.0
+    },
+    "low/collection-bounds": {
+      "busy_pct": 96.778,
+      "energy_wh": 24.2125,
+      "hotspot_c": 96.0,
+      "power_w": 241.917,
+      "samples": 36,
+      "vram_mib": 18896.0
+    },
+    "low/command-suggestions": {
+      "busy_pct": 99.654,
+      "energy_wh": 17.99715,
+      "hotspot_c": 91.0,
+      "power_w": 248.962,
+      "samples": 26,
+      "vram_mib": 18809.0
+    },
+    "low/completion-prefixes": {
+      "busy_pct": 98.484,
+      "energy_wh": 21.76369,
+      "hotspot_c": 94.0,
+      "power_w": 249.258,
+      "samples": 31,
+      "vram_mib": 18764.0
+    },
+    "low/delegate-bounds": {},
+    "low/delegate-copy": {},
+    "low/delegate-peek": {},
+    "low/delegate-products": {},
+    "low/delegate-stability": {},
+    "low/echo-streams": {
+      "busy_pct": 91.0,
+      "energy_wh": 7.59438,
+      "hotspot_c": 94.0,
+      "power_w": 232.917,
+      "samples": 12,
+      "vram_mib": 18456.0
+    },
+    "low/edit-paths": {
+      "busy_pct": 95.111,
+      "energy_wh": 5.39078,
+      "hotspot_c": 92.0,
+      "power_w": 232.222,
+      "samples": 9,
+      "vram_mib": 18214.0
+    },
+    "low/ellipsize": {
+      "busy_pct": 99.8,
+      "energy_wh": 7.08025,
+      "hotspot_c": 92.0,
+      "power_w": 254.0,
+      "samples": 10,
+      "vram_mib": 18126.0
+    },
+    "low/even-zero": {
+      "busy_pct": 100.0,
+      "energy_wh": 1.35069,
+      "hotspot_c": 96.0,
+      "power_w": 250.0,
+      "samples": 2,
+      "vram_mib": 17770.0
+    },
+    "low/extend-self": {
+      "busy_pct": 67.667,
+      "energy_wh": 1.64493,
+      "hotspot_c": 96.0,
+      "power_w": 171.0,
+      "samples": 3,
+      "vram_mib": 17858.0
+    },
+    "low/extract-stream": {
+      "busy_pct": 73.333,
+      "energy_wh": 1.59898,
+      "hotspot_c": 89.0,
+      "power_w": 197.0,
+      "samples": 3,
+      "vram_mib": 17907.0
+    },
+    "low/flag-types": {
+      "busy_pct": 98.24,
+      "hotspot_c": 94.0,
+      "vram_mib": 18764.0
+    },
+    "low/help-decorator": {
+      "busy_pct": 99.333,
+      "energy_wh": 12.39383,
+      "hotspot_c": 91.0,
+      "power_w": 249.778,
+      "samples": 18,
+      "vram_mib": 18589.0
+    },
+    "low/help-metadata": {
+      "busy_pct": 51.5,
+      "energy_wh": 1.02703,
+      "hotspot_c": 91.0,
+      "power_w": 132.0,
+      "samples": 2,
+      "vram_mib": 17863.0
+    },
+    "low/indexed-set": {
+      "busy_pct": 95.429,
+      "energy_wh": 4.64379,
+      "hotspot_c": 100.0,
+      "power_w": 238.143,
+      "samples": 7,
+      "vram_mib": 18128.0
+    },
+    "low/interleave-empty": {},
+    "low/lazy-errors": {},
+    "low/mapping-equality": {
+      "busy_pct": 60.2,
+      "energy_wh": 2.06242,
+      "hotspot_c": 96.0,
+      "power_w": 154.2,
+      "samples": 5,
+      "vram_mib": 18078.0
+    },
+    "low/mapping-pickle": {
+      "busy_pct": 100.0,
+      "energy_wh": 3.71305,
+      "hotspot_c": 91.0,
+      "power_w": 258.0,
+      "samples": 6,
+      "vram_mib": 18038.0
+    },
+    "low/mapping-union": {
+      "busy_pct": 99.0,
+      "energy_wh": 1.5748,
+      "hotspot_c": 92.0,
+      "power_w": 248.0,
+      "samples": 2,
+      "vram_mib": 18368.0
+    },
+    "low/mean-window": {
+      "busy_pct": 87.25,
+      "energy_wh": 5.10722,
+      "hotspot_c": 91.0,
+      "power_w": 223.375,
+      "samples": 8,
+      "vram_mib": 18413.0
+    },
+    "low/negative-index": {
+      "busy_pct": 67.0,
+      "energy_wh": 2.51347,
+      "hotspot_c": 90.0,
+      "power_w": 168.0,
+      "samples": 6,
+      "vram_mib": 18171.0
+    },
+    "low/numeric-range": {
+      "busy_pct": 99.25,
+      "energy_wh": 2.82869,
+      "hotspot_c": 99.0,
+      "power_w": 252.75,
+      "samples": 4,
+      "vram_mib": 18128.0
+    },
+    "low/pager-ownership": {
+      "busy_pct": 84.226,
+      "energy_wh": 17.89641,
+      "hotspot_c": 94.0,
+      "power_w": 213.194,
+      "samples": 31,
+      "vram_mib": 18764.0
+    },
+    "low/peek-cache": {
+      "busy_pct": 99.857,
+      "energy_wh": 4.6743,
+      "hotspot_c": 91.0,
+      "power_w": 250.857,
+      "samples": 7,
+      "vram_mib": 18127.0
+    },
+    "low/plan-help": {},
+    "low/plan-paths": {},
+    "low/plan-replace": {},
+    "low/plan-slices": {},
+    "low/plan-table": {},
+    "low/progress-hide": {
+      "busy_pct": 100.0,
+      "energy_wh": 3.34421,
+      "hotspot_c": 91.0,
+      "power_w": 249.0,
+      "samples": 5,
+      "vram_mib": 18633.0
+    },
+    "low/prompt-default": {
+      "busy_pct": 85.462,
+      "hotspot_c": 95.0,
+      "vram_mib": 18456.0
+    },
+    "low/readline-zero": {
+      "busy_pct": 99.0,
+      "energy_wh": 1.88617,
+      "hotspot_c": 90.0,
+      "power_w": 249.0,
+      "samples": 2,
+      "vram_mib": 18210.0
+    },
+    "low/research-enter": {
+      "busy_pct": 99.583,
+      "energy_wh": 8.14536,
+      "hotspot_c": 93.0,
+      "power_w": 248.25,
+      "samples": 12,
+      "vram_mib": 18368.0
+    },
+    "low/seek-index": {
+      "busy_pct": 100.0,
+      "energy_wh": 2.2196,
+      "hotspot_c": 91.0,
+      "power_w": 248.0,
+      "samples": 3,
+      "vram_mib": 17995.0
+    },
+    "low/singular-ss": {
+      "busy_pct": 99.0,
+      "energy_wh": 2.91573,
+      "hotspot_c": 96.0,
+      "power_w": 248.5,
+      "samples": 4,
+      "vram_mib": 17946.0
+    },
+    "low/stats-cache": {
+      "busy_pct": 99.571,
+      "hotspot_c": 90.0,
+      "vram_mib": 18501.0
+    },
+    "low/support-bucket": {},
+    "low/support-histogram": {},
+    "low/support-reverse": {},
+    "low/support-split": {},
+    "low/support-trace": {},
+    "low/unique-key": {}
+  },
+  "interval_s": 10,
+  "run_sha256": "e0d7874590e0cd30e8796800f72ea651e14e0c04c7fba704796dfbf83e4eebe3",
+  "timing": "reconstructed"
+}

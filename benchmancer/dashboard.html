@@ -1,0 +1,193 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Benchmancer · Resultados</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#211e1a;--panel:#2d2923;--pill:#3a342c;--fg:#e8dbc4;--muted:#c0af95;--line:#4e4539;--accent:#dcb480;--ink:#292219;--ok:#b4c29b}
+:root.day{color-scheme:light;--bg:#e6dbc5;--panel:#f0e6d3;--pill:#e6d8bf;--fg:#382f25;--muted:#695942;--line:#cdbfa5;--accent:#754920;--ink:#f7ecd5;--ok:#435b3a}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{width:min(1140px,96%);margin:24px auto 60px}
+header,nav,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{margin-bottom:20px;justify-content:space-between}
+h1,h2,p{margin:0}h1{font:600 27px Georgia,serif;letter-spacing:-.7px}h1 span{color:var(--accent)}
+h2{font-size:17px;font-weight:600}small,label,p{color:var(--muted);font-size:13px}
+button,select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:100%}
+button,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+#download{background:var(--accent);color:var(--ink);font-weight:650}
+nav{margin:0 0 16px;align-items:flex-end}label{flex:1;min-width:145px}label:first-child{flex:1.45}
+select{display:block;width:100%;margin-top:5px;font-size:14px}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:12px 0;overflow:hidden}
+.scroll{overflow:auto}canvas{display:block;width:100%}
+.notes, .tools{padding:16px 21px}.tools{justify-content:space-between}.notes p+p{margin-top:8px}
+table{width:100%;border-spacing:0;font:13px/1.45 ui-monospace,monospace;white-space:nowrap;font-variant-numeric:tabular-nums}
+td,th{text-align:right;border-top:1px solid var(--line);padding:11px 14px}
+th{color:var(--muted);font:500 13px system-ui}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:var(--panel)}
+td:nth-child(2),th:nth-child(2){text-align:left}td.pass{color:var(--ok)}td.fail{color:var(--accent)}
+details{padding:11px 22px;color:var(--muted);font-size:13px}summary{cursor:pointer}
+@media(max-width:700px){
+ #matrix{display:none}#accessible summary{display:none}#accessible{padding:0}
+ #readable th{white-space:normal;min-width:120px;font-size:12px}
+ #readable th:first-child{min-width:115px;max-width:125px}
+ #readable th,#readable td{padding:10px 7px}
+ #readable tr:first-child th{color:var(--fg);font-weight:bold}
+ #readable td{text-align:center}
+}
+@media(max-width:650px){main{margin-top:14px}header{gap:7px}h1{font-size:22px}button{font-size:13px;padding:8px}nav{gap:8px}label:first-child{flex-basis:100%}.tools,.notes{padding:14px}input{width:100%}}
+</style>
+</head>
+<body>
+<main>
+<header><h1><span>▦</span> Benchmancer</h1><div><button id="theme">Arena clara</button> <button id="download">↓ Exportar PNG</button></div></header>
+<nav aria-label="Filtros">
+<label>Modelo y configuración<select id="model"><option value="all">Todos los modelos</option></select></label>
+<label>Razonamiento<select id="effort"><option value="all">Low y high</option><option>low</option><option>high</option></select></label>
+<label>Familia<select id="family"><option value="all">Todas las familias</option></select></label>
+</nav>
+<section>
+<div class="scroll"><canvas id="matrix" role="img" aria-label="Aciertos por familia y eficiencia. Tabla accesible a continuación."></canvas></div>
+<details id="accessible"><summary>Consultar como tabla</summary><div class="scroll"><table id="readable"></table></div></details>
+</section>
+<section class="notes">
+<p id="source"></p>
+<p>El coste por acierto incluye los intentos fallidos. La energía se compara solo en los casos con potencia válida en todas las columnas visibles. Al cambiar los filtros puede cambiar esa muestra. ≥ indica recuentos de salida incompletos.</p>
+<p>La correlación r relaciona el éxito con la duración o el consumo. Si es negativa, los aciertos tendieron a consumir menos. La dificultad y los límites de tiempo también influyen. Un guion indica datos insuficientes o sin variación.</p>
+</section>
+<section>
+<div class="tools"><h2 id="count"></h2><input id="search" type="search" aria-label="Buscar caso o resultado" placeholder="Buscar caso o resultado"></div>
+<div class="scroll"><table><thead><tr><th>Caso</th><th>Configuración</th><th>Veredicto</th><th>Tiempo · s</th><th>Salida · tok</th><th>GPU · Wh</th><th>Media · W</th><th>Pico · °C</th><th>VRAM · MiB</th><th>Uso · %</th></tr></thead><tbody id="records"></tbody></table></div>
+</section>
+</main>
+<script>
+"use strict";
+const {configs, categories, views} = __DATA__;
+const byId = id => document.getElementById(id);
+const model = byId("model"), effort = byId("effort"), family = byId("family");
+const canvas = byId("matrix"), ctx = canvas.getContext("2d");
+const fmt = (v, places=0) => v == null ? "—" : v.toLocaleString("es-ES", {minimumFractionDigits:places,maximumFractionDigits:places});
+const tokens = (n, partial) => n ? (partial ? "≥" : "") + fmt(Math.floor(n)) : "—";
+const modelTitle = c => c.model==="qwen4"?"Qwen4":c.model==="nemochonk-nano"?"NemoChonk Nano":c.model;
+const label = c => c.label.replace(/^([a-f0-9]{8}) (.+)$/, "$2 · $1");
+const configName = c => [modelTitle(c), label(c), c.effort].join(" · ");
+for(let i=0;i<configs.length;i+=2) model.add(new Option(modelTitle(configs[i])+" · "+label(configs[i]),i/2));
+for(const [id,title] of Object.entries(categories)) if(views["all/all/"+id]) family.add(new Option(title,id));
+const view = () => views[[model.value,effort.value,family.value].join("/")];
+const families = () => [...family.options].slice(1).filter(o=>family.value==="all" || family.value===o.value);
+const rows = c => c.cases.filter(r=>family.value==="all" || r.category===family.value);
+const metrics = [
+ ["Mediana · s",v=>fmt(v.median,1)],["Fuera de plazo",v=>fmt(v.timeouts)],
+ ["Segundos / acierto",v=>fmt(v.seconds_per_win,1)],["Salida · tok / acierto",v=>tokens(v.tokens_per_win,v.partial)],
+ ["r · tiempo y éxito",v=>fmt(v.time_r,2)],["Cobertura de potencia",v=>v.coverage+"/"+v.n],
+ ["Aciertos con GPU medida",v=>v.paired ? v.gpu_wins+"/"+v.paired : "—"],
+ ["GPU · Wh / acierto",v=>fmt(v.wh_per_win,2)],["r · energía y éxito",v=>fmt(v.energy_r,2)]
+];
+function cell(tr,value,tag="td"){
+ const el=document.createElement(tag);el.textContent=value;tr.append(el);return el;
+}
+function draw(){
+ const selected=view(), groups=families(), n=selected.length;
+ const day=document.documentElement.classList.contains("day");
+ const css=getComputedStyle(document.documentElement);
+ const color=k=>css.getPropertyValue("--"+k).trim();
+ const W=Math.max(690,280+196*n), H=247+groups.length*44+metrics.length*34+80;
+ const x0=252, col=(W-x0-22)/n, center=i=>x0+(i+.5)*col;
+ canvas.width=W*2; canvas.height=H*2; canvas.style.minWidth=Math.min(W,235+155*n)+"px";
+ ctx.scale(2,2);
+ function rect(x,y,w,h,fill,r=0){
+  ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
+ }
+ function text(s,x,y,size,fill=color("fg"),weight=500,align="left",max=W-55,font="system-ui"){
+  ctx.font=weight+" "+size+"px "+font;ctx.textAlign=align;ctx.fillStyle=fill;
+  ctx.fillText(s,x,y,max);
+ }
+ const fg=color("fg"), muted=color("muted"), accent=color("accent");
+ rect(0,0,W,H,color("panel"));
+ text("Aciertos por familia",26,43,29,fg,600,"left",325,"Georgia");
+ text("▦  BENCHMANCER",W-27,39,14,accent,700,"right");
+ text(selected[0].n+" problemas  ·  "+n+(n===1?" configuración":" configuraciones")+"  ·  "+selected[0].n*n+" intentos",27,71,14,muted);
+ byId("accessible").open=window.matchMedia("(max-width:700px)").matches;
+ const readable=byId("readable");readable.replaceChildren();
+ const header=readable.insertRow();cell(header,"Métrica","th");
+ text("Modelo",27,112,14,muted);text("Cuantización y motor",27,135,13,muted);text("Razonamiento",27,157,13,muted);
+ selected.forEach((v,i)=>{
+  const c=configs[v.index];cell(header,configName(c),"th");
+  text(modelTitle(c),center(i),112,18,fg,700,"center",col-12);
+  text(label(c)||"Sin etiqueta",center(i),135,13,muted,500,"center",col-10);
+  text(c.effort.toUpperCase(),center(i),157,13,accent,700,"center");
+ });
+ const palette=day?["#ded2ba","#d9c29f","#d4b383","#c79962","#9d6c3e","#735031"]:["#413931","#564738","#735536","#9a7046","#c79b65","#e0bd88"];
+ let y=174;
+ for(const group of groups){
+  const tr=readable.insertRow();cell(tr,group.text,"th");
+  text(group.text,27,y+25,15,fg,500,"left",214);
+  selected.forEach((v,i)=>{
+   const subset=configs[v.index].cases.filter(r=>r.category===group.value);
+   const wins=subset.filter(r=>r.passed).length, bucket=Math.floor(5*wins/subset.length);
+   rect(x0+i*col+3,y,col-6,39,palette[bucket],6);
+   const value=wins+" / "+subset.length;
+   text(value,center(i),y+26,17,(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16",700,"center");
+   const td=cell(tr,value);
+   td.style.background=palette[bucket];
+   td.style.color=(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16";
+  });
+  y+=44;
+ }
+ const total=readable.insertRow();cell(total,"Total","th");
+ text("Total",27,y+28,18,fg,700);
+ selected.forEach((v,i)=>{
+  const value=fmt(100*v.wins/v.n)+"%  ·  "+v.wins+"/"+v.n;
+  text(value,center(i),y+29,17,accent,700,"center");cell(total,value);
+ });
+ y+=53;
+ rect(25,y-3,W-50,1,color("line"));
+ text("Eficiencia",27,y+28,21,fg,600,"left",150,"Georgia");
+ text("Energía comparable en "+selected[0].paired+" de "+selected[0].n+" casos",W-26,y+26,14,muted,500,"right");
+ y+=42;
+ metrics.forEach(([title,format],j)=>{
+  const tr=readable.insertRow();cell(tr,title,"th");
+  if(j%2===0)rect(19,y,W-38,33,color("pill"),5);
+  text(title,27,y+22,14,muted);
+  selected.forEach((v,i)=>{
+   const value=format(v);cell(tr,value);
+   text(value,center(i),y+22,15,fg,600,"center",col-8);
+  });
+  y+=34;
+ });
+ const timing=selected.map(v=>configs[v.index].timing);
+ const source=timing.includes("reconstructed")?"GPU estimada con inicios reconstruidos":timing.some(Boolean)?"GPU estimada con Prometheus":"Sin telemetría de GPU";
+ text(source+"  ·  Costes con fallos incluidos  ·  ≥ mínimo registrado",27,y+31,13,muted);
+ byId("source").textContent=source+". La matriz muestra aciertos sobre intentos. El tono más intenso indica mayor proporción de aciertos.";
+}
+function details(){
+ const needle=byId("search").value.trim().toLowerCase();
+ const tbody=byId("records");tbody.replaceChildren();
+ for(const v of view()){
+  const c=configs[v.index];
+  for(const r of rows(c)){
+   if(![r.name,r.status,configName(c)].join(" ").toLowerCase().includes(needle))continue;
+   const tr=tbody.insertRow();cell(tr,r.name);cell(tr,configName(c));
+   cell(tr,r.status).className=r.passed?"pass":"fail";
+   for(const value of [fmt(r.seconds,2),tokens(r.tokens,r.partial),fmt(r.energy_wh,2),fmt(r.power_w,1),fmt(r.hotspot_c),fmt(r.vram_mib),fmt(r.busy_pct,1)])cell(tr,value);
+  }
+ }
+ byId("count").textContent="Intentos · "+tbody.rows.length;
+}
+for(const el of [model,effort,family])el.onchange=()=>{draw();details()};
+byId("search").oninput=details;
+byId("theme").onclick=()=>{
+ const light=document.documentElement.classList.toggle("day");
+ byId("theme").textContent=light?"Modo noche":"Arena clara";draw();
+};
+byId("download").onclick=()=>{
+ const tag=model.value==="all" && configs.length>2?"comparativa":configs[view()[0].index].model;
+ const link=document.createElement("a");
+ link.download=["benchmancer",tag,effort.value,family.value].join("-").replace(/[^a-zA-Z0-9_-]/g,"_")+".png";
+ link.href=canvas.toDataURL("image/png");link.click();
+};
+window.matchMedia("(max-width:700px)").addEventListener("change",draw);
+draw();details();
+</script>
+</body></html>

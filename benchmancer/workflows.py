@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import time
 import urllib.request
 
 from .__main__ import MAX_ACTIONS, MAX_REQUESTS, run_case
@@ -264,8 +265,10 @@ def evaluate(args, name, project, dest, settings, versions):
             raise RuntimeError("invalid chat response")
         return result
 
+    started_at = time.time()
     result = run_case(case, 0, chat, world=world, req=req)
     return dict(
+        started_at=started_at,
         case=case.name,
         category=project.category,
         seed=0,
