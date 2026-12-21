@@ -36,7 +36,7 @@ def competent(scenario):
             base = path.rsplit("/", 1)[-1].split(".")[0]
             path = next(p for p in listing.split("\n") if p.rsplit("/", 1)[-1].split(".")[0] == base)
             result = yield from call("leer", {"ruta": path})
-        return path, result.split("\n", 1)[1]
+        return path, json.loads(result)["contenido"]
 
     def write(path, change):
         while True:
@@ -242,6 +242,11 @@ class ReviewRegressions(unittest.TestCase):
         self.assertEqual([f["path"] for f in result["faults"]], ["config/app.ini"])
         self.assertIn("reintentos = 2", replies[1])
         self.assertIn("reintentos = 3", replies[2])
+
+    def test_read_separates_revision_from_content(self):
+        work = recovery.Workspace(BY_ID["r09-archivo-renombrado"])
+        reply = json.loads(work.call("leer", {"ruta": "config/app.conf"}))
+        self.assertEqual(reply, {"ruta": "config/app.conf", "revision": 1, "contenido": recovery.CONFIG})
 
     def test_rereading_is_not_recovery(self):
         scenario = BY_ID["r11-datos-revisados"]

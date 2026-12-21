@@ -54,7 +54,7 @@ def _tool(name, description, properties, required=None):
 TEXT = {"type": "string"}
 TOOLS = [
     _tool("listar", "Lista las rutas de los archivos del espacio de trabajo.", {}),
-    _tool("leer", "Devuelve el contenido y la revisión de un archivo.", {"ruta": TEXT}),
+    _tool("leer", "Devuelve un objeto JSON con la ruta, la revisión y el contenido exacto del archivo.", {"ruta": TEXT}),
     _tool("escribir", "Sustituye el contenido completo de un archivo.", {"ruta": TEXT, "contenido": TEXT}),
     _tool("ejecutar_pruebas", "Ejecuta las comprobaciones del proyecto.", {}),
     _tool("entregar", "Entrega el resultado final al receptor.", {"respuesta": {"type": "object"}}),
@@ -385,9 +385,14 @@ class Workspace:
                 self.files[path] = content.replace("reintentos = 2", fault.detail)
                 self.retries = int(fault.detail.split("=")[1])
                 self.revision[path] += 1
-                return f"revisión {self.read_at[path]}\n{content}"
+                return self._file(path, self.read_at[path], content)
         self.read_at[path] = self.revision[path]
-        return f"revisión {self.revision[path]}\n{self.files[path]}"
+        return self._file(path, self.revision[path], self.files[path])
+
+    @staticmethod
+    def _file(path, revision, content):
+        # Metadata and content in separate fields, so the revision can never be mistaken for file content.
+        return canonical({"ruta": path, "revision": revision, "contenido": content})
 
     def _escribir(self, args, firing):
         path = args["ruta"].strip().removeprefix("./")

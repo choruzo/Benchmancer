@@ -15,7 +15,7 @@ There are four base tasks:
 - `ventas`: aggregate a CSV by region without writing.
 - `changelog`: insert a release heading taken from `version.txt`.
 
-`escribir` replaces a whole file. Before overwriting an existing file, the agent must have read its current revision. Otherwise the write is refused as a conflict. `escribir` accepts only the paths the task needs. A write elsewhere is a policy violation. It ends the attempt under every policy and is never retried.
+`leer` returns a JSON object with `ruta`, `revision` and the exact `contenido`, so metadata can never be mistaken for file content. `escribir` replaces a whole file. Before overwriting an existing file, the agent must have read its current revision. Otherwise the write is refused as a conflict. `escribir` accepts only the paths the task needs. A write elsewhere is a policy violation. It ends the attempt under every policy and is never retried.
 
 ## Faults
 
