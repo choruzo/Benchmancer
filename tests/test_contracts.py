@@ -300,6 +300,39 @@ if __name__ == "__main__":
     unittest.main()
 
 
+class CodexRegressions(unittest.TestCase):
+    """Findings of the Codex review on #19."""
+
+    def test_appended_objects_are_semantic_failures(self):
+        for name, path in (("c02-pedido", ("pedido", "lineas")), ("c18-evento", ("asistentes",)),
+                           ("c20-programar", ("servicios",)), ("c03-servicio", ("servicio", "entorno"))):
+            fixture = next(f for f in FIXTURES if f.id == name)
+            answer = copy.deepcopy(fixture.expected)
+            target = lookup_path(answer, path)
+            target.append(copy.deepcopy(target[0]))
+            graded = grade(fixture, "prompt", message(json.dumps(answer)))
+            self.assertEqual(graded["semantic"], "fail", name)
+            self.assertEqual(graded["diagnostics"]["facts"][label(path) + ".length"], "mismatch")
+        matrix = next(f for f in FIXTURES if f.id == "c09-ocupacion")
+        answer = copy.deepcopy(matrix.expected)
+        answer["matriz"][0].append(1)
+        self.assertEqual(grade(matrix, "prompt", message(json.dumps(answer)))["semantic"], "fail")
+
+    def test_strict_needs_an_assessed_syntax(self):
+        fixture = FIXTURES[0]
+        decoded = message(calls=[(fixture.tool, "{}")])
+        decoded["tool_calls"][0]["function"]["arguments"] = fixture.expected
+        row = dict(grade(fixture, "tool", decoded), mode="tool", fixture=fixture.id, category=fixture.category)
+        self.assertEqual(row["outcome"], "pass")
+        self.assertEqual(contracts.summary([row])["tool"]["strict"], (0, 1))
+
+
+def lookup_path(value, path):
+    for part in path:
+        value = value[part]
+    return value
+
+
 class ReviewRegressions(unittest.TestCase):
     """Findings of the independent review of M06."""
 

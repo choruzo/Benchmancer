@@ -256,6 +256,17 @@ def leaves(value, path=()):
         yield path, value
 
 
+def lengths(value, path=()):
+    """Every list of containers, with its expected length. Leaves alone would miss appended items."""
+    if isinstance(value, dict):
+        for key, item in value.items():
+            yield from lengths(item, path + (key,))
+    elif isinstance(value, list) and any(isinstance(v, (dict, list)) for v in value):
+        yield path, len(value)
+        for n, item in enumerate(value):
+            yield from lengths(item, path + (n,))
+
+
 def label(path):
     return "$" + "".join(f"[{p}]" if isinstance(p, int) else f".{p}" for p in path)
 
@@ -352,6 +363,11 @@ def semantic(value, fixture):
             findings[label(path)] = "mismatch" if remaining else "match"
             continue
         findings[label(path)] = "match" if same_value(answer, expected, fixture.exact) else "mismatch"
+    for path, size in lengths(fixture.expected):
+        # An extra, fabricated element (an order line, an attendee) is a wrong answer, not a harmless addition.
+        found = lookup(value, path)
+        if isinstance(found, list) and len(found) != size:
+            findings[label(path) + ".length"] = "mismatch"
     return findings
 
 
@@ -603,7 +619,7 @@ def summary(rows):
         table[mode] = {
             "attempts": len(group), "scored": len(scored), "unsupported": outcomes["unsupported"],
             "infrastructure": outcomes["infrastructure"], "syntax": tally("syntax"), "schema": tally("schema"),
-            "semantic": tally("semantic"), "strict": (outcomes["pass"], len(scored)), "outcomes": dict(outcomes),
+            "semantic": tally("semantic"), "strict": (sum(all(r[k] == "pass" for k in ("syntax", "schema", "semantic")) for r in scored), len(scored)), "outcomes": dict(outcomes),
         }
     return table
 
