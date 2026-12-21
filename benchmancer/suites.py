@@ -64,12 +64,36 @@ class Backend:
 
     def count(self, payload):
         """Prompt tokens with the server tokenizer and chat template, or None if unavailable."""
+        return self.tokens(payload)[0]
+
+    def tokens(self, payload):
+        """``(count, method)``. Tries a chat-aware ``/tokenize``, then llama.cpp ``/apply-template``."""
         try:
             reply = self.post("/tokenize", dict(payload, **self.settings))
+            if isinstance(reply, dict) and type(reply.get("count")) is int:
+                return reply["count"], "tokenize_messages"
         except (Rejected, Infrastructure):
-            return None
-        count = reply.get("count") if isinstance(reply, dict) else None
-        return count if type(count) is int else None
+            pass
+        try:
+            prompt = self.post("/apply-template", {"messages": payload["messages"]}).get("prompt")
+            reply = self.post("/tokenize", {"content": prompt, "add_special": True, "parse_special": True})
+            tokens = reply.get("tokens") if isinstance(reply, dict) else None
+            if isinstance(prompt, str) and isinstance(tokens, list):
+                return len(tokens), "apply_template"
+        except (Rejected, Infrastructure, AttributeError):
+            pass
+        return None, None
+
+    def context_limit(self):
+        """``(tokens, source)`` from llama.cpp ``/props``, or ``(None, None)``."""
+        try:
+            request = urllib.request.Request(self.url + "/props") if not self.transport else None
+            props = self.transport("/props", None) if self.transport else json.load(
+                urllib.request.urlopen(request, timeout=30))
+            n_ctx = props["default_generation_settings"]["n_ctx"]
+            return (n_ctx, "props") if type(n_ctx) is int else (None, None)
+        except (OSError, ValueError, KeyError, TypeError, Rejected, Infrastructure):
+            return None, None
 
 
 def usage(response):

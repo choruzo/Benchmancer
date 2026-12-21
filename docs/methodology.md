@@ -60,6 +60,7 @@ These suites are versioned separately and never change the 50-task scores or the
 | `benchmancer.contracts` | Structured output and tool-call reliability, with syntax, schema and semantics graded separately | [contracts v1](contracts.md) |
 | `benchmancer.recovery` | Recovery from scripted tool and integration faults, comparing the strict no-retry policy with bounded feedback | [recovery v1](recovery.md) |
 | `benchmancer.perf` | Time, allocation and RSS of functionally equivalent code against reference implementations | [perf v1](perf.md) |
+| `benchmancer.longctx` | Retrieval, calculation and instruction retention as context grows, in matched Spanish and English | [longctx v1](longctx.md) |
 
 ## Direct API pilot
 
