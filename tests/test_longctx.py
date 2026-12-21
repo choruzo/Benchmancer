@@ -8,7 +8,7 @@ from benchmancer import longctx as L
 from benchmancer.longctx import BY_ID, FIXTURES, grade, make
 from benchmancer.suites import Backend
 
-PINNED = "b6572af02860db4614fa605856fbe54a53b2938e4eac958140cae82c70ea3fee"
+PINNED = "db0eefa72b3697c561aeee5bb453cf850703f418eb96539466221ee9d9ee7b81"
 
 
 def text_of(variant):
@@ -39,8 +39,8 @@ class Fixtures(unittest.TestCase):
             self.assertEqual(es.positions, en.positions)
             self.assertEqual(es.messages, make(fixture, "es", 60, 0.5).messages)
             self.assertNotEqual(es.expected, make(fixture, "es", 60, 0.5, seed=18).expected, fixture.id)
-            # Facts do not depend on length or depth.
-            self.assertEqual(es.expected | {"fuente": None}, make(fixture, "es", 200, 0.1).expected | {"fuente": None})
+            # Facts, source ids included, do not depend on length or depth.
+            self.assertEqual(es.expected, make(fixture, "es", 200, 0.1).expected)
 
     def test_no_leakage_and_unique_evidence(self):
         for fixture in FIXTURES:
@@ -116,9 +116,13 @@ class Grading(unittest.TestCase):
         notes = make(BY_ID["l21-sin-notas"], "en", 40, 0.5)
         self.assertEqual(grade(notes, self.answer(notes, notas="x"))["category"], "instruction")
         source = make(BY_ID["l20-fuente"], "es", 40, 0.5)
+        self.assertNotIn("fuente", source.keys)  # only the earlier instruction asks for it
         missing = {k: v for k, v in source.expected.items() if k != "fuente"}
-        self.assertEqual(grade(source, json.dumps(missing))["category"], "format")
+        graded = grade(source, json.dumps(missing))
+        self.assertEqual((graded["category"], graded["diagnostics"]["content"]), ("instruction", "pass"))
         self.assertEqual(grade(source, self.answer(source, fuente="D-00000"))["category"], "retrieval")
+        bracketed = self.answer(source, fuente="[" + source.expected["fuente"] + "]")
+        self.assertEqual(grade(source, bracketed)["category"], "pass")
 
     def test_format_is_strict_with_a_tolerant_diagnostic(self):
         variant = make(BY_ID["l01-codigo"], "es", 40, 0.5)
@@ -170,7 +174,7 @@ class Accounting(unittest.TestCase):
         self.assertEqual((row["category"], row["reasons"]), ("context_limit", ["silent_truncation"]))
 
     def test_run_plan_and_report(self):
-        variants = list(L.plan({4096: {"es": 30, "en": 30}}, fixtures=FIXTURES[:3]))
+        variants = [(t, v) for t, _, _, _, v in L.plan({4096: {"es": 30, "en": 30}}, fixtures=FIXTURES[:3])]
         self.assertEqual(len(variants), 3 * 3 * 2)
 
         def answer(payload):
@@ -185,10 +189,80 @@ class Accounting(unittest.TestCase):
         text = L.report(rows)
         self.assertIn("· es", text)
         self.assertIn("· en", text)
-        self.assertIn("| 4096 | 30 | 1000–1000 | tokenize_messages | 9 | 9/9 (100%) |", text)
+        self.assertIn("| 4096 | 30 | 1000–1000 | tokenize_messages | 0 | 9 | 9/9 (100%) |", text)
         self.assertNotIn("raw", L.public(rows[0]))
         with self.assertRaisesRegex(ValueError, "duplicate"):
             L.report(rows + rows[:1])
+
+
+class ReviewRegressions(unittest.TestCase):
+    """Findings of the independent review of M09."""
+
+    def test_targets_without_a_fit_are_reported_unsupported(self):
+        with self.assertRaisesRegex(ValueError, "no room"):
+            L.calibrate(length_counter, "es", 4096, 4096)
+        planned = list(L.plan({4096: {"es": None, "en": 30}}, fixtures=FIXTURES[:1], depths=(0.5,)))
+        self.assertEqual([(lang, v is None) for _, lang, _, _, v in planned], [("es", True), ("en", False)])
+        backend = Backend(None, "m", {}, transport=lambda *a: self.fail("never sent"))
+        row = L.unsupported(FIXTURES[0], "es", 4096, 0.5, backend, max_context=8192, context_source="props",
+                            reserve=4096)
+        self.assertEqual((row["category"], row["reasons"]), ("unsupported", ["calibration_no_fit"]))
+        self.assertIn("| 4096 | — |", L.report([row]))
+
+    def test_estimate_guards_servers_without_a_tokenizer(self):
+        from benchmancer.suites import Rejected
+
+        def transport(path, payload):
+            if path in ("/tokenize", "/apply-template"):
+                raise Rejected("HTTP 404")
+            self.fail("an oversized prompt must not be sent")
+        variant = make(BY_ID["l01-codigo"], "es", 400, 0.5)
+        row = L.attempt(variant, Backend(None, "m", {}, transport=transport), target=4096, max_context=2048,
+                        context_source="declared", reserve=512)
+        self.assertEqual((row["category"], row["count_method"]), ("unsupported", "estimated"))
+
+    def test_percentages_never_fall_on_a_half(self):
+        for seed in range(2000):
+            built = L.b_percent(L.random.Random(f"{seed}:l16-porcentaje"), "es")
+            before, after = built.expected["octubre"], built.expected["noviembre"]
+            self.assertNotEqual((200 * (after - before)) % (2 * before), before, seed)
+
+    def test_recorded_positions_are_actual_positions(self):
+        for name in ("l05-similar", "l07-otro-ano", "l11-suma", "l08-revision"):
+            for depth in (0.0, 0.5, 0.9, 1.0):
+                variant = make(BY_ID[name], "es", 100, depth)
+                docs = variant.messages[-1]["content"].split("\n\n")[1].split("\n")
+                actual = [next(i for i, d in enumerate(docs) if d.startswith(f"[{nid}]")) for nid in variant.needle_ids]
+                self.assertEqual(actual, variant.positions, (name, depth))
+        key = make(BY_ID["l05-similar"], "es", 100, 0.9)
+        self.assertEqual(key.positions[0], 90)
+
+    def test_haystack_grows_monotonically(self):
+        sizes = [length_counter({"messages": make(BY_ID["l01-codigo"], "es", n, 0.5).messages}) for n in range(20, 300)]
+        self.assertEqual(sizes, sorted(sizes))
+        short, long = make(BY_ID["l01-codigo"], "es", 50, 0.0), make(BY_ID["l01-codigo"], "es", 80, 0.0)
+        self.assertTrue(long.messages[-1]["content"].split("\n\n")[1].startswith(
+            short.messages[-1]["content"].split("\n\n")[1].rsplit("\n", 1)[0]))
+
+    def test_only_overflow_messages_are_context_limits(self):
+        self.assertTrue(L.OVERFLOW.search("the request exceeds the available context size, try increasing it"))
+        self.assertTrue(L.OVERFLOW.search("This model's maximum context length is 8192 tokens"))
+        self.assertFalse(L.OVERFLOW.search("max_tokens exceeds maximum allowed length"))
+        self.assertFalse(L.OVERFLOW.search("unsupported parameter for context caching"))
+
+    def test_truncation_is_reported_even_when_the_answer_passes(self):
+        variant = make(BY_ID["l01-codigo"], "es", 40, 0.5)
+
+        def transport(path, payload):
+            if path == "/tokenize":
+                return {"count": 1000}
+            return {"choices": [{"message": {"content": json.dumps(variant.expected)}, "finish_reason": "stop"}],
+                    "usage": {"prompt_tokens": 200, "completion_tokens": 5}}
+        row = L.attempt(variant, Backend(None, "m", {}, transport=transport), target=4096, max_context=8192,
+                        context_source="props", reserve=512)
+        self.assertEqual((row["category"], row["truncated"]), ("pass", True))
+        self.assertTrue(L.public(row)["truncated"])
+        self.assertIn("| tokenize_messages | 1 |", L.report([row]))
 
 
 if __name__ == "__main__":

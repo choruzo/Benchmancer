@@ -17,8 +17,10 @@ as ``unsupported`` and never sent.
 """
 
 import argparse
+import functools
 import json
 import random
+import re
 import sys
 from collections import Counter, defaultdict
 from dataclasses import dataclass
@@ -172,8 +174,10 @@ def b_revision(rng, lang):
                     f"Price of {item}, revision 3 (supersedes earlier ones): {prices[2]} euros.")[lang],
                   T(f"Tarifa de {item}, revisión 1: {prices[0]} euros.", f"Price of {item}, revision 1: {prices[0]} euros.")[lang],
                   T(f"Tarifa de {item}, revisión 2: {prices[1]} euros.", f"Price of {item}, revision 2: {prices[1]} euros.")[lang]],
-                 T(f"¿Cuál es el precio vigente de {item} según la revisión más reciente?",
-                   f"What is the current price of {item} according to the latest revision?")[lang],
+                 T(f"¿Cuál es el precio vigente de {item} según la revisión más reciente? Da el número de esa revisión "
+                   "y el precio como números.",
+                   f"What is the current price of {item} according to the latest revision? Give that revision's "
+                   "number and the price as numbers.")[lang],
                  {"revision": 3, "precio": prices[2]}, ("revision", "precio"), spread=True)
 
 
@@ -185,8 +189,10 @@ def b_effective(rng, lang):
                     f"Travel policy B: from 2026-07-01 the daily allowance limit is {limits[1]} euros.")[lang],
                   T(f"Política de viajes C: desde el 2027-01-01 el límite de dietas es {limits[2]} euros.",
                     f"Travel policy C: from 2027-01-01 the daily allowance limit is {limits[2]} euros.")[lang]],
-                 T("¿Qué límite de dietas se aplicaba el 2026-09-15 y qué política lo fijaba?",
-                   "Which daily allowance limit applied on 2026-09-15 and which policy set it?")[lang],
+                 T("¿Qué límite de dietas se aplicaba el 2026-09-15 y qué política lo fijaba? Indica la política solo "
+                   "con su letra y el límite como número.",
+                   "Which daily allowance limit applied on 2026-09-15 and which policy set it? Give the policy as its "
+                   "letter only and the limit as a number.")[lang],
                  {"politica": "B", "limite": limits[1]}, ("politica", "limite"), spread=True)
 
 
@@ -248,9 +254,9 @@ def b_max(rng, lang):
     return Built([T(f"Existencias del almacén {p}: {v} palés.", f"Stock of the {p} warehouse: {v} pallets.")[lang]
                   for p, v in zip(places, stock)],
                  T(f"Entre {', '.join(places)}, ¿qué almacén tiene más palés? Da las existencias en el orden de la "
-                   "pregunta.",
+                   "pregunta y el almacén solo por su nombre.",
                    f"Among {', '.join(places)}, which warehouse has the most pallets? Give the stock in the order of "
-                   "the question.")[lang],
+                   "the question and the warehouse by its name only.")[lang],
                  {"valores": stock, "almacen": best}, ("valores",), ("almacen",), spread=True)
 
 
@@ -266,6 +272,9 @@ def b_difference(rng, lang):
 def b_percent(rng, lang):
     before = rng.randrange(20, 80) * 10
     after = before + rng.randrange(-15, 30) * 10
+    while (200 * (after - before)) % (2 * before) == before:
+        # An exact .5 makes "rounded to an integer" ambiguous: draw again.
+        after = before + rng.randrange(-15, 30) * 10
     pct = round((after - before) * 100 / before)
     return Built([T(f"Pedidos de octubre en la tienda online: {before}.", f"October orders in the online shop: {before}.")[lang],
                   T(f"Pedidos de noviembre en la tienda online: {after}.", f"November orders in the online shop: {after}.")[lang]],
@@ -313,9 +322,9 @@ def b_lowercase(rng, lang):
 def b_source(rng, lang):
     built = b_number(rng, lang)
     built.instruction = ([T("En todas tus respuestas añade la clave \"fuente\" con el identificador del documento "
-                            "del que sale el dato.",
+                            "del que sale el dato, sin corchetes.",
                             "In every answer add the key \"fuente\" with the identifier of the document the data "
-                            "comes from.")[lang]], [], "source")
+                            "comes from, without brackets.")[lang]], [], "source")
     built.sources = (0,)
     return built
 
@@ -407,26 +416,38 @@ class Variant:
 def make(fixture, lang, units, depth=None, seed=17):
     """Build one variant. Facts depend only on ``seed`` and the fixture, never on language, length or depth."""
     built = fixture.build(random.Random(f"{seed}:{fixture.id}"), lang)
-    rng = random.Random(f"{seed}:{fixture.id}:{units}:filler")
+    if units > MAX_UNITS:
+        raise ValueError(f"at most {MAX_UNITS} filler documents")
+    # Identifiers and filler depend on the document index only, so a longer haystack extends a shorter one and
+    # the token count grows monotonically with ``units``. Needle ids come from the end of the permutation.
+    ids = _identifiers(seed, fixture.id)
+    needle_ids = [ids[-1 - i] for i in range(len(built.needles))]
     total = units + len(built.needles)
-    ids = [f"D-{n}" for n in rng.sample(range(10000, 99999), total)]
     if built.spread or not fixture.sweep:
         depth = "spread"
-        positions = [round((i + 1) * units / (len(built.needles) + 1)) for i in range(len(built.needles))]
+        targets = [round((i + 1) * total / (len(built.needles) + 1)) for i in range(len(built.needles))]
     else:
         depth = DEPTHS[1] if depth is None else depth
-        key = round(depth * units)
         # Extra needles (distractors) sit a third of the haystack away from the key needle.
-        positions = [key] + [round(((depth + (i + 1) / 3) % 1) * units) for i in range(len(built.needles) - 1)]
-    docs = [filler(rng, lang, ids[n]) for n in range(units)]
-    needle_ids = ids[units:]
-    # Insert from the back so earlier positions stay valid; equal positions keep needle order.
-    for n in sorted(range(len(built.needles)), key=lambda i: (positions[i], i), reverse=True):
+        targets = [round(depth * units)] + [round(((depth + (i + 1) / 3) % 1) * units)
+                                            for i in range(len(built.needles) - 1)]
+    docs = [filler(random.Random(f"{seed}:{fixture.id}:doc:{n}"), lang, ids[n]) for n in range(units)]
+    # Place needles at their final indices in ascending order; a collision moves the later one down by one.
+    positions = [None] * len(built.needles)
+    taken = set()
+    for n in sorted(range(len(built.needles)), key=lambda i: (targets[i], i)):
+        index = min(targets[n], total - 1)
+        while index in taken:
+            index += 1
+        taken.add(index)
+        positions[n] = index
+    for n in sorted(range(len(built.needles)), key=lambda i: positions[i]):
         docs.insert(positions[n], f"[{needle_ids[n]}] {built.needles[n]}")
     expected = dict(built.expected)
+    keys = list(expected)  # the keys requested by the final question
     if built.sources:
+        # Added only by the earlier instruction, so its absence is an instruction failure, not a format one.
         expected["fuente"] = needle_ids[built.sources[0]]
-    keys = list(expected)
     body = INTRO[lang].format(n=len(docs)) + "\n\n" + "\n".join(docs) + "\n\n" + built.question + "\n" + \
         FORMAT[lang].format(keys=", ".join(keys))
     messages = []
@@ -442,6 +463,14 @@ def make(fixture, lang, units, depth=None, seed=17):
     messages.append({"role": "user", "content": body})
     return Variant(fixture, lang, units, depth, seed, messages, expected, built.evidence, built.derived, check,
                    positions, needle_ids, keys)
+
+
+MAX_UNITS = 80000
+
+
+@functools.lru_cache(maxsize=64)
+def _identifiers(seed, fixture_id):
+    return tuple(f"D-{n}" for n in random.Random(f"{seed}:{fixture_id}:ids").sample(range(10000, 100000), 90000))
 
 
 def variant_sha256(variant, settings):
@@ -485,6 +514,8 @@ def grade(variant, text, finish=None):
         return record
     if variant.check and not INSTRUCTION_CHECKS[variant.check](answer, variant.expected):
         record["category"], record["reasons"] = "instruction", [variant.check]
+        # Instruction failures take precedence. Keep the content grade so the report can separate them.
+        record["diagnostics"]["content"] = content["category"]
         return record
     record["category"] = content["category"]
     record["reasons"] = [] if content["category"] == "pass" else [content["category"]]
@@ -492,13 +523,20 @@ def grade(variant, text, finish=None):
 
 
 def _content(variant, answer):
-    keys = {k: ("match" if k in answer and same_value(answer[k], v) else "missing" if k not in answer else "mismatch")
+    def matches(key, value):
+        found = answer[key]
+        if key == "fuente" and isinstance(found, str):
+            found = found.strip().strip("[]")
+        return same_value(found, value)
+    keys = {k: ("match" if k in answer and matches(k, v) else "missing" if k not in answer else "mismatch")
             for k, v in variant.expected.items()}
     if variant.check in ("lowercase", "uppercase"):
         # Case is the instruction under test. Retrieval is judged case-insensitively.
         keys["codigo"] = "match" if isinstance(answer.get("codigo"), str) and \
             answer["codigo"].casefold() == variant.expected["codigo"].casefold() else keys["codigo"]
-    evidence = [k for k in variant.keys if k not in variant.derived]
+    # Keys requested only by an earlier instruction count as evidence once present; their absence is the
+    # instruction's failure, never a retrieval one.
+    evidence = [k for k in variant.expected if k not in variant.derived and (k in variant.keys or k in answer)]
     if any(keys[k] != "match" for k in evidence):
         category = "retrieval"
     elif any(keys[k] != "match" for k in variant.derived):
@@ -511,6 +549,8 @@ def _content(variant, answer):
 def calibrate(count, lang, target, reserve, seed=17, low=8, high=200000):
     """Largest filler count whose base prompt fits ``target - reserve`` tokens with this tokenizer."""
     budget = target - reserve
+    if budget <= 0:
+        raise ValueError(f"target {target} leaves no room after an output reserve of {reserve}")
     probe = BY_ID["l01-codigo"]
 
     def size(units):
@@ -536,6 +576,21 @@ def estimate(payload):
     return sum(len(m["content"]) for m in payload["messages"]) // 3 + 8 * len(payload["messages"])
 
 
+OVERFLOW = re.compile(r"(context|n_ctx|prompt)[^.]{0,60}(exceed|too long|too many|larger than)|"
+                      r"(exceed|too long|too many|larger than)[^.]{0,60}(context|n_ctx|prompt)|"
+                      r"maximum (context|prompt) (length|size|window)", re.IGNORECASE)
+
+
+def unsupported(fixture, lang, target, depth, backend, *, max_context, context_source, reserve, label=""):
+    """Row for a target that calibration could not fit: reported, never sent, never counted as wrong."""
+    return {"suite": SUITE, "version": VERSION, "fixture": fixture.id, "kind": fixture.kind, "lang": lang,
+            "target": target, "units": None, "depth": depth if fixture.sweep else "spread", "positions": [],
+            "seed": None, "model": backend.model, "label": label, "settings": backend.settings,
+            "max_context": max_context, "context_source": context_source, "reserve": reserve,
+            "variant_sha256": None, "prompt_tokens_counted": None, "count_method": None, "truncated": False,
+            "category": "unsupported", "reasons": ["calibration_no_fit"], "diagnostics": {}}
+
+
 def attempt(variant, backend, *, target, max_context, context_source, reserve, label=""):
     row = {"suite": SUITE, "version": VERSION, "fixture": variant.fixture.id, "kind": variant.fixture.kind,
            "lang": variant.lang, "target": target, "units": variant.units, "depth": variant.depth,
@@ -543,7 +598,10 @@ def attempt(variant, backend, *, target, max_context, context_source, reserve, l
            "settings": backend.settings, "max_context": max_context, "context_source": context_source,
            "reserve": reserve, "variant_sha256": variant_sha256(variant, backend.settings)}
     counted, method = backend.tokens({"messages": variant.messages})
-    row.update(prompt_tokens_counted=counted, count_method=method)
+    if counted is None:
+        # No tokenizer endpoint: a character estimate still guards the window, and is recorded as such.
+        counted, method = estimate({"messages": variant.messages}), "estimated"
+    row.update(prompt_tokens_counted=counted, count_method=method, truncated=False)
     if counted is not None and max_context is not None and counted + reserve > max_context:
         # Never sent: the logical input does not fit this configuration.
         return dict(row, category="unsupported", reasons=["context_window"], diagnostics={})
@@ -551,8 +609,7 @@ def attempt(variant, backend, *, target, max_context, context_source, reserve, l
         response, seconds = backend.chat({"messages": variant.messages})
         message, finish = message_of(response)
     except Rejected as exc:
-        text = str(exc).lower()
-        if any(word in text for word in ("context", "too long", "exceed", "n_ctx", "length")):
+        if OVERFLOW.search(str(exc)):
             return dict(row, category="context_limit", reasons=["rejected_too_long"],
                         diagnostics={"error": str(exc)[:300]})
         return dict(row, category="infrastructure", reasons=["rejected"], diagnostics={"error": str(exc)[:300]})
@@ -561,27 +618,28 @@ def attempt(variant, backend, *, target, max_context, context_source, reserve, l
     used = usage(response)
     graded = grade(variant, message.get("content"), finish)
     served = used.get("prompt_tokens")
-    if counted is not None and served is not None and served < counted * 0.95:
+    if method != "estimated" and served is not None and served < counted * 0.95:
         # The server read less than we sent: silent truncation, never a retrieval failure.
-        graded["diagnostics"]["truncated"] = True
+        row["truncated"] = True
         if graded["category"] != "pass":
             graded["category"], graded["reasons"] = "context_limit", ["silent_truncation"]
     return dict(row, **graded, finish=finish, usage=used, seconds=seconds, raw=(message.get("content") or "")[:20000])
 
 
 def plan(units_by_target, langs=LANGS, fixtures=FIXTURES, depths=DEPTHS, seed=17):
-    """Every variant. Language order alternates between fixtures so neither always runs first."""
+    """Every variant as ``(target, lang, fixture, depth, variant)``. ``variant`` is None when calibration found
+    no fit, so the target is still reported. Language order alternates between fixtures."""
     for target, units_by_lang in units_by_target.items():
         for n, fixture in enumerate(fixtures):
             for depth in (depths if fixture.sweep else (None,)):
                 for lang in (langs if n % 2 == 0 else langs[::-1]):
-                    if units_by_lang.get(lang):
-                        yield target, make(fixture, lang, units_by_lang[lang], depth, seed)
+                    units = units_by_lang.get(lang)
+                    yield target, lang, fixture, depth, make(fixture, lang, units, depth, seed) if units else None
 
 
 PUBLIC = ("suite", "version", "fixture", "kind", "lang", "target", "units", "depth", "positions", "seed", "model",
           "label", "settings", "max_context", "context_source", "reserve", "variant_sha256", "prompt_tokens_counted",
-          "count_method", "category", "reasons", "finish", "usage", "seconds")
+          "count_method", "truncated", "category", "reasons", "finish", "usage", "seconds")
 
 
 def public(row):
@@ -605,16 +663,18 @@ def report(rows):
         out += ["", f"## {first['model']} {first.get('label', '')} · {first['lang']}".replace("  ", " "), "",
                 f"Ventana: {first['max_context']} ({first['context_source']}) · reserva de salida: {first['reserve']} · "
                 f"ajustes: {canonical(first['settings'])}", "",
-                "| Objetivo | Unidades | Tokens contados (mín.–máx.) | Método | Puntuados | Aciertos | "
-                + " | ".join(FAILURES[1:]) + " |", "|---:|---:|---|---|---:|---:|" + "---:|" * (len(FAILURES) - 1)]
+                "| Objetivo | Unidades | Tokens contados (mín.–máx.) | Método | Truncados | Puntuados | Aciertos | "
+                + " | ".join(FAILURES[1:]) + " |", "|---:|---:|---|---|---:|---:|---:|" + "---:|" * (len(FAILURES) - 1)]
         for target in sorted({r["target"] for r in group}):
             cell = [r for r in group if r["target"] == target]
             counts = Counter(r["category"] for r in cell)
             tokens = [r["prompt_tokens_counted"] for r in cell if r.get("prompt_tokens_counted")]
             scored = len(cell) - counts["unsupported"] - counts["infrastructure"]
             methods = ", ".join(sorted({str(r.get("count_method")) for r in cell}))
-            out.append(f"| {target} | {cell[0]['units']} | {min(tokens) if tokens else '—'}–"
-                       f"{max(tokens) if tokens else '—'} | {methods} | {scored} | {rate(counts['pass'], scored)} | "
+            truncated = sum(bool(r.get("truncated")) for r in cell)
+            out.append(f"| {target} | {cell[0]['units'] or '—'} | {min(tokens) if tokens else '—'}–"
+                       f"{max(tokens) if tokens else '—'} | {methods} | {truncated} | {scored} | "
+                       f"{rate(counts['pass'], scored)} | "
                        + " | ".join(str(counts[c]) for c in FAILURES[1:]) + " |")
         out += ["", "### Por tipo y longitud", "", "| Tipo | " + " | ".join(
             str(t) for t in sorted({r["target"] for r in group})) + " |",
@@ -637,6 +697,10 @@ def report(rows):
                     cell = [r for r in sweeps if r["depth"] == depth and r["target"] == target]
                     cells.append(rate(sum(r["category"] == "pass" for r in cell), len(cell)))
                 out.append(f"| {depth} | " + " | ".join(cells) + " |")
+        missed = [r for r in group if r["category"] == "instruction"]
+        if missed:
+            right = sum(r.get("diagnostics", {}).get("content") == "pass" for r in missed)
+            out += ["", f"Fallos de instrucción con el contenido correcto: {right}/{len(missed)}."]
         tolerant = [r for r in group if r["category"] == "format" and "tolerant" in r.get("diagnostics", {})]
         if tolerant:
             hits = sum(r["diagnostics"]["tolerant"]["category"] == "pass" for r in tolerant)
@@ -677,6 +741,8 @@ def main(argv=None):
         backend = Backend(args.url, args.model, {})
         _, method = backend.tokens({"messages": [{"role": "user", "content": "hola"}]})
         count = (lambda payload: backend.tokens(payload)[0]) if method else estimate
+        if any(t <= args.reserve for t in args.targets):
+            parser.error("every target must exceed the reserve")
         units = {str(t): {lang: calibrate(count, lang, t, args.reserve) for lang in LANGS} for t in args.targets}
         data = {"suite": SUITE, "version": VERSION, "model": args.model, "count_method": method or "estimated",
                 "reserve": args.reserve, "units": units}
@@ -696,9 +762,11 @@ def main(argv=None):
     targets = args.targets or [int(t) for t in calibration["units"]]
     units = {t: {lang: calibration["units"][str(t)][lang] for lang in args.langs} for t in targets}
     fixtures = tuple(f for f in FIXTURES if not args.only or f.id in args.only)
-    rows = (attempt(v, backend, target=t, max_context=max_context, context_source=source,
-                    reserve=args.max_tokens, label=args.label)
-            for t, v in plan(units, tuple(args.langs), fixtures, tuple(args.depths)))
+    if calibration.get("reserve") != args.max_tokens:
+        parser.error(f"--max-tokens must equal the calibration reserve ({calibration.get('reserve')})")
+    context = dict(max_context=max_context, context_source=source, reserve=args.max_tokens, label=args.label)
+    rows = (attempt(v, backend, target=t, **context) if v else unsupported(f, lang, t, d, backend, **context)
+            for t, lang, f, d, v in plan(units, tuple(args.langs), fixtures, tuple(args.depths)))
     errors = 0
     for row in write_rows(args.out, rows):
         print(row["fixture"], row["lang"], row["target"], row["depth"], row["category"],
