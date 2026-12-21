@@ -49,7 +49,7 @@ The paired table counts gains, ties and losses for the second configuration rela
 
 The strict verdict remains the primary score. Records also carry versioned dimensions beside it: semantic correctness, format, workflow evidence, tool reliability, patch validity, policy, budget and completion, plus a list of failure reasons. A valid patch delivered after the time limit and correct JSON wrapped in prose stay strict failures but no longer look like wrong answers. Unknown is reported separately and never counts as a pass. See the [scoring protocol](scoring.md).
 
-Public Python projects can be present in training data. The suite samples three repositories, covers selected tests and uses Spanish instructions. A single pass cannot establish a general ranking. A passing refactor may still allocate excessive memory. The pilot measures that risk separately.
+Public Python projects can be present in training data. The suite samples three repositories, covers selected tests and uses Spanish instructions. A single pass cannot establish a general ranking. A passing refactor may still allocate excessive memory. The pilot and the [perf suite](perf.md) measure that risk separately.
 
 ## Opt-in suites
 
@@ -59,6 +59,7 @@ These suites are versioned separately and never change the 50-task scores or the
 |---|---|---|
 | `benchmancer.contracts` | Structured output and tool-call reliability, with syntax, schema and semantics graded separately | [contracts v1](contracts.md) |
 | `benchmancer.recovery` | Recovery from scripted tool and integration faults, comparing the strict no-retry policy with bounded feedback | [recovery v1](recovery.md) |
+| `benchmancer.perf` | Time, allocation and RSS of functionally equivalent code against reference implementations | [perf v1](perf.md) |
 
 ## Direct API pilot
 
