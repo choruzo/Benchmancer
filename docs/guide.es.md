@@ -158,3 +158,21 @@ QUALITY_DOCKER_TESTS=1 BENCHMANCER_PROJECT_TESTS=1 python3 -m unittest discover 
 ```
 
 Para compartir una ejecución completa, usar `python3 -m benchmancer.export build-quality/a build-quality/public-a`. El destino debe ser nuevo. Revisar los identificadores del modelo, etiquetas y metadatos antes de publicar. El directorio exportado contiene el protocolo y los resultados por caso sin conversaciones, parches ni argumentos de herramientas. Conservar los originales en privado para poder volver a calificar los parches.
+
+## Panel local y exportación PNG
+
+```bash
+mkdir -p build-quality
+python3 -m benchmancer.dashboard results/2026-12-21/qwen4 results/2026-12-21/nemochonk-nano --out build-quality/index.html
+```
+
+Abrir el HTML en el navegador. Elegir uno o todos los modelos, esfuerzo y familia. El botón PNG descarga la comparación seleccionada. También se puede generar un HTML con un solo directorio de resultados.
+
+Para medir otra ejecución, copiar [la configuración de ejemplo](../examples/r9700.json) y ajustar los selectores y el intervalo real de Prometheus. Cada consulta debe identificar una sola GPU. Una vez exportados los resultados, ejecutar la recogida contra el directorio original que conserva los tiempos de inicio.
+
+```bash
+python3 -m benchmancer.telemetry build-quality/a --config examples/r9700.json --out build-quality/public-a/telemetry.json
+python3 -m benchmancer.dashboard build-quality/public-a --out build-quality/modelo.html
+```
+
+La estimación de Wh por acierto incluye el coste de los fallos. Solo compara casos con datos de potencia en todas las columnas visibles. Al cambiar de filtro también puede cambiar ese conjunto. Las correlaciones negativas indican menor consumo o duración en los aciertos. La dificultad y los límites de tiempo pueden explicar parte de esa relación. Ver [método y cobertura](efficiency.md).

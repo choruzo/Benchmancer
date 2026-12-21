@@ -36,3 +36,20 @@ python3 -m benchmancer.matrix_report results/2026-12-21/qwen4 results/2026-12-21
 | NemoChonk Nano | [Protocol](nemochonk-nano/protocol.json) | [100 scores](nemochonk-nano/scores.jsonl) |
 
 The exports preserve score and usage metadata. They omit generated code, complete messages, tool arguments, machine paths and raw logs. They support recalculating the report. Independent regrading requires a fresh run with locally retained patches.
+
+## Retrospective efficiency analysis
+
+[Dashboard instructions and methodology](../../docs/efficiency.md) · [Qwen4 GPU aggregates](qwen4/telemetry.json) · [NemoChonk GPU aggregates](nemochonk-nano/telemetry.json)
+
+Each time and output cost below includes unsuccessful attempts over all 50 cases. The energy columns use the **same 18 coding problems** with usable power in all four configurations. All workflow cases dropped out of this energy comparison. The 10-second sampling interval favors longer attempts and several gaps further reduce coverage. The GPU measurements are estimates.
+
+| Configuration | s/success | Output tokens/success | r(time, pass) | Power coverage | Successes on 18 | GPU Wh/success | r(Wh, pass) |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Qwen4 low | 82.2 | ≥14,690 | −0.70 | 28/50 | 13 | 8.10 | −0.71 |
+| Qwen4 high | 89.9 | ≥16,342 | −0.45 | 31/50 | 16 | 6.29 | −0.40 |
+| NemoChonk low | 142.9 | ≥8,501 | −0.69 | 40/50 | 14 | 9.99 | −0.72 |
+| NemoChonk high | 237.6 | ≥13,786 | −0.57 | 42/50 | 10 | 18.73 | −0.67 |
+
+The original run predates native timestamps. We reconstructed OpenCode starts using the birth time of the original event stream file, opened as the timed stage started. Workflow starts use the evidence file modification time just before the request loop. Each end uses the recorded elapsed time. The raw archives remained on the original machine. Neither these times nor the Prometheus series are part of the public export.
+
+The earlier, reused low-effort pilot also appears in these aggregates. Prometheus sampled a **104 °C** hotspot during NemoChonk's BarrelList pilot on December 20, before the later monitoring windows described above. Qwen4's IndexedSet pilot reached 100 °C. These readings are historical observations from the exporter. The external thermal guard and the 93 °C peak in the final batch concern later periods.

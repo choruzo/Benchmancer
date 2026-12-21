@@ -95,6 +95,7 @@ exec opencode run --standalone -m bench/local --format json "$1"
             case.prompt,
         ]
         with Gateway(addr, args.url, args.model, settings, args.max_requests) as gateway:
+            started_at = time.time()
             started = time.monotonic()
             with (
                 (dest / "events.jsonl").open("xb") as out,
@@ -113,6 +114,7 @@ exec opencode run --standalone -m bench/local --format json "$1"
                     raise
             duration = round(time.monotonic() - started, 2)
         return changes(root, files), {
+            "started_at": started_at,
             "seconds": duration,
             "exit": code,
             "trace": gateway.trace,

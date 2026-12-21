@@ -1,5 +1,7 @@
 # ![Benchmancer — Beyond tokens per second.](assets/benchmancer-banner.webp)
 
+[![CI](https://github.com/choruzo/Benchmancer/actions/workflows/ci.yml/badge.svg)](https://github.com/choruzo/Benchmancer/actions/workflows/ci.yml)
+
 Benchmancer tests whether an LLM agent can finish a software task under a fixed budget. It runs **50 Spanish-language tasks** against pinned revisions of [boltons](https://github.com/mahmoud/boltons), [more-itertools](https://github.com/more-itertools/more-itertools) and [Click](https://github.com/pallets/click). Bring a Chat Completions server and use the same tasks across inference engines.
 
 [Run guide in Spanish](docs/guide.es.md) · [Methodology](docs/methodology.md) · [Published results](results/2026-12-21/README.md) · [All 50 verdicts](results/2026-12-21/final.md)
@@ -41,6 +43,21 @@ run=results/2026-12-21
 python3 -m benchmancer.matrix_report "$run/qwen4" "$run/nemochonk-nano" > /tmp/benchmancer-report.md
 diff -u "$run/final.md" /tmp/benchmancer-report.md
 ```
+
+## Explore results and export PNGs
+
+[![Warm night dashboard with the scores, quantization and efficiency of each configuration](assets/efficiency.png)](docs/efficiency.md)
+
+Generate a portable HTML dashboard from the two included runs. Open the file locally, select a model or compare both, filter by reasoning level and task family, then download a PNG of the comparison. The report works offline.
+
+```bash
+mkdir -p build-quality
+python3 -m benchmancer.dashboard results/2026-12-21/{qwen4,nemochonk-nano} --out build-quality/index.html
+```
+
+[Efficiency and Prometheus guide](docs/efficiency.md) · [Measured GPU coverage and limitations](results/2026-12-21/README.md#retrospective-efficiency-analysis)
+
+The dashboard relates successful delivery to time, output tokens and estimated GPU energy. The historical data supports energy comparisons on 18 common coding cases. New runs can attach optional GPU aggregates from Prometheus without putting monitoring credentials or raw samples in the reports. GitHub Actions also generates a downloadable report artifact without contacting a model or monitoring server.
 
 ## Evaluate a model
 
