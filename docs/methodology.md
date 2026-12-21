@@ -1,6 +1,6 @@
 # How Benchmancer evaluates an agent
 
-[Quick start](../README.md) · [Guía en español](guide.es.md) · [Example run](../results/2026-12-21/README.md)
+[Quick start](../README.md) · [Guía en español](guide.es.md) · [Example run](../results/2026-12-21/README.md) · [Multidimensional scoring](scoring.md)
 
 ## Reconstructing the tasks
 
@@ -47,6 +47,8 @@ Each run directory has a protocol manifest, an exclusive file lock during execut
 
 The paired table counts gains, ties and losses for the second configuration relative to the first. Ties include shared failures. Time includes failed deliveries. Reported output is summed across calls, including specialists. Missing usage makes the sum a lower bound. A length finish counts a truncated call even if the agent later completes the task.
 
+The strict verdict remains the primary score. Records also carry versioned dimensions beside it: semantic correctness, format, workflow evidence, tool reliability, patch validity, policy, budget and completion, plus a list of failure reasons. A valid patch delivered after the time limit and correct JSON wrapped in prose stay strict failures but no longer look like wrong answers. Unknown is reported separately and never counts as a pass. See the [scoring protocol](scoring.md).
+
 Public Python projects can be present in training data. The suite samples three repositories, covers selected tests and uses Spanish instructions. A single pass cannot establish a general ranking. A passing refactor may still allocate excessive memory. The pilot measures that risk separately.
 
 ## Direct API pilot
@@ -81,5 +83,6 @@ Run on a disposable evaluation host. Docker runs the agent as the invoking non-r
 Raw run directories can contain model output, generated code, tool results and logs. Keep them outside version control. To export a completed model, run `python3 -m benchmancer.export build-quality/a build-quality/public-a`. The output is read-only for the matrix runner.
 
 - `protocol.json` holds the labels, versions, task definitions and budgets.
-- `scores.jsonl` has one row per case and effort. It keeps identifiers, fixture digests, settings, verdicts, elapsed seconds, test counts when available and a violation flag. The reduced trace holds finish reasons and token counts. The export excludes messages, working directories, patches and diagnostics.
+- `scores.jsonl` has one row per case and effort. It keeps identifiers, fixture digests, settings, verdicts, elapsed seconds, test counts when available and a violation flag. The reduced trace holds finish reasons and token counts. The export excludes messages, working directories, patches and diagnostics. Newer records add a whitelisted `scoring` object with categorical dimensions and reason codes.
+- An optional `scoring.json` sidecar holds audited dimensions for a published run. It is bound to the scores and holds no answers. Semantic review logs, rubric scores and reviewer notes stay private.
 - Review labels and metadata before sharing. The paired report accepts both raw run directories and exports. A filtered export supports score verification but cannot replay the original agent session.

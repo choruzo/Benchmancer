@@ -3,11 +3,16 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 from statistics import median
 
+from . import scoring
+from .audit import dims_for
 from .matrix_report import CATEGORIES, load_runs
 from .telemetry import REDUCE, fingerprint, scored
+
+DIMENSIONS = ("strict", "semantic", "format", "workflow", "tools", "patch", "budget")
 
 
 def correlation(rows, metric):
@@ -42,6 +47,30 @@ def summary(rows, paired):
         else None,
         "time_r": correlation(rows, "seconds"),
         "energy_r": correlation(measured, "energy_wh"),
+        "dims": {key: scoring.tally([r["dims"] for r in rows if "dims" in r], key) for key in DIMENSIONS},
+        "provisional": sum(r.get("dims", {}).get("review", {}).get("provisional", False) for r in rows),
+    }
+
+
+def compact(dims):
+    """Public, categorical dimensions for one attempt."""
+    keep = ("version", "reasons", "source", "completion", "policy", *DIMENSIONS)
+    result = {k: dims[k] for k in keep if k in dims}
+    if "review" in dims:
+        result["review"] = {k: dims["review"][k] for k in ("semantic", "method", "provisional", "status")
+                            if k in dims["review"]}
+    return result
+
+
+def serving(label):
+    """Quantization and speculative decoding parsed from the run label when present."""
+    quant = re.search(r"\b((?:[A-Za-z]+-)?I?Q\d[\w]*|F16|BF16|F32)\b", label)
+    mtp = re.search(r"\bMTP ?(\d+|off|on)\b", label, re.IGNORECASE)
+    revision = re.match(r"^([0-9a-f]{7,40})\b", label)
+    return {
+        "quantization": quant[1] if quant else None,
+        "mtp": (mtp[1].lower() if mtp else None),
+        "revision": revision[1] if revision else None,
     }
 
 
@@ -78,12 +107,17 @@ def dataset(paths):
     if not shared:
         raise ValueError("no shared scored tasks")
     hardware = {}
+    graded = {}
+    engines = {}
     for path in paths:
         protocol = json.loads((path / "protocol.json").read_text())
         hardware[protocol["model"], protocol["label"]] = measurements(path)
+        graded[protocol["model"], protocol["label"]] = dims_for(path)
+        engines[protocol["model"], protocol["label"]] = protocol.get("engine")
     configs = []
     for (model, label, effort), run in runs.items():
         gpu, timing = hardware[model, label]
+        dims = graded[model, label]
         cases = []
         for name in sorted(shared):
             row = run[name]
@@ -99,6 +133,7 @@ def dataset(paths):
                     seconds=row["seconds"],
                     tokens=sum(t for t in tokens if t is not None),
                     partial=not tokens or None in tokens,
+                    dims=compact(dims[f"{effort}/{name}"]),
                     **gpu.get(f"{effort}/{name}", {}),
                 )
             )
@@ -108,6 +143,9 @@ def dataset(paths):
                 "label": label,
                 "effort": effort,
                 "timing": timing,
+                "serving": serving(label),
+                "engine": engines[model, label],
+                "scoring": sorted({c["dims"]["version"] for c in cases}),
                 "cases": cases,
             }
         )
@@ -157,6 +195,7 @@ def render_configs(configs, links=(), current=0):
         "configs": configs,
         "categories": CATEGORIES,
         "views": comparisons(configs),
+        "reasons": scoring.REASONS,
     }
     encoded = json.dumps(payload, allow_nan=False, ensure_ascii=False).replace(
         "<", "\\u003c"

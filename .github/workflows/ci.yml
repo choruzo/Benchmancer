@@ -35,6 +35,8 @@ jobs:
           cd "$RUNNER_TEMP"
           python -m benchmancer.matrix_report "$root/qwen4" "$root/nemochonk-nano" > report.md
           diff -u "$root/final.md" report.md
+          python -m benchmancer.audit report "$root/qwen4" "$root/nemochonk-nano" > audit.md
+          diff -u "$root/audit.md" audit.md
           python -m benchmancer.dashboard "$root/qwen4" "$root/nemochonk-nano" --out index.html
       - name: Test offline filtering and PNG exports in Chrome
         if: matrix.python == '3.12'

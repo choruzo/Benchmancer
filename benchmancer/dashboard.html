@@ -72,6 +72,18 @@ summary{cursor:pointer;font-weight:600}
 #records tr:hover{background:var(--raise)}
 .st{display:inline-flex;align-items:center;gap:6px}.st::before{content:"";flex:none;width:8px;height:8px;border-radius:50%;background:var(--c)}
 #empty{color:var(--muted);padding:12px 6px;margin:0}
+.dims{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px;margin-top:6px}
+.dims .card dd small,.unk{color:var(--muted);font-weight:500;font-style:italic}
+.dims .card dd small{display:block;font-size:11.5px}
+.dims .card .meta{color:var(--muted);font-size:12px;margin-top:4px;overflow-wrap:anywhere}
+.tax{display:grid;gap:4px;margin-top:6px}
+.tax button{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--n),minmax(2.4em,max-content));gap:8px;align-items:center;text-align:left;border-radius:8px;padding:7px 10px;background:var(--raise)}
+.tax button[aria-pressed="true"]{border-color:var(--accent)}
+.tax button span{overflow-wrap:anywhere;min-width:0}.tax button b{text-align:right;font-variant-numeric:tabular-nums}
+.tax .head{display:grid;grid-template-columns:minmax(0,1fr) repeat(var(--n),minmax(2.4em,max-content));gap:8px;padding:0 11px;color:var(--muted);font-size:12px}
+.tax .head span{display:inline-flex;justify-content:flex-end;align-items:center}
+#dimsNote{margin:10px 0 0}
+.tools .filters{display:flex;gap:8px;flex-wrap:wrap;min-width:0}.tools .filters>*{min-width:0}
 @media(max-width:980px){
  .grid{grid-template-columns:minmax(0,1fr)}
  .kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
@@ -112,18 +124,20 @@ summary{cursor:pointer;font-weight:600}
 </div>
 <section><h2>Aciertos por familia</h2><p class="d">Porcentaje de tareas resueltas. Las etiquetas indican aciertos sobre tareas.</p><div class="fams" id="fams"></div></section>
 <section><h2>¿Por qué fallan?</h2><p class="d">Resultado de cada intento, por configuración.</p><div id="fails"></div><div class="legend" id="failLegend"></div></section>
+<section><h2>Más allá del acierto estricto</h2><p class="d">Cada dimensión se cuenta aparte, sobre los intentos que se pudieron decidir. «s/d» significa sin datos: nunca cuenta como cero ni como acierto. El ranking estricto no cambia.</p><div class="dims" id="dims"></div><p class="d" id="dimsNote"></p></section>
+<section><h2>Taxonomía de fallos</h2><p class="d">Un intento puede acumular varios motivos. Pulsa un motivo para filtrar la tabla de intentos.</p><div class="tax" id="tax"></div></section>
 <section class="notes"><p id="source"></p><p>El coste por acierto incluye el gasto de los intentos fallidos. La energía se compara solo en los casos con potencia válida en todas las configuraciones visibles, así que la muestra puede cambiar con los filtros. ≥ indica recuentos de salida incompletos.</p>
 <details><summary>Métricas avanzadas</summary><p style="margin-top:8px">La correlación r relaciona el éxito con la duración o el consumo. Si es negativa, los aciertos tendieron a costar menos. La dificultad y los límites de tiempo también influyen. Un guion indica datos insuficientes o sin variación.</p><div class="cards" id="advanced"></div></details>
 </section>
 <section>
-<div class="tools"><h2 id="count"></h2><input id="search" type="search" aria-label="Buscar caso o resultado" placeholder="Buscar caso o resultado"></div>
+<div class="tools"><h2 id="count"></h2><div class="filters"><select id="reason" aria-label="Filtrar por motivo de fallo"><option value="all">Todos los motivos</option></select><input id="search" type="search" aria-label="Buscar caso o resultado" placeholder="Buscar caso o resultado"></div></div>
 <table id="attempts"><thead><tr><th>Caso</th><th>Configuración</th><th>Veredicto</th><th>Tiempo · s</th><th>Salida · tok</th><th>GPU · Wh</th><th>Media · W</th><th>Pico · °C</th><th>VRAM · MiB</th><th>Uso · %</th></tr></thead><tbody id="records"></tbody></table><p id="empty" hidden>No hay intentos para esta búsqueda.</p>
 </section>
 <canvas id="matrix" hidden></canvas>
 </main>
 <script>
 "use strict";
-const {configs, categories, views, links, current} = __DATA__;
+const {configs, categories, views, links, current, reasons} = __DATA__;
 const byId = id => document.getElementById(id);
 const model = byId("model"), effort = byId("effort"), family = byId("family");
 if(links.length){
@@ -144,6 +158,26 @@ const HUES = [["#6cc3b0","#2e9c88"],["#e8b06a","#c27432"],["#b49af0","#7f61d6"],
 const colour = i => HUES[Math.floor(i/2)%HUES.length][configs[i].effort==="high"?1:0];
 const STATUS = {pass:["Resuelto","#3fa58f"],timeout:["Fuera de plazo","#e0784f"],request_budget:["Sin presupuesto de llamadas","#d6b04c"],hidden_failed:["Falla tests ocultos","#a07ad6"],invalid_json:["JSON inválido","#5f8fe0"],invalid_tool:["Herramienta inválida","#6d7f99"],wrong_answer:["Respuesta errónea","#d65c8a"],length:["Corte por longitud","#9a9a9a"],no_patch:["Sin parche","#6b6b6b"]};
 const statusInfo = s => STATUS[s] || [s.replaceAll("_"," "),"#888888"];
+const DIMS = [["strict","Estricto"],["semantic","Semántica"],["format","Formato"],["workflow","Flujo y evidencia"],["tools","Herramientas"],["patch","Parche válido"],["budget","Entrega en plazo"]];
+const SOURCES = {audit:"auditoría retrospectiva",recorded:"registro versionado",legacy:"derivado del veredicto"};
+// A fraction over decided attempts. Unknowns stay visible and never become zeros.
+function dimText(t){
+ if(!t||!t.applicable)return {main:"n/a",note:"no aplica"};
+ const decided=t.pass+t.fail;
+ return {main:decided?t.pass+"/"+decided:"s/d",note:(t.unknown?"+"+t.unknown+" s/d · ":"")+"cobertura "+decided+"/"+t.applicable};
+}
+const mark = v => v==="pass"||v==="within"?"✓":v==="fail"||v==="exceeded"?"✗":v==="unknown"?"s/d":null;
+function dimsLine(d){
+ if(!d)return "";
+ const parts=[["Sem.",d.semantic],["Formato",d.format],["Flujo",d.workflow],["Herr.",d.tools],["Parche",d.patch],["Plazo",d.budget]]
+  .map(([k,v])=>[k,mark(v)]).filter(([,m])=>m).map(([k,m])=>k+" "+m);
+ if(d.review)parts.push("Revisión "+(mark(d.review.semantic)||d.review.semantic)+(d.review.provisional?" (provisional)":""));
+ return parts.join(" · ");
+}
+function servingText(c){
+ const s=c.serving||{};
+ return ["cuant. "+(s.quantization||"s/d"),"MTP "+(s.mtp||"s/d"),"motor "+(c.engine||"s/d"),"puntuación v"+(c.scoring||[]).join("/v")].join(" · ");
+}
 const theme = () => {
  const css=getComputedStyle(document.documentElement), get=k=>css.getPropertyValue("--"+k).trim();
  return {bg:get("bg"),panel:get("panel"),raise:get("raise"),line:get("line"),fg:get("fg"),muted:get("muted"),accent:get("accent"),good:get("good"),bad:get("bad")};
@@ -308,6 +342,33 @@ function statusData(){
  return view().map(v=>{const counts={};for(const r of rows(configs[v.index]))counts[r.status]=(counts[r.status]||0)+1;return {v,counts:Object.entries(counts).sort((a,b)=>(b[0]==="pass")-(a[0]==="pass")||b[1]-a[1])};});
 }
 const presentStatuses = data => [...new Set(data.flatMap(d=>d.counts.map(c=>c[0])))].sort((a,b)=>(b==="pass")-(a==="pass"));
+function dimCards(){
+ return view().map(v=>{
+  const c=configs[v.index], sources={};
+  for(const r of rows(c))sources[r.dims.source]=(sources[r.dims.source]||0)+1;
+  const origin=Object.entries(sources).map(([k,n])=>(SOURCES[k]||k)+" "+n).join(", ");
+  return '<div class="card"><b><span class="sw" style="background:'+colour(v.index)+'"></span>'+esc(short(c))+'</b><div class="meta">'+esc(metadata(c))+'<br>'+esc(servingText(c))+'<br>Fuente: '+esc(origin)+'</div><dl>'+DIMS.map(([k,title])=>{const d=dimText(v.dims[k]);return '<dt>'+title+'</dt><dd data-dim="'+k+'">'+esc(d.main)+'<small>'+esc(d.note)+'</small></dd>';}).join("")+'</dl></div>';
+ }).join("");
+}
+function taxonomy(){
+ const sel=view(), counts={};
+ sel.forEach((v,i)=>{for(const r of rows(configs[v.index]))for(const k of r.dims.reasons)(counts[k]??=sel.map(()=>0))[i]++;});
+ return Object.entries(counts).sort((a,b)=>b[1].reduce((x,y)=>x+y)-a[1].reduce((x,y)=>x+y)||a[0].localeCompare(b[0]));
+}
+function drawTaxonomy(){
+ const sel=view(), data=taxonomy(), box=byId("tax"), chosen=byId("reason").value;
+ box.style.setProperty("--n",sel.length);
+ if(!data.length){box.innerHTML='<p class="d">Ningún intento visible tiene motivos de fallo.</p>';return;}
+ box.innerHTML='<div class="head"><span style="justify-content:flex-start">Motivo</span>'+sel.map(v=>'<span title="'+esc(short(configs[v.index]))+'"><i class="sw" style="background:'+colour(v.index)+'"></i></span>').join("")+'</div>'+
+  data.map(([k,ns])=>'<button type="button" data-reason="'+esc(k)+'" aria-pressed="'+(chosen===k)+'"><span>'+esc(reasons[k]||k)+'</span>'+ns.map((n,i)=>'<b title="'+esc(short(configs[sel[i].index])+": "+n)+'">'+n+'</b>').join("")+'</button>').join("");
+ for(const b of box.querySelectorAll("button"))b.onclick=()=>{const r=byId("reason");r.value=r.value===b.dataset.reason?"all":b.dataset.reason;drawTaxonomy();details();};
+}
+function syncReasons(){
+ const r=byId("reason"), keep=r.value, present=new Set(taxonomy().map(([k])=>k));
+ r.replaceChildren(new Option("Todos los motivos","all"));
+ for(const k of Object.keys(reasons))if(present.has(k))r.add(new Option(reasons[k],k));
+ r.value=present.has(keep)?keep:"all";
+}
 function draw(){
  const t=theme(), selected=view();
  byId("caption").textContent=caption();
@@ -326,20 +387,26 @@ function draw(){
  const adv=[["Mediana · s",v=>fmt(v.median,1)],["Fuera de plazo",v=>fmt(v.timeouts)],["Segundos / acierto",v=>fmt(v.seconds_per_win,1)],["Salida · tok / acierto",v=>tokens(v.tokens_per_win,v.partial)],["GPU · Wh / acierto",v=>fmt(v.wh_per_win,2)],["r · tiempo y éxito",v=>fmt(v.time_r,2)],["r · energía y éxito",v=>fmt(v.energy_r,2)],["Cobertura de potencia",v=>v.coverage+"/"+v.n],["Aciertos con GPU medida",v=>v.paired?v.gpu_wins+"/"+v.paired:"—"]];
  byId("advanced").innerHTML=selected.map(v=>'<div class="card"><b><span class="sw" style="background:'+colour(v.index)+'"></span>'+esc(short(configs[v.index]))+'</b><small style="color:var(--muted)">'+esc(metadata(configs[v.index]))+'</small><dl>'+adv.map(([k,f])=>'<dt>'+k+'</dt><dd>'+f(v)+'</dd>').join("")+'</dl></div>').join("");
  byId("source").textContent=telemetryNote()+". Cada color es una configuración: el tono claro es low y el oscuro, high.";
+ byId("dims").innerHTML=dimCards();
+ const provisional=selected.reduce((n,v)=>n+v.provisional,0);
+ byId("dimsNote").textContent="Los protocolos incompatibles se publican en páginas separadas. "+(provisional?provisional+" decisiones semánticas proceden de un juez sin confirmar y se marcan como provisionales.":"No hay revisiones semánticas provisionales en esta vista.");
+ syncReasons();drawTaxonomy();
 }
 function details(){
- const needle=byId("search").value.trim().toLowerCase();
+ const needle=byId("search").value.trim().toLowerCase(), reason=byId("reason").value;
  const tbody=byId("records");tbody.replaceChildren();
  const heads=[...byId("attempts").tHead.rows[0].cells].map(c=>c.textContent);
  for(const v of view()){
   const c=configs[v.index];
   for(const r of rows(c)){
    const [name,col]=statusInfo(r.status);
-   if(![r.name,r.status,name,configName(c)].join(" ").toLowerCase().includes(needle))continue;
+   if(reason!=="all"&&!r.dims.reasons.includes(reason))continue;
+   if(![r.name,r.status,name,configName(c),...r.dims.reasons,...r.dims.reasons.map(k=>reasons[k]||k)].join(" ").toLowerCase().includes(needle))continue;
    const tr=tbody.insertRow();
    tr.insertCell().textContent=r.name;
    const conf=tr.insertCell();conf.textContent=short(c);const meta=document.createElement("small");meta.textContent=metadata(c);conf.append(meta);
-   const verdict=document.createElement("span");verdict.className="st";verdict.style.setProperty("--c",col);verdict.textContent=name;verdict.title=r.status;tr.insertCell().append(verdict);
+   const verdict=document.createElement("span");verdict.className="st";verdict.style.setProperty("--c",col);verdict.textContent=name;verdict.title=r.status;const vc=tr.insertCell();vc.append(verdict);
+   const line=dimsLine(r.dims);if(line){const small=document.createElement("small");small.textContent=line;small.title=r.dims.reasons.map(k=>reasons[k]||k).join(", ");vc.append(small);}
    for(const value of [fmt(r.seconds,2),tokens(r.tokens,r.partial),fmt(r.energy_wh,2),fmt(r.power_w,1),fmt(r.hotspot_c),fmt(r.vram_mib),fmt(r.busy_pct,1)]){
     const td=tr.insertCell();td.textContent=value;td.dataset.title=heads[td.cellIndex];
    }
@@ -403,7 +470,20 @@ function reportSVG(){
  const extra=ly-(y+sh-22);
  if(extra)s=s.replace('height="'+sh+'" rx="16"','height="'+(sh+extra)+'" rx="16"');
  y+=extra;
- y+=sh+30;
+ y+=sh+18;
+ const dh=70+selected.length*40+26;
+ s+=panel(P,y,W-2*P,dh,"Más allá del acierto estricto · s/d = sin datos · puntuación v"+[...new Set(selected.flatMap(v=>configs[v.index].scoring||[]))].join("/v"));
+ const cx=P+330, dw=(W-2*P-350)/DIMS.length;
+ DIMS.forEach(([,title],j)=>{s+=txt(cx+j*dw+dw-8,y+56,title,{fill:t.muted,anchor:"end",size:11.5});});
+ selected.forEach((v,i)=>{
+  const c=configs[v.index], yy=y+84+i*40;
+  s+='<rect x="'+(P+20)+'" y="'+(yy-10)+'" width="10" height="10" rx="3" fill="'+colour(v.index)+'"/>'+txt(P+38,yy,short(c),{fill:t.fg,size:13,weight:600});
+  const st=servingText(c).replace(/ · puntuación.*$/,"");
+  s+=txt(P+38,yy+16,st.length>48?st.slice(0,47)+"…":st,{fill:t.muted,size:11});
+  DIMS.forEach(([k],j)=>{const d=dimText(v.dims[k]);s+=txt(cx+j*dw+dw-8,yy,d.main,{fill:d.main==="s/d"||d.main==="n/a"?t.muted:t.fg,anchor:"end",weight:600,size:13});
+   if(v.dims[k]?.unknown)s+=txt(cx+j*dw+dw-8,yy+16,"+"+v.dims[k].unknown+" s/d",{fill:t.muted,anchor:"end",size:11});});
+ });
+ y+=dh+30;
  s+=txt(P,y,telemetryNote()+" · Costes con fallos incluidos · Círculo = Wh por acierto · ≥ mínimo registrado",{fill:t.muted,size:12.5});
  y+=22;
  return {markup:svg(W,y,s,"Benchmancer"),W,H:y};
@@ -422,6 +502,7 @@ byId("download").onclick=()=>{
  img.src="data:image/svg+xml;charset=utf-8,"+encodeURIComponent(markup);
 };
 for(const el of [model,effort,family])el.onchange=()=>{draw();details()};
+byId("reason").onchange=()=>{drawTaxonomy();details();};
 byId("search").oninput=details;
 byId("theme").onclick=()=>{
  const light=document.documentElement.classList.toggle("day");

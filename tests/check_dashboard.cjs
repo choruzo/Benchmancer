@@ -26,8 +26,10 @@ const { chromium } = require("playwright");
           [...document.querySelectorAll(".chart svg")].every(svg =>
             svg.width.baseVal.value === Math.max(260, svg.parentElement.clientWidth)), expected * 2);
         assert.equal(await page.locator("#slope line.slope").count(), expected);
+        assert.equal(await page.locator("#dims .card").count(), expected * 2);
+        assert.equal(await page.locator('#dims dd[data-dim="strict"]').count(), expected * 2);
         const overflow = await page.evaluate(() => Array.from(
-          document.querySelectorAll("body,main,section,.kpi,.chart,.stack,table,th,td")
+          document.querySelectorAll("body,main,section,.kpi,.chart,.stack,table,th,td,.card,.tax button,.tools")
         ).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName + "." + el.className));
         assert.deepEqual(overflow, [], "overflow at " + width + "px: " + overflow);
         const clipped = await page.evaluate(() => Array.from(
@@ -68,6 +70,20 @@ const { chromium } = require("playwright");
     };
     assert.equal(await page.locator("#records tr").count(), 200);
     assert.match(await page.locator("#legend").textContent(), /IQ3_XXS.*DMix-Q2_K/);
+    // Strict scores stay as published. Unknowns are labelled, never shown as zero.
+    assert.deepEqual(await page.locator('#dims dd[data-dim="strict"]').evaluateAll(els => els.map(e => e.firstChild.textContent)),
+      ["41/50", "42/50", "39/50", "32/50"]);
+    assert.deepEqual(await page.locator('#dims dd[data-dim="semantic"]').evaluateAll(els => els.map(e => e.textContent)),
+      ["45/50cobertura 50/50", "48/50cobertura 50/50", "40/49+1 s/d · cobertura 49/50", "32/48+2 s/d · cobertura 48/50"]);
+    assert.match(await page.locator("#dims").textContent(), /MTP 3.*MTP off/);
+    await page.click('#tax button[data-reason="format_wrapped"]');
+    assert.equal(await page.locator("#records tr").count(), 3);
+    assert.match(await page.locator("#records").textContent(), /Sem\. ✓ · Formato ✗/);
+    await page.selectOption("#reason", "invalid_tool_name");
+    assert.equal(await page.locator("#records tr").count(), 2);
+    assert.match(await page.locator("#records").textContent(), /Sem\. s\/d/);
+    await page.selectOption("#reason", "all");
+    assert.equal(await page.locator("#records tr").count(), 200);
     assert.match(await page.locator("#insight").textContent(), /Qwen4 gana 1 tarea.*NemoChonk Nano pierde 7 tareas/);
     const combined = await capture();
     await page.selectOption("#model", "1");

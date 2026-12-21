@@ -1,6 +1,6 @@
 # Qwen4 and NemoChonk Nano · 20–21 December 2026
 
-[Paired report and all verdicts](final.md) · [Earlier OpenCode and direct API pilots](pilots.es.md) · [Methodology](../../docs/methodology.md)
+[Paired report and all verdicts](final.md) · [Multidimensional audit](audit.md) · [Earlier OpenCode and direct API pilots](pilots.es.md) · [Methodology](../../docs/methodology.md)
 
 The matrix contains 200 scored attempts. Each configuration faced the same 50 tasks, with 21 from boltons, 16 from more-itertools and 13 from Click. The primary metric is successful delivery within budget. There are no unresolved infrastructure errors in the scored set.
 
@@ -12,6 +12,10 @@ The matrix contains 200 scored attempts. Each configuration faced the same 50 ta
 | NemoChonk Nano | high | 21/35 | 11/15 | 32/50 | 11 | 95.3 s |
 
 For Qwen4, moving from low to high recovered four tasks and lost three. All three losses were in planning. For NemoChonk, high recovered two and lost nine. The [case table](final.md) distinguishes a valid patch delivered too late from a patch that failed tests. These are paired observations from a single pass.
+
+## Multidimensional audit
+
+The [derived audit](audit.md) replays every retained private trace with scoring v1 and reproduces all 200 strict verdicts. The table above is unchanged. Three Qwen4 high planning failures (`plan-table`, `plan-slices` and `plan-paths`) contained the correct JSON inside a fenced block followed by a summary. They count as semantic passes and format failures. Qwen4 produced seven valid patches that exceeded the request or time budget, four at low effort and three at high. NemoChonk produced one, `negative-index` at low. NemoChonk's two `invalid_tool` cases called `functions.historial` and `functions.ensayo`, names that do not exist, and never answered, so their semantics remain unknown. The upper bounds in the audit are hypothetical and are not observed scores.
 
 ## Environment and comparability
 

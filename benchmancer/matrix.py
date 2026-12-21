@@ -9,7 +9,7 @@ import tempfile
 from dataclasses import asdict
 from pathlib import Path
 
-from . import opencode
+from . import opencode, scoring
 from .cases import canonical
 from .repairs import CASES, WORKFLOWS
 
@@ -131,6 +131,7 @@ def run(args):
                 "error": str(exc),
                 "passed": None,
             }
+            row["scoring"] = scoring.legacy(row)
         row["artifacts"] = str(Path(effort) / name / attempt.name)
         atomic(attempt / "record.json", canonical(row))
         save(args.out, rows, row)

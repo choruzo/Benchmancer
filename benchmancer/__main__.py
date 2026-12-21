@@ -9,7 +9,8 @@ import subprocess
 import time
 import urllib.request
 
-from .cases import TOOLS, World, canonical, ledger, tasks, unbox
+from . import scoring
+from .cases import TOOLS, ToolError, World, canonical, ledger, tasks, unbox
 
 VERSION = 2
 IMAGE = "python:3.12-slim"
@@ -107,6 +108,7 @@ def run_case(case, seed, chat, *, world=None, req=None):
     trace = []
     calls = 0
     diagnostics = {}
+    final = {}
 
     def turn(payload, role):
         if len(trace) >= MAX_REQUESTS:
@@ -131,6 +133,7 @@ def run_case(case, seed, chat, *, world=None, req=None):
             actions = msg.get("tool_calls")
             if not actions:
                 text = msg.get("content") or ""
+                final["text"] = text
                 if case.name.startswith("abierta/"):
                     diagnostics["words"] = len(text.split())
                     return "review" if text.strip() else "empty"
@@ -152,12 +155,19 @@ def run_case(case, seed, chat, *, world=None, req=None):
                 if calls >= MAX_ACTIONS:
                     return "tool_budget"
                 calls += 1
+                stage = "malformed_call"
                 try:
                     function = action["function"]
-                    args = json.loads(function["arguments"])
-                    reply = world.call(function["name"], args, worker)
+                    name, raw = function["name"], function["arguments"]
+                    stage = "invalid_arguments"
+                    args = json.loads(raw)
+                    stage = "call"
+                    reply = world.call(name, args, worker)
+                    stage = "malformed_call"
                     action_id = action["id"]
-                except (KeyError, TypeError, ValueError, RecursionError):
+                except (KeyError, TypeError, ValueError, RecursionError) as exc:
+                    final["tool_error"] = exc.kind if isinstance(exc, ToolError) else (
+                        "invalid_arguments" if stage == "call" else stage)
                     return "invalid_tool"
                 req["messages"].append(dict(role="tool", tool_call_id=action_id, content=canonical(reply)))
                 diagnostics.setdefault("tool_results", []).append(reply)
@@ -169,9 +179,16 @@ def run_case(case, seed, chat, *, world=None, req=None):
         status = solve()
     except InvalidResponse as exc:
         status = str(exc)
-    return dict(status=status, passed=None if case.name.startswith("abierta/") else status == "pass",
-                violation=world.violation, diagnostics=diagnostics,
-                seconds=round(time.monotonic()-started, 3), calls=calls, trace=trace)
+    passed = None if case.name.startswith("abierta/") else status == "pass"
+    family = getattr(getattr(world, "project", None), "category", None)
+    process = world.process() if final.get("text") is not None and hasattr(world, "process") else None
+    dims = scoring.assess(
+        dict(case=case.name, status=status, passed=passed, violation=world.violation),
+        text=None if case.name.startswith(("abierta/", "bug/")) else final.get("text"),
+        expected=world.expected, family=family, process=process,
+        tools=bool(req.get("tools")), tool_error=final.get("tool_error"))
+    return dict(status=status, passed=passed, violation=world.violation, diagnostics=diagnostics,
+                seconds=round(time.monotonic()-started, 3), calls=calls, trace=trace, scoring=dims)
 
 
 def main():
@@ -236,6 +253,7 @@ def main():
                 result = run_case(case, args.seed, chat)
             except (OSError, RuntimeError, subprocess.SubprocessError, KeyError, IndexError, json.JSONDecodeError) as exc:
                 result = dict(status="infrastructure", error=str(exc), passed=None)
+                result["scoring"] = scoring.legacy(dict(case=case.name, **result))
                 errors += 1
             row = dict(version=VERSION, case=case.name, seed=args.seed, model=args.model, label=args.label,
                        records=case.records, settings=settings, fixture_sha256=digest, **result)

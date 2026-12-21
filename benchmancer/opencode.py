@@ -12,6 +12,7 @@ import tempfile
 import time
 from pathlib import Path
 
+from . import scoring
 from .cases import canonical
 from .provider import Gateway
 from .repairs import CASES, sandbox, snapshot, test_tree, validate, write_tree
@@ -211,6 +212,7 @@ def evaluate(args, name, case, dest, settings, versions):
     elif status == "pass" and not row["final"]:
         status = "no_final"
     row.update(status=status, passed=None if status == "infrastructure" else status == "pass")
+    row["scoring"] = scoring.legacy(row)
     return row
 
 

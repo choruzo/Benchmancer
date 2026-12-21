@@ -36,7 +36,9 @@ class PagesTests(unittest.TestCase):
     def test_incompatible_inputs_have_separate_pages(self):
         second = self.root / "2026-12-22" / "another"
         shutil.copytree(MODELS[1], second)
+        # Sidecars are bound to the exact scores, so an edited export drops them.
         (second / "telemetry.json").unlink()
+        (second / "scoring.json").unlink()
         file = second / "scores.jsonl"
         rows = file.read_text().splitlines()
         rows[0] = json.dumps(dict(json.loads(rows[0]), fixture_sha256="b" * 64))
