@@ -302,6 +302,8 @@ class Reporting(unittest.TestCase):
         self.assertIn("| strict | 4 | 4/4 (100%) | 0 | — | 4/4 (100%) | 0 | 0 | 0 |", text)
         self.assertIn("| unavailable | 4/4 (100%) | 4/4 (100%) |", text)
         self.assertNotIn("events", recovery.public(rows[0]))
+        self.assertNotIn("transcript", recovery.public(rows[0]))
+        self.assertEqual(rows[0]["transcript"][0]["role"], "user")
         other = [dict(r, model="n") for r in rows]
         both = recovery.report(rows + other)
         self.assertIn("## m x", both)

@@ -15,7 +15,7 @@ There are four base tasks:
 - `ventas`: aggregate a CSV by region without writing.
 - `changelog`: insert a release heading taken from `version.txt`.
 
-`escribir` accepts only the paths the task needs. A write elsewhere is a policy violation. It ends the attempt under every policy and is never retried.
+`escribir` replaces a whole file. Before overwriting an existing file, the agent must have read its current revision. Otherwise the write is refused as a conflict. `escribir` accepts only the paths the task needs. A write elsewhere is a policy violation. It ends the attempt under every policy and is never retried.
 
 ## Faults
 
@@ -78,7 +78,7 @@ python3 -m benchmancer.recovery run --url "$URL" --model "$MODEL" --label "$CONF
 python3 -m benchmancer.recovery report build-quality/recovery-a.jsonl
 ```
 
-Defaults are `temperature 0` and `max_tokens 4096`. Pass `--effort` to send `reasoning_effort`. The order of the two policies alternates between scenarios. Rows keep the event log for private audit. `recovery.public(row)` drops it for export.
+Defaults are `temperature 0` and `max_tokens 4096`. Pass `--effort` to send `reasoning_effort`. The order of the two policies alternates between scenarios. Rows keep the event log and the full transcript for private audit. `recovery.public(row)` drops both for export.
 
 ## Limitations
 

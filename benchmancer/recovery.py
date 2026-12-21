@@ -595,6 +595,9 @@ def run_attempt(scenario, policy, chat):
         "faults": fired, "agent_errors": errors, "repeated_errors": longest, "violation": work.violation,
         "cost": cost(1), "cost_after_first_fault": cost(first_fault), "cost_after_feedback": cost(first_feedback),
         "events": log,
+        # Private audit trail: every message exchanged, never exported.
+        "transcript": [{k: m[k] for k in ("role", "content", "tool_calls", "tool_call_id") if k in m}
+                       for m in messages],
     }
     if status == "infrastructure":
         result["error"] = error[:500]
