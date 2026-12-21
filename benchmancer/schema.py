@@ -6,6 +6,7 @@ never claim a constraint the validator does not check. Validation never
 modifies, coerces or repairs the instance.
 """
 
+import functools
 import math
 import re
 
@@ -50,6 +51,14 @@ def _equal(a, b):
     return a == b
 
 
+@functools.lru_cache(maxsize=256)
+def pattern(source):
+    """ECMA-262-like semantics for the patterns used here: ASCII classes and ``$`` only at the true end."""
+    if re.search(r"\[[^\]]*\$", source):
+        raise ValueError("'$' inside a character class is not supported")
+    return re.compile(re.sub(r"(?<!\\)\$", r"\\Z", source), re.ASCII)
+
+
 def check_schema(schema, path="$"):
     """Raise ValueError if the schema uses anything this validator cannot enforce."""
     if not isinstance(schema, dict):
@@ -70,7 +79,7 @@ def check_schema(schema, path="$"):
     if set(schema.get("required", ())) - schema.get("properties", {}).keys():
         raise ValueError(f"{path}: required names an undeclared property")
     if "pattern" in schema:
-        re.compile(schema["pattern"])
+        pattern(schema["pattern"])
     return schema
 
 
@@ -91,7 +100,7 @@ def errors(value, schema, path="$"):
             found.append((path, "minLength"))
         if "maxLength" in schema and len(value) > schema["maxLength"]:
             found.append((path, "maxLength"))
-        if "pattern" in schema and not re.search(schema["pattern"], value):
+        if "pattern" in schema and not pattern(schema["pattern"]).search(value):
             found.append((path, "pattern"))
     if _is(value, "number"):
         if "minimum" in schema and value < schema["minimum"]:

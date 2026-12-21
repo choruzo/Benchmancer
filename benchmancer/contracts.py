@@ -28,7 +28,8 @@ from dataclasses import dataclass, field
 
 from . import normalize, schema as jsonschema
 from .cases import canonical
-from .suites import Backend, Infrastructure, Rejected, digest, rate, read_rows, usage, write_rows
+from .suites import (Backend, Infrastructure, Rejected, digest, message_of, rate, read_rows, usage,
+                     write_rows)
 
 SUITE = "contracts"
 VERSION = 1
@@ -279,7 +280,7 @@ SUITE_SHA256 = None  # set after the request helpers are defined
 def _text(value, exact):
     """Exact fixtures keep every character. Elsewhere case, accents and spacing carry no meaning."""
     if exact:
-        return unicodedata.normalize("NFC", str(value)).rstrip()
+        return unicodedata.normalize("NFC", str(value))
     value = "".join(c for c in unicodedata.normalize("NFKD", str(value)) if not unicodedata.combining(c))
     return " ".join(value.split()).casefold()
 
@@ -331,12 +332,14 @@ def lookup(value, path):
 def semantic(value, fixture):
     """Per-fact findings ``match``, ``mismatch`` or ``missing``. Extra keys are not a semantic matter."""
     findings = {}
+    absent = {(p,) for p in fixture.absent}
     for path, expected in fixture.facts:
         answer = lookup(value, path)
         if answer is _MISSING:
-            findings[label(path)] = "match" if expected is None else "missing"
+            # Only a fact declared absent may be missing. A required null must still be present.
+            findings[label(path)] = "match" if path in absent else "missing"
             continue
-        if expected is None and path in [(p,) for p in fixture.absent] and answer == "":
+        if path in absent and answer == "":
             answer = None
         if path in [(p,) if isinstance(p, str) else p for p in fixture.unordered] and \
                 isinstance(answer, list) and len(answer) == len(expected):
@@ -352,6 +355,9 @@ def semantic(value, fixture):
     return findings
 
 
+# Spanish number words up to ten. "un" is left out: it is usually an article.
+WORDS = {"cero": 0, "ningun": 0, "ninguno": 0, "ninguna": 0, "uno": 1, "una": 1, "dos": 2, "tres": 3,
+         "cuatro": 4, "cinco": 5, "seis": 6, "siete": 7, "ocho": 8, "nueve": 9, "diez": 10}
 NUMBER = re.compile(r"(?<![\w])-?\d{1,3}(?:[.\s]\d{3})+(?![\d,])|(?<![\w.,])-?\d+(?:[.,]\d+)?")
 
 
@@ -364,10 +370,12 @@ def free_findings(text, fixture):
         if re.fullmatch(r"-?\d{1,3}(?:\.\d{3})+", token):
             token = token.replace(".", "")
         numbers.add(float(token.replace(",", ".")))
+    numbers.update(float(WORDS[w]) for w in re.findall(r"\w+", body) if w in WORDS)
     findings = {}
     for path, expected in fixture.facts:
         values = expected if isinstance(expected, list) else [expected]
-        if expected is None or any(isinstance(v, bool) for v in values):
+        # Absence cannot be proven by presence: nulls, booleans and empty lists are not assessable.
+        if expected is None or not values or any(isinstance(v, bool) for v in values):
             findings[label(path)] = "not_assessable"
             continue
         ok = all(float(v) in numbers if isinstance(v, (int, float)) else _text(v, False) in body for v in values)
@@ -398,7 +406,7 @@ def request_for(fixture, mode, capabilities=None):
     if mode == "tool":
         request["tools"] = [{"type": "function", "function": {
             "name": fixture.tool, "description": "Registrar el resultado de la tarea.", "parameters": fixture.schema}}]
-        if (capabilities or {}).get("tool_choice", "declared") in ("declared", "accepted"):
+        if available(capabilities or {"tool_choice": "declared"}, "tool_choice"):
             request["tool_choice"] = {"type": "function", "function": {"name": fixture.tool}}
     return request
 
@@ -420,8 +428,10 @@ def grade(fixture, mode, message, finish=None):
             reasons.append("semantic_mismatch")
         return record
     calls = message.get("tool_calls") or []
+    decoded = False
     if mode == "tool":
-        names = [str((c.get("function") or {}).get("name")) for c in calls if isinstance(c, dict)]
+        functions = [c.get("function") if isinstance(c, dict) else None for c in calls]
+        names = [str(f.get("name")) if isinstance(f, dict) else None for f in functions]
         diagnostics["tool_calls"] = names[:8]
         problem = ("no_call" if not calls else "multiple_calls" if len(calls) > 1
                    else "wrong_tool" if names != [fixture.tool] else None)
@@ -429,24 +439,30 @@ def grade(fixture, mode, message, finish=None):
             record.update(syntax="unknown", schema="unknown", outcome="tool_invocation_failure")
             reasons.append(problem)
             return record
-        raw = (calls[0].get("function") or {}).get("arguments")
+        raw = functions[0].get("arguments")
         if isinstance(raw, dict):
-            # Some servers decode arguments themselves. Re-serialise so the strict path still applies.
-            raw = json.dumps(raw)
+            # The server decoded the arguments itself: there is no raw text to judge, so syntax is not
+            # credited. Schema and semantics are still graded on the object.
+            decoded = True
+            diagnostics["server_decoded_arguments"] = True
     else:
         raw = message.get("content")
         if calls:
             diagnostics["unexpected_tool_calls"] = len(calls)
-    raw = raw if isinstance(raw, str) else ""
-    try:
-        value = json.loads(raw)
-    except (ValueError, RecursionError):
-        # Strict means strict. A repair is reported only as a diagnostic and never credited.
-        diagnostics["recoverable"] = normalize.extract(raw)[0] == "ok"
-        record.update(syntax="fail", schema="unknown", outcome="invalid_json")
-        reasons.append("invalid_json_syntax")
-        return record
-    record["syntax"] = "pass"
+    if decoded:
+        value = raw
+        record["syntax"] = "not_applicable"
+    else:
+        raw = raw if isinstance(raw, str) else ""
+        try:
+            value = json.loads(raw)
+        except (ValueError, RecursionError):
+            # Strict means strict. A repair is reported only as a diagnostic and never credited.
+            diagnostics["recoverable"] = normalize.extract(raw)[0] == "ok"
+            record.update(syntax="fail", schema="unknown", outcome="invalid_json")
+            reasons.append("invalid_json_syntax")
+            return record
+        record["syntax"] = "pass"
     violations = jsonschema.errors(value, fixture.schema)
     record["schema"] = "fail" if violations else "pass"
     diagnostics["schema_errors"] = [f"{p}:{k}" for p, k in violations[:20]]
@@ -477,16 +493,25 @@ def probe(backend):
     found = {}
     for name, payload in trials.items():
         try:
-            backend.chat(payload)
+            message_of(backend.chat(payload)[0])
             found[name] = "accepted"
         except Rejected:
             found[name] = "rejected"
     return found
 
 
+def available(capabilities, name):
+    return capabilities.get(name) in ("accepted", "declared")
+
+
 def supported(mode, capabilities):
     need = {"schema": "json_schema", "tool": "tools"}.get(mode)
-    return need is None or capabilities.get(need) in ("accepted", "declared")
+    return need is None or available(capabilities, need)
+
+
+def forced(mode, capabilities):
+    """Tool mode without ``tool_choice`` only asks for the call. It is reported as its own configuration."""
+    return mode == "tool" and available(capabilities, "tool_choice")
 
 
 def fixture_sha256(fixture, mode, settings, capabilities):
@@ -501,26 +526,28 @@ def suite_digest():
 
 
 def attempt(fixture, mode, backend, capabilities):
-    row = {"suite": SUITE, "version": VERSION, "suite_sha256": SUITE_SHA256, "fixture": fixture.id, "category": fixture.category, "mode": mode,
+    row = {"suite": SUITE, "version": VERSION, "suite_sha256": SUITE_SHA256, "fixture": fixture.id,
+           "category": fixture.category, "mode": mode,
            "model": backend.model, "settings": backend.settings, "capabilities": capabilities,
            "fixture_sha256": fixture_sha256(fixture, mode, backend.settings, capabilities)}
     if not supported(mode, capabilities):
         return dict(row, outcome="unsupported", syntax="not_applicable", schema="not_applicable",
                     semantic="not_applicable", reasons=["unsupported_feature"], diagnostics={})
+    if mode == "tool":
+        row["forced"] = forced(mode, capabilities)
     try:
         response, seconds = backend.chat(request_for(fixture, mode, capabilities))
-        choice = response["choices"][0]
-        message = choice.get("message") or {}
+        message, finish = message_of(response)
     except Rejected as exc:
         return dict(row, outcome="unsupported", syntax="not_applicable", schema="not_applicable",
                     semantic="not_applicable", reasons=["backend_rejected"], diagnostics={"error": str(exc)[:500]})
-    except (Infrastructure, KeyError, IndexError, TypeError) as exc:
+    except Infrastructure as exc:
+        # A server that breaks the protocol is never counted against the model.
         return dict(row, outcome="infrastructure", syntax="unknown", schema="unknown", semantic="unknown",
                     reasons=["infrastructure"], diagnostics={"error": str(exc)[:500]})
-    graded = grade(fixture, mode, message, choice.get("finish_reason"))
+    graded = grade(fixture, mode, message, finish)
     raw = message.get("content") if mode != "tool" else canonical(message.get("tool_calls") or [])
-    return dict(row, **graded, finish=choice.get("finish_reason"), usage=usage(response), seconds=seconds,
-                raw=(raw or "")[:MAX_RAW])
+    return dict(row, **graded, finish=finish, usage=usage(response), seconds=seconds, raw=(raw or "")[:MAX_RAW])
 
 
 def run(backend, capabilities, modes=MODES, fixtures=None):
@@ -534,8 +561,8 @@ def run(backend, capabilities, modes=MODES, fixtures=None):
 
 SUITE_SHA256 = suite_digest()
 
-PUBLIC = ("suite", "version", "suite_sha256", "fixture", "category", "mode", "model", "label", "settings", "capabilities",
-          "fixture_sha256", "outcome", "syntax", "schema", "semantic", "reasons", "finish", "usage", "seconds")
+PUBLIC = ("suite", "version", "suite_sha256", "fixture", "category", "mode", "forced", "model", "label", "settings",
+          "capabilities", "fixture_sha256", "outcome", "syntax", "schema", "semantic", "reasons", "finish", "usage", "seconds")
 
 
 def public(row):
@@ -545,75 +572,104 @@ def public(row):
 
 # Reporting.
 
+UNSCORED = ("unsupported", "infrastructure")
+
+
+def configuration(row):
+    """Rows are only pooled within one model, label, settings, capability map and suite digest."""
+    return canonical([row["model"], row.get("label", ""), row["settings"], row["capabilities"],
+                      row.get("suite_sha256")])
+
+
+def column(row):
+    if row["mode"] == "tool" and row.get("forced") is False:
+        return "tool (sin tool_choice)"
+    return row["mode"]
+
+
 def summary(rows):
+    """Per mode: each dimension over the attempts where it was actually assessed."""
     by_mode = defaultdict(list)
     for row in rows:
-        by_mode[row["mode"]].append(row)
+        by_mode[column(row)].append(row)
     table = {}
-    for mode in MODES:
-        group = by_mode.get(mode, [])
-        if not group:
-            continue
+    for mode, group in sorted(by_mode.items(), key=lambda kv: (MODES.index(kv[0].split()[0]), kv[0])):
         outcomes = Counter(r["outcome"] for r in group)
-        scored = [r for r in group if r["outcome"] not in ("unsupported", "infrastructure")]
+        scored = [r for r in group if r["outcome"] not in UNSCORED]
 
-        def passed(key):
-            return sum(r[key] == "pass" for r in scored)
+        def tally(key):
+            decided = [r for r in scored if r[key] in ("pass", "fail")]
+            return sum(r[key] == "pass" for r in decided), len(decided)
         table[mode] = {
             "attempts": len(group), "scored": len(scored), "unsupported": outcomes["unsupported"],
-            "infrastructure": outcomes["infrastructure"],
-            "syntax": passed("syntax"), "schema": passed("schema"), "semantic": passed("semantic"),
-            "strict": outcomes["pass"], "outcomes": dict(outcomes),
+            "infrastructure": outcomes["infrastructure"], "syntax": tally("syntax"), "schema": tally("schema"),
+            "semantic": tally("semantic"), "strict": (outcomes["pass"], len(scored)), "outcomes": dict(outcomes),
         }
     return table
 
 
-def report(rows):
-    models = sorted({(r["model"], r.get("label", "")) for r in rows})
-    out = [f"# Contratos de salida (suite {SUITE} v{VERSION})", ""]
-    out.append("Modelo: " + "; ".join(f"{m} {lab}".strip() for m, lab in models))
-    caps = {canonical(r["capabilities"]) for r in rows}
-    out.append("Capacidades del backend: " + "; ".join(sorted(caps)))
-    out += ["", "Cada columna se calcula por separado sobre los intentos puntuados. La sintaxis no aplica en "
-            "`free`. «Estricto» exige las tres a la vez.", "",
-            "| Modo | Puntuados | Sintaxis | Esquema | Semántica | Estricto | No soportado | Infraestructura |",
-            "|---|---:|---:|---:|---:|---:|---:|---:|"]
-    for mode, t in summary(rows).items():
+def _section(rows):
+    first = rows[0]
+    seen = Counter((r["fixture"], column(r)) for r in rows)
+    duplicated = [k for k, n in seen.items() if n > 1]
+    if duplicated:
+        raise ValueError(f"duplicate attempts in one configuration: {duplicated[:3]}")
+    out = [f"## {first['model']} {first.get('label', '')}".rstrip(), "",
+           "Ajustes: " + canonical(first["settings"]) + " · capacidades: " + canonical(first["capabilities"]), "",
+           "| Modo | Puntuados | Sintaxis | Esquema | Semántica | Estricto | No soportado | Infraestructura |",
+           "|---|---:|---:|---:|---:|---:|---:|---:|"]
+    table = summary(rows)
+    for mode, t in table.items():
         free = mode == "free"
-        out.append(f"| {mode} | {t['scored']} | {'n/a' if free else rate(t['syntax'], t['scored'])} | "
-                   f"{'n/a' if free else rate(t['schema'], t['scored'])} | {rate(t['semantic'], t['scored'])} | "
-                   f"{rate(t['strict'], t['scored'])} | {t['unsupported']} | {t['infrastructure']} |")
-    out += ["", "## Causas", "", "| Modo | " + " | ".join(OUTCOMES) + " |", "|---|" + "---:|" * len(OUTCOMES)]
-    for mode, t in summary(rows).items():
+        out.append(f"| {mode} | {t['scored']} | {'n/a' if free else rate(*t['syntax'])} | "
+                   f"{'n/a' if free else rate(*t['schema'])} | {rate(*t['semantic'])} | "
+                   f"{'n/a' if free else rate(*t['strict'])} | {t['unsupported']} | {t['infrastructure']} |")
+    out += ["", "### Causas", "", "| Modo | " + " | ".join(OUTCOMES) + " |", "|---|" + "---:|" * len(OUTCOMES)]
+    for mode, t in table.items():
         out.append(f"| {mode} | " + " | ".join(str(t["outcomes"].get(o, 0)) for o in OUTCOMES) + " |")
-    out += ["", "## Semántica por categoría", "", "| Categoría | " + " | ".join(MODES) + " |",
-            "|---|" + "---:|" * len(MODES)]
+    modes = list(table)
+    out += ["", "### Semántica por categoría", "", "| Categoría | " + " | ".join(modes) + " |",
+            "|---|" + "---:|" * len(modes)]
     cells = defaultdict(lambda: [0, 0])
     for r in rows:
-        if r["outcome"] not in ("unsupported", "infrastructure"):
-            cell = cells[r["category"], r["mode"]]
+        if r["outcome"] not in UNSCORED and r["semantic"] in ("pass", "fail"):
+            cell = cells[r["category"], column(r)]
             cell[0] += r["semantic"] == "pass"
             cell[1] += 1
     for category in dict.fromkeys(f.category for f in FIXTURES):
-        out.append(f"| {category} | " + " | ".join(rate(*cells[category, m]) for m in MODES) + " |")
+        out.append(f"| {category} | " + " | ".join(rate(*cells[category, m]) for m in modes) + " |")
     pairs = Counter()
-    index = {(r["fixture"], r["mode"]): r for r in rows}
-    for fixture in {r["fixture"] for r in rows}:
+    index = {(r["fixture"], column(r)): r for r in rows}
+    for fixture in sorted({r["fixture"] for r in rows}):
         free = index.get((fixture, "free"))
-        if not free or free["outcome"] in ("unsupported", "infrastructure"):
+        if not free or free["semantic"] not in ("pass", "fail"):
             continue
-        for mode in ("prompt", "schema", "tool"):
+        for mode in modes:
             other = index.get((fixture, mode))
-            if other and other["outcome"] not in ("unsupported", "infrastructure"):
+            if mode != "free" and other and other["semantic"] in ("pass", "fail"):
                 pairs[mode, other["semantic"] == "pass", free["semantic"] == "pass"] += 1
     if pairs:
-        out += ["", "## Emparejado con la respuesta libre", "",
-                "Mismo fixture, misma pregunta. Cuenta fixtures según la semántica con contrato y sin él.", "",
+        out += ["", "### Emparejado con la respuesta libre", "",
+                "Mismo fixture y misma pregunta. Solo cuenta fixtures con la semántica decidida en ambos modos.", "",
                 "| Modo | Ambas bien | Solo con contrato | Solo libre | Ambas mal |", "|---|---:|---:|---:|---:|"]
-        for mode in ("prompt", "schema", "tool"):
+        for mode in modes:
             if any(k[0] == mode for k in pairs):
                 out.append(f"| {mode} | {pairs[mode, True, True]} | {pairs[mode, True, False]} | "
                            f"{pairs[mode, False, True]} | {pairs[mode, False, False]} |")
+    return out
+
+
+def report(rows):
+    """One section per configuration. Rows from different configurations are never pooled."""
+    groups = defaultdict(list)
+    for row in rows:
+        groups[configuration(row)].append(row)
+    out = [f"# Contratos de salida (suite {SUITE} v{VERSION})", "",
+           "Cada dimensión se calcula sobre los intentos en que se pudo evaluar: el esquema y la semántica solo "
+           "cuando hubo JSON legible y la llamada correcta. «Estricto» exige las tres y se calcula sobre todos los "
+           "intentos puntuados. Los modos no soportados y los fallos de infraestructura no puntúan."]
+    for key in sorted(groups):
+        out += [""] + _section(groups[key])
     return "\n".join(out) + "\n"
 
 
@@ -657,14 +713,19 @@ def main(argv=None):
         print("\n".join(problems) or f"{len(FIXTURES)} fixtures OK")
         return 1 if problems else 0
     if args.command == "report":
-        rows = [r for path in args.runs for r in read_rows(path, SUITE)]
+        rows = [r for path in args.runs for r in read_rows(path, SUITE, VERSION)]
         sys.stdout.write(report(rows))
         return 0
     settings = {"temperature": 0, "max_tokens": args.max_tokens}
     if args.effort != "default":
         settings["reasoning_effort"] = args.effort
     backend = Backend(args.url, args.model, settings)
-    capabilities = probe(backend) if args.probe else {
+    try:
+        capabilities = probe(backend) if args.probe else None
+    except Infrastructure as exc:
+        print(f"capability probe failed, nothing written: {exc}", file=sys.stderr)
+        return 2
+    capabilities = capabilities or {
         k: "declared" if k in args.capabilities else "not_declared" for k in ("json_schema", "tools", "tool_choice")}
     fixtures = [f for f in FIXTURES if not args.only or f.id in args.only]
     if not fixtures:

@@ -73,7 +73,8 @@ class Backend:
 
 
 def usage(response):
-    raw = response.get("usage") or {}
+    raw = response.get("usage") if isinstance(response, dict) else None
+    raw = raw if isinstance(raw, dict) else {}
     return {k: raw[k] for k in ("prompt_tokens", "completion_tokens") if type(raw.get(k)) is int}
 
 
@@ -85,17 +86,35 @@ def write_rows(path, rows):
             yield row
 
 
-def read_rows(path, suite):
+def read_rows(path, suite, version=None):
     rows = []
     with open(path, encoding="utf-8") as source:
         for line in source:
             row = json.loads(line)
             if row.get("suite") != suite:
                 raise ValueError(f"{path}: not a {suite} run")
+            if version is not None and row.get("version") != version:
+                raise ValueError(f"{path}: {suite} version {row.get('version')!r}, expected {version}")
             rows.append(row)
     if not rows:
         raise ValueError(f"{path}: empty run")
     return rows
+
+
+def message_of(response):
+    """The first choice's message, or Infrastructure if the server broke the protocol."""
+    choices = response.get("choices") if isinstance(response, dict) else None
+    choice = choices[0] if isinstance(choices, list) and choices else None
+    message = choice.get("message") if isinstance(choice, dict) else None
+    if not isinstance(message, dict):
+        raise Infrastructure("malformed response: no message object")
+    calls = message.get("tool_calls")
+    if calls is not None and not isinstance(calls, list):
+        raise Infrastructure("malformed response: tool_calls is not a list")
+    content = message.get("content")
+    if content is not None and not isinstance(content, str):
+        raise Infrastructure("malformed response: content is not a string")
+    return message, choice.get("finish_reason")
 
 
 def rate(passed, total):

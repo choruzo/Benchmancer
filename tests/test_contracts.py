@@ -298,3 +298,107 @@ class Runner(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReviewRegressions(unittest.TestCase):
+    """Findings of the independent review of M06."""
+
+    def fixture(self, name):
+        return next(f for f in FIXTURES if f.id == name)
+
+    def test_malformed_server_responses_are_infrastructure(self):
+        for broken in ({"choices": ["x"]}, {"choices": [{"message": "hola"}]}, {"choices": [{"finish_reason": "stop"}]},
+                       {"choices": [{"message": {"content": None, "tool_calls": 5}}]},
+                       {"choices": [{"message": {"content": 5}}]}, {}):
+            backend = Backend(None, "m", {}, transport=lambda path, payload, b=broken: b)
+            row = contracts.attempt(FIXTURES[0], "prompt", backend, DECLARED)
+            self.assertEqual(row["outcome"], "infrastructure", broken)
+        odd = reply(message(calls=[]))
+        odd["choices"][0]["message"]["tool_calls"] = [{"function": "x"}, "y"]
+        odd["usage"] = "x"
+        backend = Backend(None, "m", {}, transport=lambda path, payload: odd)
+        row = contracts.attempt(FIXTURES[0], "tool", backend, DECLARED)
+        self.assertEqual((row["outcome"], row["reasons"], row["usage"]), ("tool_invocation_failure", ["multiple_calls"], {}))
+
+    def test_exact_strings_keep_trailing_characters(self):
+        fixture = self.fixture("c19-archivo")
+        trailing = dict(fixture.expected, contenido=fixture.expected["contenido"] + "\n")
+        self.assertEqual(grade(fixture, "prompt", message(json.dumps(trailing)))["semantic"], "fail")
+
+    def test_required_null_must_be_present(self):
+        fixture = self.fixture("c12-reserva")
+        missing = {k: v for k, v in fixture.expected.items() if k != "salida"}
+        graded = grade(fixture, "prompt", message(json.dumps(missing)))
+        self.assertEqual(graded["diagnostics"]["facts"]["$.salida"], "missing")
+        self.assertEqual(graded["semantic"], "fail")
+
+    def test_patterns_follow_json_schema_regex(self):
+        fixture = self.fixture("c17-factura")
+        newline = dict(fixture.expected, emision="2027-02-03\n")
+        self.assertEqual(grade(fixture, "prompt", message(json.dumps(newline)))["schema"], "fail")
+        self.assertEqual(schema.errors("٦١٢٣٤٥٦٧٨", {"type": "string", "pattern": r"^\d{9}$"}), [("$", "pattern")])
+        with self.assertRaisesRegex(ValueError, "character class"):
+            schema.check_schema({"type": "string", "pattern": "[a$]"})
+
+    def test_free_oracle_does_not_credit_absence(self):
+        fixture = self.fixture("c10-copias")
+        findings = grade(fixture, "free", message("Hubo una incidencia a las 11:00; copias: 3."))["diagnostics"]["facts"]
+        self.assertEqual(findings["$.incidencias"], "not_assessable")
+        self.assertEqual(grade(fixture, "free", message("No hubo incidencias y se hicieron tres copias."))["outcome"],
+                         "pass")
+
+    def test_free_oracle_ignores_accents(self):
+        fixture = self.fixture("c04-tickets")
+        text = "T1: Crítica. T2: Media. T3: Alta. T4: Baja."
+        self.assertEqual(grade(fixture, "free", message(text))["outcome"], "pass")
+
+    def test_report_separates_configurations_and_rejects_duplicates(self):
+        def handler(payload):
+            fixture = next(f for f in FIXTURES if f.task in payload["messages"][0]["content"])
+            return reply(message(json.dumps(fixture.expected)))
+        rows = []
+        for name in ("a", "b"):
+            backend = Backend(None, name, {"temperature": 0}, transport=lambda path, payload: handler(payload))
+            rows += list(contracts.run(backend, DECLARED, ("prompt",), FIXTURES[:2]))
+        text = contracts.report(rows)
+        self.assertIn("## a", text)
+        self.assertIn("## b", text)
+        self.assertEqual(text.count("| prompt | 2 | 2/2 (100%) |"), 2)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            contracts.report(rows + rows[:1])
+
+    def test_dimensions_use_their_own_denominators(self):
+        rows = [dict(r, model="m", settings={}, capabilities=DECLARED, fixture=f"f{n}", category="control")
+                for n, r in enumerate([grade(FIXTURES[0], "prompt", message("no es JSON")),
+                                       grade(FIXTURES[0], "prompt", message(json.dumps(FIXTURES[0].expected)))])]
+        rows = [dict(r, mode="prompt") for r in rows]
+        table = contracts.summary(rows)["prompt"]
+        self.assertEqual((table["syntax"], table["schema"], table["semantic"], table["strict"]),
+                         ((1, 2), (1, 1), (1, 1), (1, 2)))
+
+    def test_tool_mode_without_tool_choice_is_reported_apart(self):
+        caps = dict(DECLARED, tool_choice="rejected")
+        backend = Backend(None, "m", {}, transport=lambda path, payload: reply(message("texto")))
+        row = contracts.attempt(FIXTURES[0], "tool", backend, caps)
+        self.assertFalse(row["forced"])
+        self.assertIn("| tool (sin tool_choice) |", contracts.report([row]))
+        self.assertTrue(contracts.attempt(FIXTURES[0], "tool", backend, DECLARED)["forced"])
+
+    def test_probe_infrastructure_failure_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "run.jsonl"
+            code = contracts.main(["run", "--url", "http://127.0.0.1:9", "--model", "m", "--probe", "--out", str(out)])
+            self.assertEqual(code, 2)
+            self.assertFalse(out.exists())
+
+    def test_server_decoded_arguments_get_no_syntax_credit(self):
+        fixture = FIXTURES[0]
+        decoded = message(calls=[(fixture.tool, "{}")])
+        decoded["tool_calls"][0]["function"]["arguments"] = fixture.expected
+        graded = grade(fixture, "tool", decoded)
+        self.assertEqual((graded["syntax"], graded["schema"], graded["semantic"], graded["outcome"]),
+                         ("not_applicable", "pass", "pass", "pass"))
+        self.assertTrue(graded["diagnostics"]["server_decoded_arguments"])
+        listed = message(calls=[(fixture.tool, "{}")])
+        listed["tool_calls"][0]["function"]["arguments"] = [1]
+        self.assertEqual(grade(fixture, "tool", listed)["outcome"], "invalid_json")
