@@ -1,0 +1,577 @@
+{
+  "version": 1,
+  "model": "nemochonk-nano",
+  "label": "d69318de DMix-Q2_K MTP off",
+  "timeout": 360,
+  "max_requests": 40,
+  "settings": [
+    {
+      "max_tokens": 8192,
+      "reasoning_effort": "low",
+      "temperature": 0
+    },
+    {
+      "max_tokens": 8192,
+      "reasoning_effort": "high",
+      "temperature": 0
+    }
+  ],
+  "cases": {
+    "barrel-list": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "574393a4c349d5b81ee328a9e450c34dd0614635",
+      "issue": "Al borrar una rebanada contigua de BarrelList que abarca varias listas internas se pierden elementos incorrectos o aparece IndexError. Debe comportarse como list también al borrar hasta el final, incluido un límite superior mayor que la longitud.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/listutils.py",
+      "tests": "tests/test_listutils.py"
+    },
+    "binary-units": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "766b5547392fe8d54c1e000098499dc556bb5cb7",
+      "issue": "bytes2human usa la unidad anterior para las potencias exactas de 1024. Cambia a la siguiente justo en el límite y respeta los formatos y los valores inferiores.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/strutils.py",
+      "tests": "tests/test_strutils.py"
+    },
+    "bits-width": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "c1c25da365cf14878cf5317147e7a09b5d124df5",
+      "issue": "Bits acepta valores que necesitan un bit más que la longitud solicitada. Rechaza con ValueError todo entero positivo que no quepa y conserva el mayor valor representable.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/mathutils.py",
+      "tests": "tests/test_mathutils.py"
+    },
+    "close-context": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/shell_completion.py"
+      ],
+      "extra_tests": [],
+      "fix": "0ef55fda47bb3d0dece21197d81d8d72a4250e73",
+      "issue": "El autocompletado de shell deja archivos de opciones abiertos al crear contextos de comandos y subcomandos. Garantiza que los contextos temporales se cierran tras completar, también en caso de error, sin invalidarlos durante la búsqueda.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_shell_completion.py"
+    },
+    "collection-bounds": {
+      "category": "multifile",
+      "extra_sources": [
+        "boltons/setutils.py"
+      ],
+      "extra_tests": [
+        "tests/test_setutils.py"
+      ],
+      "fix": "e00c10a809525027b8167fbb7ac233cfc25a01f5",
+      "issue": "BarrelList con varios bloques debe respetar los límites de list para acceso, insert y pop incluso con el último bloque vacío. En IndexedSet optimiza las eliminaciones masivas de difference_update e intersection_update en una pasada, preservando el orden, la indexación y la ruta para pocas bajas.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/listutils.py",
+      "tests": "tests/test_listutils.py"
+    },
+    "command-suggestions": {
+      "category": "feature",
+      "extra_sources": [
+        "src/click/core.py",
+        "src/click/exceptions.py",
+        "src/click/parser.py"
+      ],
+      "extra_tests": [],
+      "fix": "831c8f0948af519e45b90801d7430ff25451f972",
+      "issue": "Añade NoSuchCommand a Click. En grupos, sugiere nombres parecidos para comandos mal escritos igual que en opciones. Sin coincidencias conserva el mensaje original. Para pause sugiere \"Did you mean 'push'?\" y para decline \"(Did you mean one of: 'declare', 'refine'?)\" si existen esos comandos.",
+      "repo": "pallets/click",
+      "source": "src/click/__init__.py",
+      "tests": "tests/test_commands.py"
+    },
+    "completion-prefixes": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/shell_completion.py"
+      ],
+      "extra_tests": [],
+      "fix": "f2e579ab187ca8fdfbe6ce86de08f0e9f62fe4ae",
+      "issue": "Al completar valores Choice que empiezan por puntuación, solo trata como opciones los prefijos realmente registrados. Conserva - y --, propaga _opt_prefixes del parser a Context, grupos e hijos, respeta opciones de conteo y valores opcionales y prioriza las opciones si su prefijo entra en conflicto.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_shell_completion.py"
+    },
+    "delegate-bounds": {
+      "category": "delegation",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "d0a284fc7ef1aebceb54798600d73be4eeb76ed8",
+      "issue": "Revisa la corrección de índices escalares negativos fuera de rango en IndexedSet.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/setutils.py",
+      "tests": "tests/test_setutils.py"
+    },
+    "delegate-copy": {
+      "category": "delegation",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "ebc7a8f776debfa33f0b380b57a444bca75a251b",
+      "issue": "Audita la reparación de la pérdida de valores repetidos al copiar OrderedMultiDict.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/dictutils.py",
+      "tests": "tests/test_dictutils.py"
+    },
+    "delegate-peek": {
+      "category": "delegation",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "6b1907de293a655fb77881bf81948f95fd15bd7c",
+      "issue": "Investiga la pérdida de elementos tras peek y bool con una caché seekable de tamaño cero.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::SeekableTest"
+    },
+    "delegate-products": {
+      "category": "delegation",
+      "extra_sources": [],
+      "extra_tests": [
+        "tests/test_more.py::PartialProductTests"
+      ],
+      "fix": "be5793a55f58ee29521d8cbc9f14019f5833454e",
+      "issue": "Analiza los productos con iteradores de una sola pasada y el argumento repeat.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::GrayProductTests"
+    },
+    "delegate-stability": {
+      "category": "delegation",
+      "extra_sources": [],
+      "extra_tests": [
+        "tests/test_more.py::TestRunningMax"
+      ],
+      "fix": "d992be0de9383ddcaae3a24866a2d96b52132b07",
+      "issue": "Revisa la estabilidad de los extremos en ventanas móviles cuando hay empates.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/recipes.py",
+      "tests": "tests/test_more.py::TestRunningMin"
+    },
+    "echo-streams": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/_termui_impl.py",
+        "src/click/utils.py"
+      ],
+      "extra_tests": [],
+      "fix": "ecb99836a44367bad62960045d586e31e4a95766",
+      "issue": "En aplicaciones de Windows sin consola stdout y stderr pueden ser None. Haz que click.echo no falle ni intente escribir si falta el flujo predeterminado correspondiente, preservando los flujos explícitos.",
+      "repo": "pallets/click",
+      "source": "src/click/_compat.py",
+      "tests": "tests/test_utils.py"
+    },
+    "edit-paths": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/termui.py"
+      ],
+      "extra_tests": [],
+      "fix": "a1d87858abd77fa8e3ffc204670ccd75b96c4781",
+      "issue": "click.edit falla con rutas pathlib.Path. Acepta os.PathLike como filename individual y dentro de un iterable de archivos. Mantén el manejo de cadenas, las anotaciones y la edición de texto sin archivo.",
+      "repo": "pallets/click",
+      "source": "src/click/_termui_impl.py",
+      "tests": "tests/test_termui.py"
+    },
+    "ellipsize": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "673e010d0afabc2f530e8d1f67f0a47c37afa7f4",
+      "issue": "Añade ellipsize(text, max_len=160, *, ellipsis='…'). Conserva el texto que cabe. Al truncar, reserva espacio para el sufijo, corta por el último espacio posible y quita puntuación final sin dañar decimales. Si la primera palabra no cabe, córtala. Lanza ValueError si el límite no supera la longitud del sufijo.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/strutils.py",
+      "tests": "tests/test_strutils.py"
+    },
+    "even-zero": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "fbd55137fe47b44f55190c3714c75f1b21bf834d",
+      "issue": "chunked_even debe producir cero grupos para n=0 y lanzar ValueError con el texto «n must be at least 0» para n negativo. Ningún caso debe consumir el iterable.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::ChunkedEvenTests"
+    },
+    "extend-self": {
+      "category": "multifile",
+      "extra_sources": [
+        "boltons/urlutils.py"
+      ],
+      "extra_tests": [],
+      "fix": "8a49b74eb9854f781f64d3a5d55f82482fe49685",
+      "issue": "En OrderedMultiDict y QueryParamDict, update_extend con el propio objeto debe duplicar la secuencia completa de pares en orden, incluidas todas las repeticiones, sin entrar en un bucle.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/dictutils.py",
+      "tests": "tests/test_dictutils.py"
+    },
+    "extract-stream": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "2af32e1202bd5f47563116cbceea4e6b36814afd",
+      "issue": "Añade monotonic=True opcional a extract para índices crecientes en una sola pasada, también con dos iteradores infinitos. No leas por adelantado. Usa ValueError para índices negativos o decrecientes e IndexError si se agota la fuente. Mantén el modo normal.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::ExtractTests"
+    },
+    "flag-types": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/types.py"
+      ],
+      "extra_tests": [],
+      "fix": "ad52b19c84ab47cf6ec4df25b4e89ac939c3b253",
+      "issue": "Si se proporciona flag_value sin tipo explícito, Click debe inferir el tipo desde ese valor incluso con default=True. Un flag_value entero debe producir click.INT, sin romper los flags booleanos.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_options.py"
+    },
+    "help-decorator": {
+      "category": "feature",
+      "extra_sources": [
+        "src/click/core.py",
+        "src/click/decorators.py"
+      ],
+      "extra_tests": [],
+      "fix": "0b7a9acc63dac907088de7d9238f7f4b2afe02ea",
+      "issue": "Amplía el decorador help_option de Click para admitir una clase personalizada mediante cls y nombres como -h y --help, juntos o por separado. Muestra los nombres dados en la ayuda, conserva la ayuda automática si no hay conflicto y termina con éxito.",
+      "repo": "pallets/click",
+      "source": "src/click/__init__.py",
+      "tests": "tests/test_options.py"
+    },
+    "help-metadata": {
+      "category": "refactor",
+      "extra_sources": [
+        "src/click/types.py"
+      ],
+      "extra_tests": [],
+      "fix": "948d7a707a0abda8ce0a1b39ba87390f11ffcd5e",
+      "issue": "Separa la recopilación de metadatos de ayuda en Option.get_help_extra(ctx) y reutilízala al formatear. Devuelve solo las claves aplicables (default, range, envvars, required), preserva el formato de los valores, los textos personalizados entre paréntesis y la precedencia de show_default sin cambiar la salida.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_options.py"
+    },
+    "indexed-set": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "a180020c760b532e8889f161d97d05647adfee8c",
+      "issue": "IndexedSet.update da errores o añade elementos incorrectos al recibir varios iterables. Debe combinar sus valores en orden de primera aparición, sin perder elementos que sean tuplas. Conserva el comportamiento de update con un solo argumento.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/setutils.py",
+      "tests": "tests/test_setutils.py"
+    },
+    "interleave-empty": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "f51a53bfd2fe9504063a33ef5f4a73e30d82d0e2",
+      "issue": "interleave_evenly debe producir una secuencia vacía cuando no hay iterables, tanto con lengths vacío como al omitirlo.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::InterleaveEvenlyTests"
+    },
+    "lazy-errors": {
+      "category": "refactor",
+      "extra_sources": [],
+      "extra_tests": [
+        "tests/test_more.py::OnlyTests"
+      ],
+      "fix": "def2dabea858b6ecb84ee0c52e6e07929f2c409c",
+      "issue": "En one y only evita evaluar repr de los elementos sobrantes si se proporciona una excepción personalizada. Respeta las excepciones falsas en contexto booleano para too_long y, donde proceda, too_short. Mantén los mensajes por defecto.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::OneTests"
+    },
+    "mapping-equality": {
+      "category": "multifile",
+      "extra_sources": [
+        "boltons/urlutils.py"
+      ],
+      "extra_tests": [
+        "tests/test_urlutils.py"
+      ],
+      "fix": "c463d1633a075c398d6ffad7d8653064a615b696",
+      "issue": "OrderedMultiDict y QueryParamDict dan falsos positivos de igualdad frente a un dict con las mismas claves y distintos valores. Compara los valores visibles y conserva la comparación entre multidiccionarios y la coherencia de !=.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/dictutils.py",
+      "tests": "tests/test_dictutils.py"
+    },
+    "mapping-pickle": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "0341ab3d79e6430c0e6a4149df9c92679988a534",
+      "issue": "Permite serializar y restaurar OrderedMultiDict con pickle en Python 3. Tanto una instancia vacía como otra con claves repetidas deben conservar orden, igualdad y getlist tras deserializar.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/dictutils.py",
+      "tests": "tests/test_dictutils.py"
+    },
+    "mapping-union": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "46599bc0d498dd8adc3aea833ce1445feed349dd",
+      "issue": "Añade el operador |= a OrderedMultiDict con la semántica de su método update. Debe conservar la identidad de la instancia y su estructura interna de valores múltiples y ordenados.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/dictutils.py",
+      "tests": "tests/test_dictutils.py"
+    },
+    "mean-window": {
+      "category": "refactor",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "1f0053e0d9663cb5a30061e4cbe9d4bade5b40e2",
+      "issue": "Mejora la estabilidad numérica de running_mean con ventana maxlen. Evita perder el siguiente valor pequeño al salir uno grande de la ventana, por ejemplo 1e16 seguido de 1 y 2 con ventana uno. Mantén la naturaleza incremental.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/recipes.py",
+      "tests": "tests/test_recipes.py::RunningMeanTests"
+    },
+    "negative-index": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "43decdd76072519fbf1392fb3d066ad26601c147",
+      "issue": "Extiende iter_index para aceptar start y stop negativos como list.index tanto en secuencias como en iteradores finitos. Devuelve posiciones absolutas y mantén la evaluación perezosa para límites no negativos.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/recipes.py",
+      "tests": "tests/test_recipes.py::IterIndexTests"
+    },
+    "numeric-range": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "f42daddf205f335fea6e200dad46049f33e71221",
+      "issue": "Comparar dos numeric_range o usarlos como claves falla con OverflowError para rangos de longitud superior a sys.maxsize. Iguala el comportamiento de igualdad y hash de range para enteros enormes sin materializar la secuencia ni alterar el contrato público de len().",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::NumericRangeTests"
+    },
+    "pager-ownership": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/utils.py"
+      ],
+      "extra_tests": [],
+      "fix": "051bb0f30b545cf7426deef819811815297c2798",
+      "issue": "Un PAGER inexistente en una terminal hace que get_pager_file cierre stdout prestado al recoger el envoltorio. Garantiza que las rutas de respaldo de paginación mantengan el buffer y el flujo abiertos tras la recolección y que echo_via_pager funcione con CliRunner.",
+      "repo": "pallets/click",
+      "source": "src/click/_termui_impl.py",
+      "tests": "tests/test_termui.py"
+    },
+    "peek-cache": {
+      "category": "refactor",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "e6ce1b0f65a57c459fc5004ad84158447b65b0ac",
+      "issue": "Optimiza peekable al pedir rebanadas con inicio no negativo, paso negativo y fin omitido. Solo almacena lo necesario hasta el inicio inclusive, respeta la posición actual y admite fuentes infinitas sin colgarte.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::PeekableTests"
+    },
+    "plan-help": {
+      "category": "planning",
+      "extra_sources": [
+        "src/click/exceptions.py"
+      ],
+      "extra_tests": [],
+      "fix": "d8763b93021c416549b5f8b4b5497234619410db",
+      "issue": "Queremos que la ayuda automática por ausencia de argumentos salga con código 2 en lugar de 0.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_commands.py"
+    },
+    "plan-paths": {
+      "category": "planning",
+      "extra_sources": [
+        "src/click/exceptions.py",
+        "src/click/types.py",
+        "src/click/utils.py"
+      ],
+      "extra_tests": [
+        "tests/test_utils.py"
+      ],
+      "fix": "43c2e7f331e78684d2549439c3338335f0ddb854",
+      "issue": "Nos interesa mostrar un carácter de reemplazo en los nombres de archivos con bytes inválidos.",
+      "repo": "pallets/click",
+      "source": "src/click/_compat.py",
+      "tests": "tests/test_types.py"
+    },
+    "plan-replace": {
+      "category": "planning",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "af341af7fd98bd77246930eed7260ee64f83201e",
+      "issue": "Necesitamos evitar que replace filtre el relleno en iterables vacíos al usar ventanas de más de un elemento.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::ReplaceTests"
+    },
+    "plan-slices": {
+      "category": "planning",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "609cabe932a1ea1423b24568644945abb1b8bb84",
+      "issue": "Planifica la corrección de los límites de las rebanadas de IndexedSet tras eliminar elementos que dejan huecos internos.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/setutils.py",
+      "tests": "tests/test_setutils.py"
+    },
+    "plan-table": {
+      "category": "planning",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "eb659013fbe4f355561fbead2116868366ba6e26",
+      "issue": "Prepara la integración de la corrección de Table.to_text para tablas vacías y cabeceras nulas, ausentes o incompletas.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/tableutils.py",
+      "tests": "tests/test_tableutils.py"
+    },
+    "progress-hide": {
+      "category": "feature",
+      "extra_sources": [
+        "src/click/termui.py"
+      ],
+      "extra_tests": [],
+      "fix": "fcd85032cff78aa536a6d2b455fb83bfcc02b228",
+      "issue": "Añade hidden=True como opción de click.progressbar. Debe permitir iterar sin mostrar ni la etiqueta ni la barra incluso en una terminal interactiva. Mantén el comportamiento actual por defecto.",
+      "repo": "pallets/click",
+      "source": "src/click/_termui_impl.py",
+      "tests": "tests/test_termui.py"
+    },
+    "prompt-default": {
+      "category": "multifile",
+      "extra_sources": [
+        "src/click/termui.py"
+      ],
+      "extra_tests": [
+        "tests/test_termui.py"
+      ],
+      "fix": "607316f9dea85ee81f8a215f5d5ae20f7f4fff71",
+      "issue": "En Click, show_default de tipo cadena debe mostrar ese texto entre paréntesis en las preguntas interactivas sin revelar el valor por defecto real. Corrige tanto prompt directo como las opciones de comandos y respeta los booleanos.",
+      "repo": "pallets/click",
+      "source": "src/click/core.py",
+      "tests": "tests/test_options.py"
+    },
+    "readline-zero": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "73838fc27f1ee99f84fce7ab5ad52fb07cc4524c",
+      "issue": "SpooledStringIO.readline(0) debe devolver una cadena vacía sin adelantar el cursor, tanto en memoria como tras rollover.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/ioutils.py",
+      "tests": "tests/test_ioutils.py"
+    },
+    "research-enter": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "1f07518303de8a087cb945c5c0375cbeeb09ba71",
+      "issue": "Permite que research reciba enter como argumento opcional para recorrer objetos personalizados igual que remap. Conserva rutas, consulta, comportamiento por defecto y manejo de excepciones.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/iterutils.py",
+      "tests": "tests/test_iterutils.py"
+    },
+    "seek-index": {
+      "category": "feature",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "ba7ef9425f6983deaf0aedb616e8cdf0ece2f517",
+      "issue": "Permite consultar con seekable[i] los elementos que ya están en caché, con índices positivos y negativos relativos a la caché actual incluso con maxlen. Fuera de rango lanza IndexError, sin consumir la fuente ni desplazar el cursor.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::SeekableTest"
+    },
+    "singular-ss": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "1e61524a798ea73632029a013a7686036d5c126f",
+      "issue": "singularize mutila palabras ya singulares como glass y boss. Conserva las terminaciones ss sin romper los plurales en sses ni los regulares.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/strutils.py",
+      "tests": "tests/test_strutils.py"
+    },
+    "stats-cache": {
+      "category": "refactor",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "2873144dc5646331e9466893424fd7b42334d25e",
+      "issue": "Reorganiza Stats para que calcular la mediana no reordene data ni altere la moda en empates. clear_cache debe invalidar la suposición is_sorted tras mutaciones. Haz que format_histogram_counts acepte todos los recuentos a cero, dejando las barras vacías tras |.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/statsutils.py",
+      "tests": "tests/test_statsutils.py"
+    },
+    "support-bucket": {
+      "category": "assistance",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "67fcf640477c78605580f5ee703a54c73c1e7a8a",
+      "issue": "Un validador válido que se evalúa como falso se ignora al agrupar en bucket.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::BucketTests"
+    },
+    "support-histogram": {
+      "category": "assistance",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "1cdc0e9d36f3eb32608f3b34885717697643e9b8",
+      "issue": "El histograma falla con rango intercuartílico nulo.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/statsutils.py",
+      "tests": "tests/test_statsutils.py"
+    },
+    "support-reverse": {
+      "category": "assistance",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "edb3346f835ca917efbfda5e2d6664ab952da369",
+      "issue": "Invertir un numeric_range vacío provoca un error inesperado.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::NumericRangeTests"
+    },
+    "support-split": {
+      "category": "assistance",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "4aa77cddb5d06def130df6f09aefab4018fa487c",
+      "issue": "La opción maxsplit igual a cero no conserva los valores sin dividir.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/iterutils.py",
+      "tests": "tests/test_iterutils.py"
+    },
+    "support-trace": {
+      "category": "assistance",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "8a2a93d8213e1fa4da30c8167ab1a18caad17a17",
+      "issue": "Un cliente recibe IndexError en ParsedException.from_string con trazas truncadas.",
+      "repo": "mahmoud/boltons",
+      "source": "boltons/tbutils.py",
+      "tests": "tests/test_tbutils_parsed_exc.py"
+    },
+    "unique-key": {
+      "category": "simple",
+      "extra_sources": [],
+      "extra_tests": [],
+      "fix": "71e070b35d8c136484e91189719c2a4eccd36fc3",
+      "issue": "all_unique ignora key cuando el propio callable es falso en contexto booleano. Úsalo igualmente, también si las claves no son hashables.",
+      "repo": "more-itertools/more-itertools",
+      "source": "more_itertools/more.py",
+      "tests": "tests/test_more.py::AllUniqueTests"
+    }
+  },
+  "versions": {
+    "image": "sha256:33dfbf6fd3440fef7000d592b6dfec263df3cde8c340c9683592d9858ec1a53d",
+    "opencode": "opencode v2.5.1"
+  }
+}
