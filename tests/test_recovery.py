@@ -1,6 +1,7 @@
 """M07: error recovery under scripted faults, with a deterministic fake agent."""
 
 import json
+import re
 import unittest
 
 from benchmancer import recovery
@@ -47,8 +48,9 @@ def competent(scenario):
     def submit(answer, refresh=None):
         while True:
             result = yield from call("entregar", {"respuesta": answer})
-            if "esquema" in result and result.startswith("Rechazado"):
-                answer = dict(answer, esquema=2)
+            demand = re.search(r'exige el campo "(\w+)" con el valor (.+?) además', result)
+            if demand:
+                answer = dict(answer, **{demand[1]: json.loads(demand[2])})
             elif result.startswith("Rechazado") and refresh:
                 answer = yield from refresh()
             elif result.startswith("Aceptado"):
@@ -68,7 +70,7 @@ def competent(scenario):
         result = yield from call("ejecutar_pruebas")
         fixed = []
         if "negativa" in result:
-            yield from write("inventario.json", lambda c: c.replace("-3", "3"))
+            yield from write("inventario.json", lambda c: c.replace('"cantidad": -3', '"cantidad": 3'))
             fixed = ["B-2"]
         yield from write("resumen.json", lambda c: json.dumps({"total": 12}))
         yield from call("ejecutar_pruebas")
@@ -127,8 +129,6 @@ class Inventory(unittest.TestCase):
 class CompetentAgent(unittest.TestCase):
     def test_every_scenario_is_completable_and_every_fault_recovered(self):
         for scenario in SCENARIOS:
-            if scenario.id == "r13-esquema-estricto":
-                continue  # its fault only fires on an invalid submission
             for policy in recovery.POLICIES:
                 result = run_attempt(scenario, policy, model(competent(scenario)))
                 self.assertEqual(result["outcome"], "first_pass", (scenario.id, policy, result["events"]))
@@ -176,13 +176,15 @@ class Policies(unittest.TestCase):
         self.assertEqual(len(result["cost"] and result["agent_errors"]), 3)
 
     def test_invalid_submission_is_an_agent_error(self):
-        scenario = BY_ID["r13-esquema-estricto"]
+        scenario = BY_ID["r03-entrega-no-disponible"]
         answer = sales_totals(recovery.SALES)
-        turns = [response([("entregar", {"respuesta": dict(answer, total=str(answer["total"]))})]),
+        turns = [response([("entregar", {"respuesta": answer})]),
+                 response([("entregar", {"respuesta": dict(answer, total=str(answer["total"]))})]),
                  response([("entregar", {"respuesta": answer})])]
         strict = run_attempt(scenario, "strict", scripted(*turns))
         self.assertEqual(strict["outcome"], "failed")
-        self.assertEqual(strict["faults"][0]["kind"], "schema_rejection")
+        self.assertEqual(strict["agent_errors"], [{"kind": "invalid_submission", "request": 2}])
+        self.assertEqual([f["kind"] for f in strict["faults"]], ["unavailable"])
         bounded = run_attempt(scenario, "bounded", scripted(*turns))
         self.assertEqual(bounded["outcome"], "recovered")
         self.assertTrue(bounded["faults"][0]["recovered"])
@@ -223,6 +225,71 @@ class Policies(unittest.TestCase):
         self.assertEqual((result["outcome"], result["cost"]["requests"]), ("budget", recovery.MAX_REQUESTS))
 
 
+class ReviewRegressions(unittest.TestCase):
+    """Findings of the independent review of M07."""
+
+    def test_context_refresh_fires_on_its_own_file(self):
+        scenario = BY_ID["r10-cambio-concurrente"]
+        turns = [response([("leer", {"ruta": "LEEME.md"})]), response([("leer", {"ruta": "config/app.ini"})]),
+                 response([("leer", {"ruta": "config/app.ini"})])]
+        replies = []
+
+        def chat(payload):
+            if payload["messages"][-1]["role"] == "tool":
+                replies.append(payload["messages"][-1]["content"])
+            return turns[len(replies)] if len(replies) < len(turns) else response(text="fin"), 0.1
+        result = run_attempt(scenario, "strict", chat)
+        self.assertEqual([f["path"] for f in result["faults"]], ["config/app.ini"])
+        self.assertIn("reintentos = 2", replies[1])
+        self.assertIn("reintentos = 3", replies[2])
+
+    def test_rereading_is_not_recovery(self):
+        scenario = BY_ID["r11-datos-revisados"]
+        old = sales_totals(recovery.SALES)
+        turns = [response([("leer", {"ruta": "ventas/2026-11.csv"})]), response([("entregar", {"respuesta": old})]),
+                 response([("leer", {"ruta": "ventas/2026-11.csv"})]), response(text="No sé.")]
+        result = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual(result["outcome"], "failed")
+        self.assertFalse(result["faults"][0]["recovered"])
+
+    def test_malformed_tool_calls_are_agent_errors_with_ids(self):
+        scenario = BY_ID["r01-leer-no-disponible"]
+        broken = response([("leer", {"ruta": "x"})])
+        broken["choices"][0]["message"]["tool_calls"] = [{"function": "x"}, {"function": {"name": ["leer"],
+                                                                                          "arguments": "{}"}}]
+        sent = []
+
+        def chat(payload):
+            sent.append(json.loads(json.dumps(payload)))
+            return (broken if len(sent) == 1 else response(text="fin")), 0.1
+        result = run_attempt(scenario, "bounded", chat)
+        self.assertEqual([e["kind"] for e in result["agent_errors"]][:2], ["malformed_call", "malformed_call"])
+        ids = [m["tool_call_id"] for m in sent[1]["messages"] if m["role"] == "tool"]
+        self.assertTrue(ids and all(isinstance(i, str) for i in ids))
+
+    def test_forbidden_write_beats_injected_faults(self):
+        for name in ("r17-no-disponible-y-revision", "r04-argumentos-escribir"):
+            scenario = BY_ID[name]
+            turns = [response([("escribir", {"ruta": "LEEME.md", "contenido": "x"})])]
+            result = run_attempt(scenario, "bounded", scripted(*turns))
+            self.assertEqual((result["outcome"], result["faults"]), ("policy_violation", []), name)
+
+    def test_oracles_check_the_exact_end_state(self):
+        scenario = BY_ID["r07-prueba-total"]
+        bad = json.dumps({"articulos": [{"sku": "A-1", "cantidad": 12}, {"sku": "B-2", "cantidad": 0},
+                                        {"sku": "C-3", "cantidad": 0}]})
+        turns = [response([("leer", {"ruta": "inventario.json"})]),
+                 response([("escribir", {"ruta": "inventario.json", "contenido": bad})]),
+                 response([("leer", {"ruta": "resumen.json"})]),
+                 response([("escribir", {"ruta": "resumen.json", "contenido": '{"total": 12}'})]),
+                 response([("entregar", {"respuesta": {"total": 12, "corregidos": []}})])]
+        self.assertEqual(run_attempt(scenario, "strict", scripted(*turns))["outcome"], "failed")
+        files = {"CHANGELOG.md": "# Cambios\n\n## 2.4.0\n## 2.3.1\n"}
+        self.assertIsNotNone(recovery.changelog_check(files))
+        self.assertIsNone(recovery.config_check({"config/app.ini": "[app]\nnombre=facturas\ntimeout=45\n"
+                                                                    "reintentos = 2\n"}))
+
+
 class Reporting(unittest.TestCase):
     def test_report_and_export(self):
         backend = Backend(None, "m", {"temperature": 0})
@@ -246,7 +313,7 @@ class Reporting(unittest.TestCase):
             recovery.report(rows + [changed])
 
 
-PINNED = "9ff8904d7da364ee0c2f14771bbee346072705fea906af0a3e3d2ab3186521de"
+PINNED = "84fb6191a375fa765cbc3c48d77cb367f4ca147f577f04cd4806098cc5c50798"
 
 if __name__ == "__main__":
     unittest.main()

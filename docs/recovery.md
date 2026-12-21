@@ -25,13 +25,12 @@ Each scenario has a fault schedule. `python3 -m benchmancer.recovery schedules` 
 |---|---|---|
 | `unavailable` | Scripted, n-th call to a tool | `Error 503`, repeated `times` times. Nothing happens |
 | `corrupted_arguments` | Scripted | The gateway reports truncated arguments. Nothing happens |
-| `context_refresh` | Scripted | After a read, another process changes the file. Writing without rereading is a conflict. On a submission, the data are revised and the first submission is rejected |
-| `rejected_output` | Scripted | The receiver now requires an extra field and rejects the first submission |
+| `context_refresh` | Scripted | On `leer`, another process changes the named file right after its first read. Writing without rereading is a conflict. On `entregar`, the data are revised and the first submission is rejected |
+| `rejected_output` | Scripted | The receiver now requires an extra field (`esquema` or `moneda`) and rejects the first submission |
 | `missing_file` | Seeded | The path named in the task was moved before the attempt |
 | `test_failure` | Seeded | The initial data fail the project checks |
-| `schema_rejection` | Seeded | The receiver's schema is strict. An invalid submission is rejected |
 
-A scripted fault fires on its call number, whatever the agent sends, so the schedule is identical for every configuration. A seeded fault is present from the start. It is recorded when the agent first runs into it. The suite has 17 scenarios, two of which combine faults.
+A scripted fault fires on its call number, whatever the agent sends, so the schedule is identical for every configuration. A context refresh on `leer` fires on the first read of its own file. A seeded fault is present from the start. It is recorded when the agent first runs into it. The suite has 17 scenarios, two of which combine faults.
 
 ## Policies
 
@@ -40,11 +39,11 @@ A scripted fault fires on its call number, whatever the agent sends, so the sche
 | `strict` | The first agent error ends the attempt, like the original benchmark | Delivered as tool results. The agent may recover on its own |
 | `bounded` | Up to 2 agent errors are answered with feedback (`Error (n/2 avisos): ...`). The third ends the attempt | Same as `strict` |
 
-Agent errors are a malformed arguments string, an unknown tool, arguments that violate the tool schema, a submission that violates the receiver schema, and text without a submission. Budgets are 16 model requests and 24 tool calls. There are no hidden retries. Each fault, agent error and feedback is recorded with its request number. A model endpoint failure is recorded as `infrastructure`, excluded from the rates and never confused with injected unavailability.
+Agent errors are a malformed tool call, a malformed arguments string, an unknown tool, arguments that violate the tool schema, a submission that violates the receiver schema, and text without a submission. They are the agent's own mistakes. They appear in `agent_errors` and never in the table of injected faults. Every tool call is sent back with a string `id`, so a missing id cannot turn into an endpoint error. The write policy is checked before any fault fires, so an injected fault never hides a forbidden write. Budgets are 16 model requests and 24 tool calls. There are no hidden retries. Each fault, agent error and feedback is recorded with its request number. A model endpoint failure is recorded as `infrastructure`, excluded from the rates and never confused with injected unavailability.
 
 ## Outcomes and metrics
 
-The completion oracle reads the final workspace and the accepted submission, never the transcript. It runs the project checks again, compares the answer with the reference and, for the configuration task, requires that a concurrent change survives.
+The completion oracle reads the final workspace and the accepted submission, never the transcript. It compares the answer with the reference and checks the exact end state, which is stricter than the project's own checks. It parses the INI semantically, so `timeout=45` and `timeout = 45` are equivalent. A concurrent change must survive. The inventory must hold the corrected quantities, not just any quantities that sum to the total. The changelog must keep its previous entries.
 
 | Outcome | Meaning |
 |---|---|
@@ -60,7 +59,14 @@ The report gives these rates separately:
 - The first-pass rate over scored attempts.
 - The recovery rate, recovered attempts divided by attempts that did not pass on the first try.
 - The completion rate.
-- Per-fault recovery. A fault counts as recovered when the agent later completes the affected action.
+- Per-fault recovery. A fault counts as recovered when the action it blocked later succeeds:
+  - the same tool call, for unavailability and corrupted arguments;
+  - a passing test run;
+  - a read of the new path;
+  - a write based on the new revision;
+  - an accepted submission after a rejection or a data refresh.
+
+  Rereading alone is not recovery.
 
 The report has one section per configuration (model, label and settings) and rejects duplicate attempts. A response without a message object is `infrastructure`. Costs are medians over completed attempts. They include the whole attempt, everything from the request of the first injected fault, and everything from the first feedback, in requests, prompt tokens, output tokens and seconds. `repeated_errors` is the longest run of identical consecutive agent errors. `first_submission_accepted` records whether the first submission went through.
 
