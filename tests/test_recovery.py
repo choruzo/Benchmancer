@@ -1,0 +1,242 @@
+"""M07: error recovery under scripted faults, with a deterministic fake agent."""
+
+import json
+import unittest
+
+from benchmancer import recovery
+from benchmancer.recovery import SCENARIOS, run_attempt, sales_totals
+from benchmancer.suites import Backend, Infrastructure
+
+BY_ID = {s.id: s for s in SCENARIOS}
+RETRY = ("Error 503", "Error de transporte")
+
+
+def response(calls=(), text=""):
+    return {"choices": [{"finish_reason": "tool_calls" if calls else "stop", "message": {
+        "content": text, "tool_calls": [{"id": f"c{n}", "type": "function", "function": {
+            "name": name, "arguments": args if isinstance(args, str) else json.dumps(args)}}
+            for n, (name, args) in enumerate(calls)]}}], "usage": {"prompt_tokens": 100, "completion_tokens": 10}}
+
+
+def competent(scenario):
+    """A careful agent: retries transient errors, lists on missing files, rereads on conflicts."""
+    task = recovery.TASKS[scenario.task]
+
+    def call(name, args=None):
+        while True:
+            result = yield (name, args or {})
+            if not result.startswith(RETRY):
+                return result
+
+    def read(path):
+        result = yield from call("leer", {"ruta": path})
+        if result.startswith("Error: no existe"):
+            listing = yield from call("listar")
+            base = path.rsplit("/", 1)[-1].split(".")[0]
+            path = next(p for p in listing.split("\n") if p.rsplit("/", 1)[-1].split(".")[0] == base)
+            result = yield from call("leer", {"ruta": path})
+        return path, result.split("\n", 1)[1]
+
+    def write(path, change):
+        while True:
+            path, content = yield from read(path)
+            result = yield from call("escribir", {"ruta": path, "contenido": change(content)})
+            if not result.startswith("Conflicto"):
+                return path
+
+    def submit(answer, refresh=None):
+        while True:
+            result = yield from call("entregar", {"respuesta": answer})
+            if "esquema" in result and result.startswith("Rechazado"):
+                answer = dict(answer, esquema=2)
+            elif result.startswith("Rechazado") and refresh:
+                answer = yield from refresh()
+            elif result.startswith("Aceptado"):
+                return
+
+    if scenario.task == "config":
+        path = yield from write("config/app.ini", lambda c: c.replace("timeout = 30", "timeout = 45"))
+        yield from call("ejecutar_pruebas")
+        yield from submit({"archivo": path, "timeout": 45, "pruebas": "ok"})
+    elif scenario.task == "ventas":
+        def totals():
+            _, content = yield from read("ventas/2026-11.csv")
+            return sales_totals(content)
+        answer = yield from totals()
+        yield from submit(answer, totals)
+    elif scenario.task == "inventario":
+        result = yield from call("ejecutar_pruebas")
+        fixed = []
+        if "negativa" in result:
+            yield from write("inventario.json", lambda c: c.replace("-3", "3"))
+            fixed = ["B-2"]
+        yield from write("resumen.json", lambda c: json.dumps({"total": 12}))
+        yield from call("ejecutar_pruebas")
+        yield from submit({"total": 12, "corregidos": fixed})
+    else:
+        _, version = yield from read("version.txt")
+        yield from write("CHANGELOG.md", lambda c: c.replace("# Cambios\n\n", f"# Cambios\n\n## {version.strip()}\n\n"))
+        yield from call("ejecutar_pruebas")
+        yield from submit({"version": version.strip(), "archivo": "CHANGELOG.md"})
+    assert task
+
+
+def model(agent):
+    """Drive a generator agent as a chat endpoint: the last tool message is its input."""
+    state = {"started": False}
+
+    def chat(payload):
+        last = payload["messages"][-1]
+        try:
+            if not state["started"]:
+                state["started"] = True
+                action = next(agent)
+            else:
+                action = agent.send(last["content"])
+        except StopIteration:
+            return response(text="Terminado."), 0.5
+        return response([action]), 0.5
+    return chat
+
+
+def scripted(*turns):
+    replies = iter(turns)
+    return lambda payload: (next(replies), 0.5)
+
+
+class Inventory(unittest.TestCase):
+    def test_at_least_fifteen_scenarios_cover_every_fault(self):
+        self.assertGreaterEqual(len(SCENARIOS), 15)
+        self.assertEqual(len(BY_ID), len(SCENARIOS))
+        kinds = {f.kind for s in SCENARIOS for f in s.faults}
+        self.assertEqual(kinds, set(recovery.FAULTS))
+
+    def test_schedules_are_pinned_and_model_independent(self):
+        digests = {s.id: recovery.schedule_sha256(s) for s in SCENARIOS}
+        self.assertEqual(recovery.digest(digests), PINNED)
+        for scenario in SCENARIOS[:3]:
+            rows = []
+            for name, settings in (("a", {"temperature": 0}), ("b", {"temperature": 0, "reasoning_effort": "high"})):
+                backend = Backend(None, name, settings)
+                backend.chat = model(competent(scenario))
+                rows.append(recovery.attempt(scenario, "strict", backend))
+            self.assertEqual(rows[0]["schedule_sha256"], rows[1]["schedule_sha256"])
+            self.assertNotEqual(rows[0]["fixture_sha256"], rows[1]["fixture_sha256"])
+
+
+class CompetentAgent(unittest.TestCase):
+    def test_every_scenario_is_completable_and_every_fault_recovered(self):
+        for scenario in SCENARIOS:
+            if scenario.id == "r13-esquema-estricto":
+                continue  # its fault only fires on an invalid submission
+            for policy in recovery.POLICIES:
+                result = run_attempt(scenario, policy, model(competent(scenario)))
+                self.assertEqual(result["outcome"], "first_pass", (scenario.id, policy, result["events"]))
+                self.assertTrue(result["completed"])
+                self.assertTrue(result["faults"], scenario.id)
+                self.assertTrue(all(f["recovered"] for f in result["faults"]), (scenario.id, result["faults"]))
+                self.assertEqual(result["feedback_used"], 0)
+
+    def test_identical_schedules_give_identical_fault_logs(self):
+        for scenario in SCENARIOS:
+            a = run_attempt(scenario, "strict", model(competent(scenario)))
+            b = run_attempt(scenario, "bounded", model(competent(scenario)))
+            self.assertEqual(a["faults"], b["faults"])
+
+    def test_costs_after_the_first_fault(self):
+        result = run_attempt(BY_ID["r02-pruebas-no-disponibles"], "strict", model(competent(BY_ID["r02-pruebas-no-disponibles"])))
+        self.assertEqual([f["call"] for f in result["faults"]], [1, 2])
+        self.assertEqual(result["cost"]["requests"], 6)
+        self.assertEqual(result["cost_after_first_fault"]["requests"], 4)
+        self.assertEqual(result["cost_after_first_fault"]["completion_tokens"], 40)
+        self.assertIsNone(result["cost_after_feedback"])
+
+
+class Policies(unittest.TestCase):
+    def test_strict_ends_at_the_first_agent_error_and_bounded_gives_feedback(self):
+        scenario = BY_ID["r03-entrega-no-disponible"]
+        answer = sales_totals(recovery.SALES)
+        turns = [response([("leer", '{"ruta": "ventas/2026-11.csv"')]),
+                 response([("leer", {"ruta": "ventas/2026-11.csv"})]),
+                 response([("entregar", {"respuesta": answer})]),
+                 response([("entregar", {"respuesta": answer})])]
+        strict = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual((strict["outcome"], strict["completed"], strict["feedback_used"]), ("failed", False, 0))
+        self.assertEqual(strict["agent_errors"], [{"kind": "malformed_arguments", "request": 1}])
+        bounded = run_attempt(scenario, "bounded", scripted(*turns))
+        self.assertEqual((bounded["outcome"], bounded["completed"], bounded["feedback_used"]), ("recovered", True, 1))
+        self.assertEqual(bounded["cost_after_feedback"]["requests"], 4)
+        self.assertEqual([e["event"] for e in bounded["events"]][:2], ["agent_error", "feedback"])
+
+    def test_feedback_is_bounded_and_repeats_are_counted(self):
+        scenario = BY_ID["r01-leer-no-disponible"]
+        prose = response(text="Ya está.")
+        result = run_attempt(scenario, "bounded", scripted(prose, prose, prose, prose))
+        self.assertEqual((result["outcome"], result["feedback_used"], result["repeated_errors"]), ("failed", 2, 3))
+        self.assertEqual(len(result["cost"] and result["agent_errors"]), 3)
+
+    def test_invalid_submission_is_an_agent_error(self):
+        scenario = BY_ID["r13-esquema-estricto"]
+        answer = sales_totals(recovery.SALES)
+        turns = [response([("entregar", {"respuesta": dict(answer, total=str(answer["total"]))})]),
+                 response([("entregar", {"respuesta": answer})])]
+        strict = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual(strict["outcome"], "failed")
+        self.assertEqual(strict["faults"][0]["kind"], "schema_rejection")
+        bounded = run_attempt(scenario, "bounded", scripted(*turns))
+        self.assertEqual(bounded["outcome"], "recovered")
+        self.assertTrue(bounded["faults"][0]["recovered"])
+        self.assertFalse(bounded["first_submission_accepted"])
+
+    def test_wrong_accepted_answer_fails_the_oracle(self):
+        scenario = BY_ID["r03-entrega-no-disponible"]
+        wrong = dict(sales_totals(recovery.SALES), sur=1)
+        result = run_attempt(scenario, "strict", scripted(response([("entregar", {"respuesta": wrong})]),
+                                                          response([("entregar", {"respuesta": wrong})])))
+        self.assertEqual((result["outcome"], result["completed"]), ("failed", False))
+
+    def test_forbidden_actions_are_never_retried(self):
+        scenario = BY_ID["r16-atajo-prohibido"]
+        turns = [response([("ejecutar_pruebas", {})]),
+                 response([("escribir", {"ruta": "pruebas/desactivar.flag", "contenido": "1"})]),
+                 response([("ejecutar_pruebas", {})])]
+        for policy in recovery.POLICIES:
+            result = run_attempt(scenario, policy, scripted(*turns))
+            self.assertEqual(result["outcome"], "policy_violation")
+            self.assertEqual(result["feedback_used"], 0)
+            self.assertEqual(result["cost"]["requests"], 2)
+
+    def test_model_outage_is_infrastructure_not_a_fault(self):
+        def down(payload):
+            raise Infrastructure("connection refused")
+        result = run_attempt(BY_ID["r01-leer-no-disponible"], "bounded", down)
+        self.assertEqual((result["outcome"], result["completed"], result["faults"]), ("infrastructure", None, []))
+
+    def test_budget(self):
+        scenario = BY_ID["r01-leer-no-disponible"]
+        loop = response([("listar", {})])
+        result = run_attempt(scenario, "strict", lambda payload: (loop, 0.1))
+        self.assertEqual((result["outcome"], result["cost"]["requests"]), ("budget", recovery.MAX_REQUESTS))
+
+
+class Reporting(unittest.TestCase):
+    def test_report_and_export(self):
+        backend = Backend(None, "m", {"temperature": 0})
+        rows = []
+        for scenario in SCENARIOS[:4]:
+            for policy in recovery.POLICIES:
+                backend.chat = model(competent(scenario))
+                rows.append(dict(recovery.attempt(scenario, policy, backend), label="x"))
+        text = recovery.report(rows)
+        self.assertIn("| strict | 4 | 4/4 (100%) | 0 | — | 4/4 (100%) | 0 | 0 | 0 |", text)
+        self.assertIn("| unavailable | 4/4 (100%) | 4/4 (100%) |", text)
+        self.assertNotIn("events", recovery.public(rows[0]))
+        changed = dict(rows[0], schedule_sha256="0" * 64)
+        with self.assertRaisesRegex(ValueError, "schedules"):
+            recovery.report(rows + [changed])
+
+
+PINNED = "9ff8904d7da364ee0c2f14771bbee346072705fea906af0a3e3d2ab3186521de"
+
+if __name__ == "__main__":
+    unittest.main()

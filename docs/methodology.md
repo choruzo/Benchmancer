@@ -58,6 +58,7 @@ These suites are versioned separately and never change the 50-task scores or the
 | Suite | Measures | Protocol |
 |---|---|---|
 | `benchmancer.contracts` | Structured output and tool-call reliability, with syntax, schema and semantics graded separately | [contracts v1](contracts.md) |
+| `benchmancer.recovery` | Recovery from scripted tool and integration faults, comparing the strict no-retry policy with bounded feedback | [recovery v1](recovery.md) |
 
 ## Direct API pilot
 
