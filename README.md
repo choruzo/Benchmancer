@@ -1,2 +1,4 @@
 # Benchmancer
-Open-source benchmarking framework for evaluating local LLM agents on real-world software engineering tasks, measuring correctness, code efficiency, autonomy and inference performance.
+Benchmancer is an open-source, inference-engine-agnostic framework designed to evaluate local LLM agents beyond traditional tokens-per-second benchmarks.
+It measures real-world software engineering capabilities, including bug fixing, feature implementation, refactoring, planning and autonomous tool execution.
+Models are evaluated in isolated, reproducible environments, measuring functional correctness, code efficiency, execution time, token consumption and hardware resource usage.
