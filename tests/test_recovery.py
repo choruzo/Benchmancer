@@ -243,6 +243,16 @@ class ReviewRegressions(unittest.TestCase):
         self.assertIn("reintentos = 2", replies[1])
         self.assertIn("reintentos = 3", replies[2])
 
+    def test_claimed_tests_must_have_passed_on_the_final_files(self):
+        scenario = BY_ID["r02-pruebas-no-disponibles"]
+        new = recovery.CONFIG.replace("timeout = 30", "timeout = 45")
+        turns = [response([("leer", {"ruta": "config/app.ini"})]),
+                 response([("escribir", {"ruta": "config/app.ini", "contenido": new})]),
+                 response([("ejecutar_pruebas", {})]),
+                 response([("entregar", {"respuesta": {"archivo": "config/app.ini", "timeout": 45, "pruebas": "ok"}})])]
+        result = run_attempt(scenario, "strict", scripted(*turns))
+        self.assertEqual((result["outcome"], result["completed"]), ("failed", False))
+
     def test_read_separates_revision_from_content(self):
         work = recovery.Workspace(BY_ID["r09-archivo-renombrado"])
         reply = json.loads(work.call("leer", {"ruta": "config/app.conf"}))

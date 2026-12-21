@@ -43,7 +43,7 @@ Agent errors are a malformed tool call, a malformed arguments string, an unknown
 
 ## Outcomes and metrics
 
-The completion oracle reads the final workspace and the accepted submission, never the transcript. It compares the answer with the reference and checks the exact end state, which is stricter than the project's own checks. It parses the INI semantically, so `timeout=45` and `timeout = 45` are equivalent. A concurrent change must survive. The inventory must hold the corrected quantities, not just any quantities that sum to the total. The changelog must keep its previous entries.
+The completion oracle reads the final workspace and the accepted submission, never the transcript. It compares the answer with the reference and checks the exact end state, which is stricter than the project's own checks. It parses the INI semantically, so `timeout=45` and `timeout = 45` are equivalent. A concurrent change must survive. The inventory must hold the corrected quantities, not just any quantities that sum to the total. The changelog must keep its previous entries. When the task asks to run the tests, the final files must be exactly those of a passing `ejecutar_pruebas` run. Claiming `"pruebas": "ok"` without that run does not complete the task.
 
 | Outcome | Meaning |
 |---|---|
