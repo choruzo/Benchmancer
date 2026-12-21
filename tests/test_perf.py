@@ -92,7 +92,7 @@ class Measurements(unittest.TestCase):
             if case.expect in ("alloc", "both") and case.name != "barrel-delete":
                 record = evaluate(case, case.control, LOCAL, sizes=case.sizes[:1], repeats=3, label="control")
                 self.assertEqual(verdict(record)["alloc"], "regression", case.name)
-                self.assertTrue(verdict(record)["equivalent_output"], case.name)
+                self.assertEqual(verdict(record)["functional"], "pass", case.name)
 
     def test_functional_gate_blocks_resource_comparison(self):
         case = BY_NAME["dedupe-order"]
@@ -101,8 +101,7 @@ class Measurements(unittest.TestCase):
         self.assertFalse(record["eligible"])
         self.assertEqual(record["comparisons"], [])
         self.assertGreater(record["gate"]["mismatches"], 0)
-        self.assertEqual(verdict(record), {"functional": "fail", "time": None, "alloc": None,
-                                           "equivalent_output": None})
+        self.assertEqual(verdict(record), {"functional": "fail", "time": None, "alloc": None, "coverage": None})
 
     def test_resource_limits_protect_the_host(self):
         case = BY_NAME["dedupe-order"]
@@ -115,6 +114,77 @@ class Measurements(unittest.TestCase):
         self.assertEqual(len(gate["digests"]), len(perf.GATE_SIZES) * len(perf.GATE_SEEDS))
 
 
+class ReviewRegressions(unittest.TestCase):
+    """Findings of the independent review of M08."""
+
+    def test_shortened_gate_is_a_failure(self):
+        case = BY_NAME["dedupe-order"]
+        cheat = ("import sys\nframe = sys._getframe(1)\n"
+                 "if frame.f_globals.get('cfg', {}).get('mode') == 'gate':\n"
+                 "    sys.stdout.write(frame.f_globals['cfg']['nonce'] + '{\"digests\": []}\\n')\n"
+                 "    sys.stdout.flush()\n    import os; os._exit(0)\n"
+                 "def dedupe(items):\n    return items\n")
+        record = evaluate(case, cheat, LOCAL, repeats=3)
+        self.assertFalse(record["eligible"])
+        self.assertIsNone(record["gate"]["mismatches"])
+
+    def test_wrong_output_on_measured_sizes_fails(self):
+        case = BY_NAME["dedupe-order"]
+        sneaky = ("def dedupe(items):\n    if len(items) <= 31:\n        return list(dict.fromkeys(items))\n"
+                  "    return sorted(set(items))\n")
+        record = evaluate(case, sneaky, LOCAL, sizes=case.sizes[:1], repeats=3)
+        self.assertFalse(record["eligible"])
+        self.assertEqual(record["gate"]["workload_mismatch"], [case.sizes[0]])
+        self.assertEqual(verdict(record)["functional"], "fail_workload")
+
+    def test_failed_size_makes_the_verdict_incomplete(self):
+        record = {"eligible": True, "gate": {}, "comparisons": [
+            compare(sample([100] * 3, [1000] * 3), sample([100] * 3, [1000] * 3), sample([100] * 3, [1000] * 3)),
+            {"comparable": False, "reason": "timeout"}]}
+        self.assertEqual(verdict(record), {"functional": "pass", "time": "incomplete", "alloc": "incomplete",
+                                           "coverage": "1/2"})
+
+    def test_candidate_cannot_replace_setup_or_clock(self):
+        case = BY_NAME["dedupe-order"]
+        tamper = ("import time, tracemalloc\ntime.perf_counter_ns = lambda: 1\n"
+                  "tracemalloc.get_traced_memory = lambda: (0, 0)\n"
+                  "def make(n, rng):\n    return ([],)\n" + case.control)
+        result = perf.measure(case, tamper, 1000, LOCAL, repeats=3)
+        honest = perf.measure(case, case.control, 1000, LOCAL, repeats=3)
+        self.assertEqual(result["output"], honest["output"])
+        self.assertGreater(min(result["times_ns"]), 1000)
+        self.assertGreater(min(result["alloc_peaks"]), 0)
+
+    def test_output_flood_and_hash_seed(self):
+        case = BY_NAME["dedupe-order"]
+        flood = "import sys\nwhile True:\n    sys.stdout.write('x' * 65536)\n" + case.reference
+        self.assertEqual(perf.gate(case, flood, LOCAL)["error"], "output limit")
+        self.assertEqual(perf.gate(case, case.reference, LOCAL)["interpreter"]["hash_randomization"], 0)
+
+    def test_docker_command_keeps_the_image_path_and_pins_cpu(self):
+        command = Sandbox("docker", cpu=3).command("x")
+        self.assertFalse(any(part.startswith("--env=PATH") for part in command))
+        self.assertIn("--cpuset-cpus=3", command)
+        self.assertIn("--ulimit=cpu=30:30", command)
+        self.assertEqual(command[command.index("timeout"):command.index("timeout") + 3], ["timeout", "-k", "2"])
+        self.assertNotIn("-I", command)
+
+    def test_comparability_covers_measurement_conditions(self):
+        base = {"host": {}, "interpreter": {}, "suite_sha256": "x", "sandbox": "local", "image": None,
+                "limits": {}, "cpu": None, "repeats": 5}
+        kept, excluded = perf.comparable_records([base, dict(base, repeats=3), dict(base, sandbox="docker")])
+        self.assertEqual((len(kept), len(excluded)), (1, 2))
+
+
+@unittest.skipUnless(os.getenv("BENCHMANCER_DOCKER_PERF"), "needs Docker and python:3.12-slim")
+class DockerSandbox(unittest.TestCase):
+    def test_gate_runs_in_the_container(self):
+        case = BY_NAME["dedupe-order"]
+        result = perf.gate(case, case.reference, Sandbox("docker"))
+        self.assertNotIn("error", result)
+        self.assertEqual(result["interpreter"]["hash_randomization"], 0)
+
+
 class Reporting(unittest.TestCase):
     def test_report_keeps_dimensions_separate_and_excludes_other_hosts(self):
         case = BY_NAME["top-k"]
@@ -124,7 +194,7 @@ class Reporting(unittest.TestCase):
         text = perf.report([record, wrong, other], perf.energy_coverage(TELEMETRY))
         self.assertIn("| top-k | control | pass |", text)
         self.assertIn("| dedupe-order | candidate | fail | — |", text)
-        self.assertIn("Excluidos por host o versión distintos: 1 registros.", text)
+        self.assertIn("Excluidos por condiciones de medida distintas: 1 registros.", text)
         self.assertIn("Intentos con muestras de energía: ", text)
         self.assertNotIn("score", text.lower())
 

@@ -29,16 +29,32 @@ A patch can pass every functional test and still allocate or compute far more th
 
 Each implementation runs in its own subprocess for each size.
 
-1. **Functional gate first.** The candidate's canonical outputs must match the reference on every gate input. Ineligible code is never compared on resources. On every measured workload, the canonical output digest is also compared and reported as `equivalent_output`.
+1. **Functional gate first.** The candidate must return exactly one canonical output per gate input, and every output must match the reference. A missing or shortened answer fails the gate. Ineligible code is never compared on resources. Each measured workload also compares the canonical output digest. A mismatch on any measured size makes the record ineligible as well (`fail_workload`), because the small gate alone can be passed by special-casing small inputs.
 2. **Wall time.** After one warm-up, `repeats` calls (default 5, minimum 3) run with the garbage collector disabled. The median is used. Mutating cases use a fresh deep copy outside the timer.
 3. **Python allocation peak.** `tracemalloc` peak over three separate calls, never during timing.
-4. **Process RSS.** `ru_maxrss` of the measuring process. It includes the interpreter and is reported only as a difference from the reference.
+4. **Process RSS.** `ru_maxrss` of the measuring process. It includes the interpreter. The record keeps the absolute value, and the report shows the difference from the reference.
 
 The reference is measured twice for each size (A/A). The time noise band is the largest of the two relative spreads, `(max - min) / median`, and the A/A median deviation. A time regression requires a ratio above `1 + max(25 %, 3 × noise)`. An allocation regression requires at least 32 KiB more and a ratio above `1 + max(25 %, 3 × allocation noise)`. Growth is the median time ratio between consecutive sizes for the candidate and the reference. It is reported as an empirical ratio. No complexity class is asserted from timing.
 
 ## Host protection
 
-Measuring processes run with `nice 10`, a 1 GiB address-space limit, 30 s of CPU, a 60 s wall-clock limit, `PYTHONHASHSEED=0` and single-threaded math libraries. They run one at a time. `--cpu N` pins them to one core. Untrusted candidate code runs in Docker by default (`--sandbox docker`: no network, read-only, 1 CPU, memory cap, unprivileged user). `--sandbox local` is for trusted references and controls. A test confirms that a 2 GiB allocation and an endless loop both end as measurement errors.
+Measuring processes run one at a time with single-threaded math libraries and `PYTHONHASHSEED=0`. The interpreter runs without `-I` or `-E`, which would ignore that variable, and with a clean environment, so hash randomisation is really off. Each record reports this. A process may print at most 1 MiB. Beyond that, or past the wall-clock limit, its whole process group is killed. A Docker container is also removed by name.
+
+| Limit | `--sandbox local` (trusted code) | `--sandbox docker` (default for candidates) |
+|---|---|---|
+| Priority | `nice 10` | Docker scheduling, 1 CPU (`--cpus=1`) |
+| Memory | 1 GiB address space (`RLIMIT_AS`) | 1 GiB memory cgroup, no swap |
+| CPU time | 30 s (`RLIMIT_CPU`) | 30 s (`--ulimit cpu`) |
+| Wall clock | 60 s, then the process group is killed | `timeout -k 2 60` inside, 75 s outside, then `docker rm -f` |
+| Files | No writes (`RLIMIT_FSIZE=0`) | Read-only root, no writes (`--ulimit fsize=0`) |
+| Network | Host | None |
+| Pinning (`--cpu N`) | `sched_setaffinity` | `--cpuset-cpus` |
+
+Tests confirm that a 2 GiB allocation, an endless loop and unbounded output all end as measurement errors. A Docker test runs with `BENCHMANCER_DOCKER_PERF=1`.
+
+### Threat model
+
+Isolation protects the host. It does not make measurements tamper-proof against code written to deceive the profiler, because the candidate runs inside the measuring process. The runner reduces accidental interference. It loads the case setup and the candidate in separate namespaces, so a candidate cannot replace `make` or `canon`. It binds the clock, `tracemalloc` and output functions before loading the candidate, so patching those modules has no effect. It marks its result line with a random nonce. Benchmark patches are assumed to be honest attempts, possibly buggy or wasteful. A deliberately adversarial candidate needs manual review.
 
 ## Running
 
@@ -53,7 +69,18 @@ A candidate file defines the case's function, for example `delete_slice(blocks, 
 
 ## Reporting
 
-The report has separate columns for functional eligibility, time ratio, noise band, allocation ratio, RSS difference, growth and time and allocation verdicts. There is no composite score. Records from a different host fingerprint (Python, implementation, machine, OS and CPU model) or suite digest are listed as excluded and never compared. `--telemetry` adds the GPU energy coverage of an agent run, for example 59 of 100 attempts in the published Qwen4 run. That energy measures model inference, not the patch, so it is never combined with code metrics.
+The report has separate columns for:
+
+- functional eligibility;
+- measured coverage, the number of comparable sizes;
+- the size used for the ratios;
+- time ratio and noise band;
+- allocation ratio;
+- RSS difference;
+- growth;
+- time and allocation verdicts.
+
+There is no composite score. If any size could not be compared, for example after a timeout, the verdict is `incomplete` unless another size already shows a regression. The report lists each failed size and its reason. Records measured under other conditions are listed as excluded and never compared. Those conditions are the host fingerprint, the interpreter that actually ran (inside the container for Docker), the suite digest, sandbox, image, limits, CPU pinning and repeats. `--telemetry` adds the GPU energy coverage of an agent run, for example 59 of 100 attempts in the published Qwen4 run. That energy measures model inference, not the patch, so it is never combined with code metrics.
 
 ## Validation
 
@@ -61,6 +88,7 @@ The report has separate columns for functional eligibility, time ratio, noise ba
   - The BarrelList control gives equal outputs with more than 50 times the reference's peak allocation.
   - A/A allocation stays within 5 %.
   - Every control with allocation waste is flagged.
-  - A wrong candidate is ineligible.
+  - A wrong candidate is ineligible, including one that is right only on the small gate inputs or that answers the gate with a shortened list.
+  - A candidate cannot replace the setup, the clock or `tracemalloc`.
   - The resource limits stop runaway code.
 - Wall-clock tests need a quiet host. They check that every control is a time regression at its largest size and that the reference A/A is not. Run them with `BENCHMANCER_PERF_TESTS=1`.

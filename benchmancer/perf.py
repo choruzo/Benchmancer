@@ -22,9 +22,14 @@ import json
 import os
 import platform
 import resource
+import secrets
+import selectors
+import signal
 import statistics
 import subprocess
 import sys
+import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -312,15 +317,28 @@ def suite_digest():
 
 
 RUNNER = r"""
-import copy, gc, hashlib, json, random, resource, sys, time, tracemalloc
+import copy, gc, hashlib, json, platform, random, resource, sys
+# Bind the measuring primitives before any candidate code runs, so patching the modules cannot reach them.
+from time import perf_counter_ns as clock
+from tracemalloc import start as trace_start, stop as trace_stop, get_traced_memory as traced
+from json import dumps
+write, flush = sys.stdout.write, sys.stdout.flush
 cfg = json.load(sys.stdin)
-ns = {}
-exec(cfg["setup"], ns)
-exec(cfg["source"], ns)
-function, make, canon = ns[cfg["function"]], ns["make"], ns["canon"]
+setup = {"__name__": "setup"}
+exec(cfg["setup"], setup)
+make, canon = setup["make"], setup["canon"]
+candidate = {"__name__": "candidate"}
+exec(cfg["source"], candidate)
+function = candidate[cfg["function"]]
+interpreter = {"python": platform.python_version(), "implementation": platform.python_implementation(),
+               "machine": platform.machine(), "hash_randomization": sys.flags.hash_randomization}
 
 def digest(value):
-    return hashlib.sha256(json.dumps(value, sort_keys=True, default=repr).encode()).hexdigest()
+    return hashlib.sha256(dumps(value, sort_keys=True, default=repr).encode()).hexdigest()
+
+def emit(result):
+    write(cfg["nonce"] + dumps(dict(result, interpreter=interpreter)) + "\n")
+    flush()
 
 if cfg["mode"] == "gate":
     out = []
@@ -331,7 +349,7 @@ if cfg["mode"] == "gate":
                 out.append(digest(canon(function(*args), args)))
             except Exception as exc:
                 out.append("error: " + type(exc).__name__)
-    print(json.dumps({"digests": out}))
+    emit({"digests": out})
     sys.exit(0)
 
 base = make(cfg["size"], random.Random(cfg["seed"]))
@@ -345,21 +363,22 @@ for _ in range(cfg["repeats"]):
     args = fresh()
     gc.collect()
     gc.disable()
-    start = time.perf_counter_ns()
+    begin = clock()
     function(*args)
-    times.append(time.perf_counter_ns() - start)
+    times.append(clock() - begin)
     gc.enable()
 peaks = []
 for _ in range(cfg["alloc_repeats"]):
     args = fresh()
     gc.collect()
-    tracemalloc.start()
+    trace_start()
     function(*args)
-    peaks.append(tracemalloc.get_traced_memory()[1])
-    tracemalloc.stop()
-print(json.dumps({"output": output, "times_ns": times, "alloc_peaks": peaks,
-                  "rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss}))
+    peaks.append(traced()[1])
+    trace_stop()
+emit({"output": output, "times_ns": times, "alloc_peaks": peaks,
+      "rss_kib": resource.getrusage(resource.RUSAGE_SELF).ru_maxrss})
 """
+MAX_OUTPUT = 1 << 20  # bytes read from a measuring process before it is killed
 
 
 def host():
@@ -375,43 +394,111 @@ def host():
 
 
 class Sandbox:
-    """Runs the measuring process. ``docker`` isolates untrusted candidates; ``local`` is for trusted code."""
+    """Runs the measuring process. ``docker`` isolates untrusted candidates; ``local`` is for trusted code.
+
+    Isolation protects the host. It does not make the measurements tamper-proof against code written to
+    deceive the profiler: the candidate runs in the measuring process (see docs/perf.md).
+    """
 
     def __init__(self, kind="local", image="python:3.12-slim", limits=None, cpu=None):
         if kind not in ("local", "docker"):
             raise ValueError(kind)
         self.kind, self.image, self.limits, self.cpu = kind, image, dict(LIMITS, **(limits or {})), cpu
 
+    def describe(self):
+        """Everything about the execution environment that makes measurements comparable."""
+        return {"sandbox": self.kind, "image": self.image if self.kind == "docker" else None,
+                "limits": self.limits, "cpu": self.cpu}
+
     def _limit(self):
         os.nice(10)
         mib = self.limits["address_space_mib"] * 1024 * 1024
         resource.setrlimit(resource.RLIMIT_AS, (mib, mib))
         resource.setrlimit(resource.RLIMIT_CPU, (self.limits["cpu_s"], self.limits["cpu_s"]))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (0, 0))
         if self.cpu is not None:
             os.sched_setaffinity(0, {self.cpu})
 
-    def run(self, config):
-        env = {"PYTHONHASHSEED": "0", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "PATH": "/usr/bin:/bin"}
+    def command(self, name):
+        # No -I or -E: they would ignore PYTHONHASHSEED. The environment is built from scratch instead.
+        python = ["-s", "-S", "-c", RUNNER]
         if self.kind == "local":
-            cmd, preexec = [sys.executable, "-I", "-S", "-c", RUNNER], self._limit
-        else:
-            cmd = ["docker", "run", "--rm", "-i", "--pull=never", "--network=none", "--read-only", "--cap-drop=ALL",
-                   "--security-opt=no-new-privileges", f"--memory={self.limits['address_space_mib']}m",
-                   f"--memory-swap={self.limits['address_space_mib']}m", "--pids-limit=16", "--cpus=1",
-                   "--user=65534:65534", *[f"--env={k}={v}" for k, v in env.items()], self.image,
-                   "timeout", str(self.limits["wall_s"]), "python", "-I", "-S", "-c", RUNNER]
-            preexec = None
-        try:
-            proc = subprocess.run(cmd, input=json.dumps(config).encode(), capture_output=True, env=env,
-                                  timeout=self.limits["wall_s"] + 15, preexec_fn=preexec)
-        except subprocess.TimeoutExpired:
-            return {"error": "timeout"}
+            return [sys.executable, *python]
+        limits = self.limits
+        return ["docker", "run", "--rm", "-i", f"--name={name}", "--pull=never", "--network=none", "--read-only",
+                "--cap-drop=ALL", "--security-opt=no-new-privileges", f"--memory={limits['address_space_mib']}m",
+                f"--memory-swap={limits['address_space_mib']}m", "--pids-limit=16", "--cpus=1",
+                f"--ulimit=cpu={limits['cpu_s']}:{limits['cpu_s']}", "--ulimit=fsize=0:0",
+                *([f"--cpuset-cpus={self.cpu}"] if self.cpu is not None else []),
+                "--user=65534:65534", "--workdir=/tmp", *[f"--env={k}={v}" for k, v in ENV.items()], self.image,
+                "timeout", "-k", "2", str(limits["wall_s"]), "python", *python]
+
+    def run(self, config):
+        nonce = "@@" + secrets.token_hex(8) + "@@"
+        name = "benchmancer-perf-" + secrets.token_hex(6)
+        payload = json.dumps(dict(config, nonce=nonce)).encode()
+        with tempfile.TemporaryDirectory() as empty:
+            proc = subprocess.Popen(
+                self.command(name), stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                env=dict(ENV, PATH=os.environ.get("PATH", "/usr/bin:/bin")), cwd=empty, start_new_session=True,
+                preexec_fn=self._limit if self.kind == "local" else None)
+            output, error = self._collect(proc, payload, self.limits["wall_s"] + 15)
+            if error and self.kind == "docker":
+                subprocess.run(["docker", "rm", "-f", name], capture_output=True, timeout=30)
+        if error:
+            return {"error": error}
         if proc.returncode:
-            return {"error": f"exit {proc.returncode}: {proc.stderr.decode(errors='replace')[-300:]}"}
+            return {"error": f"exit {proc.returncode}: {output.decode(errors='replace')[-300:]}"}
+        lines = [line for line in output.decode(errors="replace").splitlines() if line.startswith(nonce)]
         try:
-            return json.loads(proc.stdout)
-        except ValueError:
+            return json.loads(lines[-1][len(nonce):])
+        except (IndexError, ValueError):
             return {"error": "unreadable output"}
+
+    @staticmethod
+    def _collect(proc, payload, deadline):
+        """Read at most MAX_OUTPUT bytes before the deadline. Kill the whole process group otherwise."""
+        try:
+            proc.stdin.write(payload)
+            proc.stdin.close()
+        except BrokenPipeError:
+            pass
+        chunks, size, error = [], 0, None
+        stop = time.monotonic() + deadline
+        with selectors.DefaultSelector() as selector:
+            selector.register(proc.stdout, selectors.EVENT_READ)
+            while True:
+                left = stop - time.monotonic()
+                if left <= 0:
+                    error = "timeout"
+                    break
+                if not selector.select(min(left, 1.0)):
+                    if proc.poll() is not None:
+                        break
+                    continue
+                chunk = os.read(proc.stdout.fileno(), 65536)
+                if not chunk:
+                    break
+                size += len(chunk)
+                if size > MAX_OUTPUT:
+                    error = "output limit"
+                    break
+                chunks.append(chunk)
+        if error:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        proc.stdout.close()
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            os.killpg(proc.pid, signal.SIGKILL)
+            proc.wait()
+        return b"".join(chunks), error
+
+
+ENV = {"PYTHONHASHSEED": "0", "OMP_NUM_THREADS": "1", "OPENBLAS_NUM_THREADS": "1", "LC_ALL": "C.UTF-8"}
 
 
 def gate(perf_case, source, sandbox):
@@ -476,22 +563,32 @@ def growth(measurements, sizes):
     return [round(b / a, 3) if a and b else None for a, b in zip(times, times[1:])]
 
 
+def _digests(result):
+    digests = result.get("digests")
+    return digests if isinstance(digests, list) and all(isinstance(d, str) for d in digests) else None
+
+
 def evaluate(perf_case, source, sandbox, sizes=None, repeats=5, label="candidate"):
     """Full record for one implementation of one case against the reference."""
     sizes = tuple(sizes or perf_case.sizes)
     record = {"suite": SUITE, "version": VERSION, "suite_sha256": SUITE_SHA256, "case": perf_case.name,
               "implementation": label, "source_sha256": hashlib.sha256(source.encode()).hexdigest(),
-              "host": host(), "sandbox": sandbox.kind, "limits": sandbox.limits, "repeats": repeats,
-              "sizes": list(sizes)}
+              "host": host(), **sandbox.describe(), "repeats": repeats, "sizes": list(sizes)}
     reference_gate = gate(perf_case, perf_case.reference, sandbox)
     candidate_gate = gate(perf_case, source, sandbox)
-    if "error" in reference_gate:
-        raise RuntimeError(f"{perf_case.name}: reference gate failed: {reference_gate['error']}")
-    mismatches = [n for n, (a, b) in enumerate(zip(reference_gate["digests"], candidate_gate.get("digests", [])))
-                  if a != b]
-    record["eligible"] = "error" not in candidate_gate and not mismatches
-    record["gate"] = {"inputs": len(reference_gate["digests"]), "mismatches": len(mismatches)
-                      if "error" not in candidate_gate else None, "error": candidate_gate.get("error")}
+    expected = _digests(reference_gate)
+    inputs = len(GATE_SIZES) * len(GATE_SEEDS)
+    if expected is None or len(expected) != inputs or any(d.startswith("error") for d in expected):
+        raise RuntimeError(f"{perf_case.name}: reference gate failed: {reference_gate.get('error')}")
+    record["interpreter"] = reference_gate.get("interpreter")
+    found = _digests(candidate_gate)
+    if found is None or len(found) != inputs:
+        # A missing or shortened answer is a failed gate, never a vacuous pass.
+        mismatches = None
+    else:
+        mismatches = sum(a != b for a, b in zip(expected, found))
+    record["eligible"] = mismatches == 0
+    record["gate"] = {"inputs": inputs, "mismatches": mismatches, "error": candidate_gate.get("error")}
     if not record["eligible"]:
         # Functionally wrong code is never compared on resources.
         record["comparisons"] = []
@@ -514,35 +611,48 @@ def evaluate(perf_case, source, sandbox, sizes=None, repeats=5, label="candidate
                 rss_kib=cand["rss_kib"])
         comparisons.append(finding)
     record["comparisons"] = comparisons
+    mismatched = [c["size"] for c in comparisons if c.get("comparable") and not c["equivalent_output"]]
+    if mismatched:
+        # Passing the small gate is not enough: a wrong output on a measured workload is a functional failure.
+        record["eligible"] = False
+        record["gate"]["workload_mismatch"] = mismatched
     record["growth"] = {"candidate": growth(candidates, sizes), "reference": growth(references, sizes)}
     return record
 
 
 def verdict(record):
-    """Separate flags. ``None`` means not measured."""
+    """Separate flags. ``None`` means not measured; ``incomplete`` means some size could not be compared."""
     if not record["eligible"]:
-        return {"functional": "fail", "time": None, "alloc": None, "equivalent_output": None}
-    comparable = [c for c in record["comparisons"] if c.get("comparable")]
+        workload = bool(record["gate"].get("workload_mismatch"))
+        return {"functional": "fail_workload" if workload else "fail", "time": None, "alloc": None,
+                "coverage": None}
+    comparisons = record["comparisons"]
+    comparable = [c for c in comparisons if c.get("comparable")]
+    coverage = f"{len(comparable)}/{len(comparisons)}"
     if not comparable:
-        return {"functional": "pass", "time": "incomparable", "alloc": "incomparable", "equivalent_output": None}
-    return {
-        "functional": "pass",
-        "time": "regression" if any(c["time_regression"] for c in comparable) else
-                "improvement" if all(c["time_improvement"] for c in comparable) else "within_noise",
-        "alloc": "regression" if any(c["alloc_regression"] for c in comparable) else "within_noise",
-        "equivalent_output": all(c["equivalent_output"] for c in comparable),
-    }
+        return {"functional": "pass", "time": "incomparable", "alloc": "incomparable", "coverage": coverage}
+    partial = len(comparable) < len(comparisons)
+    time_flag = ("regression" if any(c["time_regression"] for c in comparable) else
+                 "improvement" if all(c["time_improvement"] for c in comparable) else "within_noise")
+    alloc_flag = "regression" if any(c["alloc_regression"] for c in comparable) else "within_noise"
+    if partial:
+        # Never present a clean verdict when a size failed: the failure may be the regression.
+        time_flag = time_flag if time_flag == "regression" else "incomplete"
+        alloc_flag = alloc_flag if alloc_flag == "regression" else "incomplete"
+    return {"functional": "pass", "time": time_flag, "alloc": alloc_flag, "coverage": coverage}
+
+
+COMPARABILITY = ("host", "interpreter", "suite_sha256", "sandbox", "image", "limits", "cpu", "repeats")
 
 
 def comparable_records(records):
-    """Keep records measured on one host and suite version. Report the rest as excluded."""
-    keys = {(canonical(r["host"]), r["suite_sha256"]) for r in records}
+    """Keep records measured under the first record's conditions. Report the rest as excluded."""
     if not records:
         return [], []
-    first = (canonical(records[0]["host"]), records[0]["suite_sha256"])
-    kept = [r for r in records if (canonical(r["host"]), r["suite_sha256"]) == first]
-    excluded = [r for r in records if r not in kept]
-    return (kept, excluded) if len(keys) > 1 else (records, [])
+    key = lambda r: canonical([r.get(k) for k in COMPARABILITY])  # noqa: E731
+    first = key(records[0])
+    kept = [r for r in records if key(r) == first]
+    return kept, [r for r in records if key(r) != first]
 
 
 def energy_coverage(telemetry_path):
@@ -562,26 +672,31 @@ def report(records, energy=None):
     records, excluded = comparable_records(records)
     out = [f"# Eficiencia del código (suite {SUITE} v{VERSION})", "",
            "Cada columna es independiente: funcionalidad, tiempo, asignación Python y RSS del proceso de medida. "
-           "Los cocientes comparan con la referencia en el mismo host y la misma invocación. La banda de ruido "
-           "sale de repetir la referencia (A/A). El crecimiento es el cociente de tiempos entre tamaños "
-           "consecutivos y no indica una clase de complejidad.", ""]
+           "Los cocientes comparan con la referencia en el mismo host y la misma invocación, en el tamaño indicado. "
+           "La banda de ruido sale de repetir la referencia (A/A). El crecimiento es el cociente de tiempos entre "
+           "tamaños consecutivos y no indica una clase de complejidad. «Medidas» cuenta los tamaños comparables.", ""]
     if records:
-        out.append("Host: " + canonical(records[0]["host"]))
+        conditions = {k: records[0].get(k) for k in COMPARABILITY if k != "suite_sha256"}
+        out.append("Condiciones: " + canonical(conditions))
     if excluded:
-        out.append(f"Excluidos por host o versión distintos: {len(excluded)} registros.")
-    out += ["", "| Caso | Implementación | Funcional | Tiempo (mayor tamaño) | Ruido | Asignación (mayor tamaño) | "
-            "RSS Δ KiB | Crecimiento impl. / ref. | Tiempo | Asignación |",
-            "|---|---|---|---:|---:|---:|---:|---|---|---|"]
+        out.append(f"Excluidos por condiciones de medida distintas: {len(excluded)} registros.")
+    out += ["", "| Caso | Implementación | Funcional | Medidas | Tamaño | Tiempo | Ruido | Asignación | RSS Δ KiB | "
+            "Crecimiento impl. / ref. | Tiempo | Asignación |",
+            "|---|---|---|---:|---:|---:|---:|---:|---:|---|---|---|"]
     for r in records:
         v = verdict(r)
         last = next((c for c in reversed(r["comparisons"]) if c.get("comparable")), None)
         grow = r.get("growth") or {}
         out.append(
-            f"| {r['case']} | {r['implementation']} | {v['functional']} | "
-            f"{_ratio(last and last['time_ratio'])} | {'—' if not last else format(last['time_noise'], '.0%')} | "
-            f"{_ratio(last and last['alloc_ratio'])} | {'—' if not last else last['rss_kib_delta']} | "
-            f"{', '.join(map(str, grow.get('candidate', []))) or '—'} / "
+            f"| {r['case']} | {r['implementation']} | {v['functional']} | {v['coverage'] or '—'} | "
+            f"{last['size'] if last else '—'} | {_ratio(last and last['time_ratio'])} | "
+            f"{'—' if not last else format(last['time_noise'], '.0%')} | {_ratio(last and last['alloc_ratio'])} | "
+            f"{'—' if not last else last['rss_kib_delta']} | {', '.join(map(str, grow.get('candidate', []))) or '—'} / "
             f"{', '.join(map(str, grow.get('reference', []))) or '—'} | {v['time'] or '—'} | {v['alloc'] or '—'} |")
+    failed = [(r["case"], c["size"], c.get("reason")) for r in records for c in r["comparisons"]
+              if not c.get("comparable")]
+    if failed:
+        out += ["", "Tamaños sin comparación: " + "; ".join(f"{case} {size}: {reason}" for case, size, reason in failed)]
     if energy:
         out += ["", "## Cobertura de energía de la GPU", "",
                 f"Intentos con muestras de energía: {energy['with_energy']}/{energy['attempts']} "
