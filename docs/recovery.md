@@ -62,7 +62,7 @@ The report gives these rates separately:
 - The completion rate.
 - Per-fault recovery. A fault counts as recovered when the agent later completes the affected action.
 
-Costs are medians over completed attempts. They include the whole attempt, everything from the request of the first injected fault, and everything from the first feedback, in requests, prompt tokens, output tokens and seconds. `repeated_errors` is the longest run of identical consecutive agent errors. `first_submission_accepted` records whether the first submission went through.
+The report has one section per configuration (model, label and settings) and rejects duplicate attempts. A response without a message object is `infrastructure`. Costs are medians over completed attempts. They include the whole attempt, everything from the request of the first injected fault, and everything from the first feedback, in requests, prompt tokens, output tokens and seconds. `repeated_errors` is the longest run of identical consecutive agent errors. `first_submission_accepted` records whether the first submission went through.
 
 ## Running
 

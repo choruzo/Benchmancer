@@ -212,6 +212,10 @@ class Policies(unittest.TestCase):
         result = run_attempt(BY_ID["r01-leer-no-disponible"], "bounded", down)
         self.assertEqual((result["outcome"], result["completed"], result["faults"]), ("infrastructure", None, []))
 
+    def test_malformed_response_is_infrastructure(self):
+        result = run_attempt(BY_ID["r01-leer-no-disponible"], "strict", lambda payload: ({"choices": ["x"]}, 0.1))
+        self.assertEqual(result["outcome"], "infrastructure")
+
     def test_budget(self):
         scenario = BY_ID["r01-leer-no-disponible"]
         loop = response([("listar", {})])
@@ -231,6 +235,12 @@ class Reporting(unittest.TestCase):
         self.assertIn("| strict | 4 | 4/4 (100%) | 0 | — | 4/4 (100%) | 0 | 0 | 0 |", text)
         self.assertIn("| unavailable | 4/4 (100%) | 4/4 (100%) |", text)
         self.assertNotIn("events", recovery.public(rows[0]))
+        other = [dict(r, model="n") for r in rows]
+        both = recovery.report(rows + other)
+        self.assertIn("## m x", both)
+        self.assertIn("## n x", both)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            recovery.report(rows + rows[:1])
         changed = dict(rows[0], schedule_sha256="0" * 64)
         with self.assertRaisesRegex(ValueError, "schedules"):
             recovery.report(rows + [changed])

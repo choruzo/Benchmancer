@@ -29,7 +29,7 @@ from dataclasses import dataclass, field
 
 from . import schema as jsonschema
 from .cases import canonical
-from .suites import Backend, Infrastructure, Rejected, digest, rate, read_rows, usage, write_rows
+from .suites import Backend, Infrastructure, Rejected, digest, message_of, rate, read_rows, usage, write_rows
 
 SUITE = "recovery"
 VERSION = 1
@@ -461,12 +461,11 @@ def run_attempt(scenario, policy, chat):
         work.request += 1
         try:
             response, seconds = chat({"messages": messages, "tools": TOOLS})
-            message = response["choices"][0].get("message") or {}
-            finish = response["choices"][0].get("finish_reason")
+            message, finish = message_of(response)
         except Rejected as exc:
             status, error = "infrastructure", f"rejected: {exc}"
             break
-        except (Infrastructure, KeyError, IndexError, TypeError) as exc:
+        except Infrastructure as exc:
             status, error = "infrastructure", str(exc)
             break
         turns.append({"usage": usage(response), "seconds": seconds, "finish": finish})
@@ -576,13 +575,27 @@ def _median(values):
 
 
 def report(rows):
-    out = [f"# Recuperación ante fallos controlados (suite {SUITE} v{VERSION})", ""]
-    out.append("Modelo: " + "; ".join(sorted({f"{r['model']} {r.get('label', '')}".strip() for r in rows})))
+    """One section per configuration. Every section must share the same fault schedules."""
     schedules = defaultdict(set)
     for r in rows:
         schedules[r["scenario"]].add(r["schedule_sha256"])
     if any(len(v) > 1 for v in schedules.values()):
         raise ValueError("different fault schedules for the same scenario; runs are not comparable")
+    groups = defaultdict(list)
+    for r in rows:
+        groups[canonical([r["model"], r.get("label", ""), r["settings"]])].append(r)
+    out = [f"# Recuperación ante fallos controlados (suite {SUITE} v{VERSION})"]
+    for key in sorted(groups):
+        out += [""] + _section(groups[key])
+    return "\n".join(out) + "\n"
+
+
+def _section(rows):
+    seen = Counter((r["scenario"], r["policy"]) for r in rows)
+    if any(n > 1 for n in seen.values()):
+        raise ValueError("duplicate attempts in one configuration")
+    out = [f"## {rows[0]['model']} {rows[0].get('label', '')}".rstrip(), "",
+           "Ajustes: " + canonical(rows[0]["settings"])]
     out += ["", "Las tasas se calculan sobre intentos puntuados. La infraestructura del modelo se excluye y se "
             "cuenta aparte. «Recuperación» es la fracción de intentos sin éxito al primer intento que acabaron bien "
             "gracias a los avisos.", "",
@@ -602,7 +615,7 @@ def report(rows):
                    f"{rate(counts['recovered'], helped)} | "
                    f"{rate(counts['first_pass'] + counts['recovered'], scored)} | {counts['policy_violation']} | "
                    f"{counts['budget']} | {counts['infrastructure']} |")
-    out += ["", "## Recuperación por tipo de fallo inyectado", "",
+    out += ["", "### Recuperación por tipo de fallo inyectado", "",
             "Un fallo cuenta como recuperado cuando el agente completa después la acción afectada.", "",
             "| Fallo | " + " | ".join(POLICIES) + " |", "|---|" + "---:|" * len(POLICIES)]
     cells = defaultdict(lambda: [0, 0])
@@ -616,7 +629,7 @@ def report(rows):
     for kind in FAULTS:
         if any(cells[kind, p][1] for p in POLICIES):
             out.append(f"| {kind} | " + " | ".join(rate(*cells[kind, p]) for p in POLICIES) + " |")
-    out += ["", "## Coste", "",
+    out += ["", "### Coste", "",
             "Medianas sobre intentos completados. «Tras el fallo» empieza en la petición del primer fallo inyectado. "
             "«Tras el aviso» empieza con la primera retroalimentación del arnés.", "",
             "| Política | Peticiones | Tokens de salida | Segundos | Peticiones tras el fallo | "
@@ -639,11 +652,11 @@ def report(rows):
         for e in r.get("agent_errors", []):
             patterns[r["policy"], e["kind"]] += 1
     loops = sum(r.get("repeated_errors", 0) >= 2 for r in rows)
-    out += ["", "## Errores del agente", "", f"Intentos con el mismo error repetido de forma consecutiva: {loops}.", "",
+    out += ["", "### Errores del agente", "", f"Intentos con el mismo error repetido de forma consecutiva: {loops}.", "",
             "| Política | Error | Veces |", "|---|---|---:|"]
     for (policy, kind), n in sorted(patterns.items()):
         out.append(f"| {policy} | {kind} | {n} |")
-    return "\n".join(out) + "\n"
+    return out
 
 
 def main(argv=None):
@@ -667,7 +680,7 @@ def main(argv=None):
             print(scenario.id, schedule_sha256(scenario))
         return 0
     if args.command == "report":
-        sys.stdout.write(report([r for path in args.runs for r in read_rows(path, SUITE)]))
+        sys.stdout.write(report([r for path in args.runs for r in read_rows(path, SUITE, VERSION)]))
         return 0
     settings = {"temperature": 0, "max_tokens": args.max_tokens}
     if args.effort != "default":
