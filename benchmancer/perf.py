@@ -353,7 +353,9 @@ if cfg["mode"] == "gate":
     sys.exit(0)
 
 base = make(cfg["size"], random.Random(cfg["seed"]))
-fresh = (lambda: copy.deepcopy(base)) if cfg["mutates"] else (lambda: base)
+# Every call gets an untouched copy, outside the measured region: a candidate that mutates its inputs must
+# never be measured on the leftovers of a previous call.
+fresh = lambda: copy.deepcopy(base)  # noqa: E731
 args = fresh()
 output = digest(canon(function(*args), args))
 for _ in range(cfg["warmup"]):

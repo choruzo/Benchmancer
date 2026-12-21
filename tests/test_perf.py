@@ -176,6 +176,20 @@ class ReviewRegressions(unittest.TestCase):
         self.assertEqual((len(kept), len(excluded)), (1, 2))
 
 
+class CodexRegressions(unittest.TestCase):
+    """Finding of the Codex review on #20."""
+
+    def test_mutating_candidates_are_measured_on_fresh_inputs(self):
+        case = BY_NAME["flatten"]
+        draining = ("def flatten(lists):\n    out = []\n    while lists:\n        out.extend(lists.pop(0))\n"
+                    "    return out\n")
+        honest = perf.measure(case, case.reference, 2000, LOCAL, repeats=3)
+        result = perf.measure(case, draining, 2000, LOCAL, repeats=3)
+        self.assertEqual(result["output"], honest["output"])
+        self.assertGreater(min(result["alloc_peaks"]), 10_000)
+        self.assertGreater(min(result["times_ns"]), min(honest["times_ns"]) / 10)
+
+
 @unittest.skipUnless(os.getenv("BENCHMANCER_DOCKER_PERF"), "needs Docker and python:3.12-slim")
 class DockerSandbox(unittest.TestCase):
     def test_gate_runs_in_the_container(self):

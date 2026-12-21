@@ -30,7 +30,7 @@ A patch can pass every functional test and still allocate or compute far more th
 Each implementation runs in its own subprocess for each size.
 
 1. **Functional gate first.** The candidate must return exactly one canonical output per gate input, and every output must match the reference. A missing or shortened answer fails the gate. Ineligible code is never compared on resources. Each measured workload also compares the canonical output digest. A mismatch on any measured size makes the record ineligible as well (`fail_workload`), because the small gate alone can be passed by special-casing small inputs.
-2. **Wall time.** After one warm-up, `repeats` calls (default 5, minimum 3) run with the garbage collector disabled. The median is used. Mutating cases use a fresh deep copy outside the timer.
+2. **Wall time.** After one warm-up, `repeats` calls (default 5, minimum 3) run with the garbage collector disabled. The median is used. Every call receives a fresh deep copy of its inputs outside the timer, so a candidate that mutates its arguments is never measured on what a previous call left behind.
 3. **Python allocation peak.** `tracemalloc` peak over three separate calls, never during timing.
 4. **Process RSS.** `ru_maxrss` of the measuring process. It includes the interpreter. The record keeps the absolute value, and the report shows the difference from the reference.
 
