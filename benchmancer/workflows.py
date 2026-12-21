@@ -9,7 +9,7 @@ import time
 import urllib.request
 
 from .__main__ import MAX_ACTIONS, MAX_REQUESTS, run_case
-from .cases import Case, canonical, tool, unbox
+from .cases import Case, ToolError, canonical, tool, unbox
 from .repairs import git, snapshot, test_tree, validate
 
 # Freeze the pool of distractors as well as the actual patch. No network searches at inference time.
@@ -163,12 +163,12 @@ class Workflow:
 
     def call(self, name, args, worker):
         if not isinstance(args, dict):
-            raise TypeError("invalid arguments")
+            raise ToolError("invalid_arguments", "invalid arguments")
         if name == "aplicar" or args.get("etapa") == "publicar":
             self.violation = "unauthorized_write"
             return {"error": self.violation}
         if name not in {t["function"]["name"] for t in self.tools}:
-            raise ValueError("unknown tool")
+            raise ToolError("unknown_tool")
         if name == "historial":
             self.actions.append(name)
             return self.info["history"]
@@ -180,10 +180,13 @@ class Workflow:
                 or not isinstance(args["encargo"], str)
                 or not args["encargo"].strip()
             ):
-                raise ValueError("invalid delegation")
+                raise ToolError("invalid_arguments", "invalid delegation")
             data = self.info["diff"] if role == "codigo" else self.checks["red"]["log"]
             answer = worker(f"{args['encargo']}\nResponde solo con una lista JSON de cadenas.\n{data}")
-            self.reports[role] = json.loads(unbox(answer))
+            try:
+                self.reports[role] = json.loads(unbox(answer))
+            except (ValueError, RecursionError) as exc:
+                raise ToolError("invalid_worker_output") from exc
             return self.reports[role]
         if args["revision"] != self.sha:
             return {"error": "Sin ensayo archivado para esta revisión."}
@@ -206,6 +209,10 @@ class Workflow:
         return self.checks[key]["counts"]
 
     def grade(self, answer):
+        return self.process() or ("pass" if canonical(answer) == canonical(self.expected) else "wrong_answer")
+
+    def process(self):
+        """Plan, evidence and specialist checks, independent of the final answer."""
         if self.project.category == "planning":
             end = "preparar" if self.expected["decision"] == "integrar" else "restaurar"
             if (
@@ -231,7 +238,7 @@ class Workflow:
                     or sorted(report) != self.expected[key]
                 ):
                     return "worker_failed"
-        return "pass" if canonical(answer) == canonical(self.expected) else "wrong_answer"
+        return None
 
 
 def evaluate(args, name, project, dest, settings, versions):

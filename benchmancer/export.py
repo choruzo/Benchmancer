@@ -5,6 +5,7 @@ import json
 from dataclasses import asdict
 from pathlib import Path
 
+from . import scoring
 from .cases import canonical
 from .matrix import EFFORTS, PROJECTS, settings
 from .matrix_report import load_runs
@@ -19,6 +20,8 @@ def score(row):
     result = {key: row[key] for key in fields if key in row}
     result["versions"] = {key: row["versions"][key] for key in ("image", "opencode")}
     result["violation"] = bool(row.get("violation"))
+    if "scoring" in row:
+        result["scoring"] = scoring.public(row["scoring"])
     for phase in ("public", "hidden"):
         if row.get(phase):
             result[phase] = {k: v for k, v in row[phase].items() if type(v) is int}

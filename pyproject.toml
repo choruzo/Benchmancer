@@ -15,4 +15,4 @@ license-files = ["THIRD_PARTY_NOTICES.md"]
 packages = ["benchmancer"]
 
 [tool.setuptools.package-data]
-benchmancer = ["projects.json", "Dockerfile", "dashboard.html"]
+benchmancer = ["projects.json", "Dockerfile", "dashboard.html", "calibration.json"]
