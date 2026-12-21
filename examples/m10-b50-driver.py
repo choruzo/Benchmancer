@@ -15,7 +15,8 @@ import time
 import urllib.request
 from pathlib import Path
 
-from benchmancer import configs
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))  # run from a checkout without installing
+from benchmancer import configs  # noqa: E402
 
 SSH = ["ssh", "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
        "-o", "ConnectTimeout=8", "-i", str(Path.home() / ".ssh/tintero_r9700"), "javi@192.168.1.121"]
