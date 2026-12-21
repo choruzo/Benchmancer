@@ -176,3 +176,9 @@ python3 -m benchmancer.dashboard build-quality/public-a --out build-quality/mode
 ```
 
 La estimación de Wh por acierto incluye el coste de los fallos. Solo compara casos con datos de potencia en todas las columnas visibles. Al cambiar de filtro también puede cambiar ese conjunto. Las correlaciones negativas indican menor consumo o duración en los aciertos. La dificultad y los límites de tiempo pueden explicar parte de esa relación. Ver [método y cobertura](efficiency.md).
+
+## Publicación automática
+
+El [panel público de Benchmancer](https://choruzo.github.io/Benchmancer/) se regenera al actualizar `main` y superar las pruebas de CI. Para añadir un modelo, exportar la matriz completa en una carpeta nueva con el formato `results/AAAA-MM-DD/nombre-del-modelo/`. Subir únicamente `protocol.json`, `scores.jsonl` y, si está disponible, `telemetry.json`. Revisar las etiquetas para evitar datos privados.
+
+Los modelos compatibles aparecen juntos aunque se hayan evaluado en fechas distintas. Si cambian las condiciones o las huellas de los casos, el selector de batería permite consultar los grupos por separado. La portada muestra primero el grupo más reciente. El [procedimiento de publicación](efficiency.md#publish-results-on-github-pages) incluye los comandos de exportación y comprobación local.

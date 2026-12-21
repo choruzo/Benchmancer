@@ -4,7 +4,7 @@
 
 Benchmancer tests whether an LLM agent can finish a software task under a fixed budget. It runs **50 Spanish-language tasks** against pinned revisions of [boltons](https://github.com/mahmoud/boltons), [more-itertools](https://github.com/more-itertools/more-itertools) and [Click](https://github.com/pallets/click). Bring a Chat Completions server and use the same tasks across inference engines.
 
-[Run guide in Spanish](docs/guide.es.md) · [Methodology](docs/methodology.md) · [Published results](results/2026-12-21/README.md) · [All 50 verdicts](results/2026-12-21/final.md)
+**[Open the live results dashboard](https://choruzo.github.io/Benchmancer/)** · [Run guide in Spanish](docs/guide.es.md) · [Methodology](docs/methodology.md) · [Published results](results/2026-12-21/README.md) · [All 50 verdicts](results/2026-12-21/final.md)
 
 ## What gets scored
 
@@ -46,7 +46,9 @@ diff -u "$run/final.md" /tmp/benchmancer-report.md
 
 ## Explore results and export PNGs
 
-[![Warm night dashboard with the scores, quantization and efficiency of each configuration](assets/efficiency.png)](docs/efficiency.md)
+[![Warm night dashboard with the scores, quantization and efficiency of each configuration](assets/efficiency.png)](https://choruzo.github.io/Benchmancer/)
+
+[GitHub Pages](https://choruzo.github.io/Benchmancer/) automatically includes new exports after CI passes on `main`. Add a completed model under `results/YYYY-MM-DD/<run>/` using [the publishing guide](docs/efficiency.md#publish-results-on-github-pages). The site compares compatible runs across dates and separates groups with different protocols or fixtures.
 
 Generate a portable HTML dashboard from the two included runs. Open the file locally, select a model or compare both, filter by reasoning level and task family, then download a PNG of the comparison. The report works offline.
 

@@ -8,35 +8,75 @@
 *{box-sizing:border-box}
 :root{color-scheme:dark;--bg:#211e1a;--panel:#2d2923;--pill:#3a342c;--fg:#e8dbc4;--muted:#c0af95;--line:#4e4539;--accent:#dcb480;--ink:#292219;--ok:#b4c29b}
 :root.day{color-scheme:light;--bg:#e6dbc5;--panel:#f0e6d3;--pill:#e6d8bf;--fg:#382f25;--muted:#695942;--line:#cdbfa5;--accent:#754920;--ink:#f7ecd5;--ok:#435b3a}
-body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
-main{width:min(1140px,96%);margin:24px auto 60px}
-header,nav,.tools{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
-header{margin-bottom:20px;justify-content:space-between}
-h1,h2,p{margin:0}h1{font:600 27px Georgia,serif;letter-spacing:-.7px}h1 span{color:var(--accent)}
-h2{font-size:17px;font-weight:600}small,label,p{color:var(--muted);font-size:13px}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.45 system-ui,sans-serif}
+main{width:min(1160px,95%);margin:24px auto 60px}
+header,nav,.tools,.title{display:flex;align-items:center;gap:12px;flex-wrap:wrap;justify-content:space-between}
+header{margin-bottom:20px}
+h1,h2,p{margin:0}h1{font:600 28px Georgia,serif;letter-spacing:-.7px}h1 span{color:var(--accent)}
+h2{font:600 23px Georgia,serif}small,label,p{color:var(--muted);font-size:13px}
 button,select,input{font:inherit;color:var(--fg);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 12px;max-width:100%}
 button,select{cursor:pointer}button:hover,select:hover{border-color:var(--accent)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:3px}
 #download{background:var(--accent);color:var(--ink);font-weight:650}
-nav{margin:0 0 16px;align-items:flex-end}label{flex:1;min-width:145px}label:first-child{flex:1.45}
-select{display:block;width:100%;margin-top:5px;font-size:14px}
-section{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:12px 0;overflow:hidden}
-.scroll{overflow:auto}canvas{display:block;width:100%}
-.notes, .tools{padding:16px 21px}.tools{justify-content:space-between}.notes p+p{margin-top:8px}
-table{width:100%;border-spacing:0;font:13px/1.45 ui-monospace,monospace;white-space:nowrap;font-variant-numeric:tabular-nums}
-td,th{text-align:right;border-top:1px solid var(--line);padding:11px 14px}
-th{color:var(--muted);font:500 13px system-ui}td:first-child,th:first-child{text-align:left;position:sticky;left:0;background:var(--panel)}
-td:nth-child(2),th:nth-child(2){text-align:left}td.pass{color:var(--ok)}td.fail{color:var(--accent)}
-details{padding:11px 22px;color:var(--muted);font-size:13px}summary{cursor:pointer}
-@media(max-width:700px){
- #matrix{display:none}#accessible summary{display:none}#accessible{padding:0}
- #readable th{white-space:normal;min-width:120px;font-size:12px}
- #readable th:first-child{min-width:115px;max-width:125px}
- #readable th,#readable td{padding:10px 7px}
- #readable tr:first-child th{color:var(--fg);font-weight:bold}
- #readable td{text-align:center}
+nav{margin:0 0 16px;align-items:flex-end}label{flex:1;min-width:145px}label:first-child{flex:1.55}
+select{display:block;width:100%;margin-top:5px;font-size:14px;text-overflow:ellipsis}
+section{background:var(--panel);border:1px solid var(--line);border-radius:16px;margin:14px 0}
+.title,.notes,.tools{padding:18px 22px}.notes p+p{margin-top:8px}
+table{width:100%;border-spacing:0;font-size:14px;font-variant-numeric:tabular-nums;table-layout:fixed;overflow-wrap:anywhere}
+th,td{text-align:center;padding:9px 7px}
+th{font-weight:500}th:first-child{text-align:left}
+#readable{padding:0 14px 15px}
+#readable table{border-spacing:5px 4px}
+#readable th:first-child{width:23%}
+#readable small{display:block;font-weight:400;line-height:1.45;margin-top:3px}
+#readable th[scope=colgroup]{font-weight:700;font-size:16px}
+#readable .effort{color:var(--accent);font-size:12px;letter-spacing:1px;font-weight:700;text-transform:uppercase;padding:2px 0 7px}
+#readable td{border-radius:6px;font-weight:650}
+#readable .total>*{font-weight:700;font-size:16px;color:var(--accent);padding-block:12px}
+#readable .total small{display:inline;font-size:13px;color:var(--muted);margin-left:7px}
+#readable .metric th{color:var(--muted)}
+#readable .metric:nth-child(even)>*{background:var(--pill);border-radius:6px}
+#readable table+table{border-top:1px solid var(--line);padding-top:12px;margin-top:12px}
+.divider{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:6px;padding:12px 0 4px;border-top:1px solid var(--line)}
+.divider b{font:600 19px Georgia,serif}
+#attempts{font-size:13px}
+#attempts th,#attempts td{text-align:right;border-top:1px solid var(--line);padding:11px 6px}
+#attempts :is(td,th):nth-child(-n+3){text-align:left}
+#attempts :is(td,th):first-child{width:15%;padding-left:16px}
+#attempts :is(td,th):nth-child(2){width:21%}
+#attempts :is(td,th):nth-child(3){width:13%}
+#attempts :is(td,th):last-child{padding-right:14px}
+#attempts th{color:var(--muted);font-size:12px}
+#attempts small{display:block;font-size:12px}
+#records tr:hover{background:var(--pill)}
+.pass{color:var(--ok)}.fail{color:var(--accent)}
+#empty{padding:15px 20px}
+@media(max-width:980px){
+ #attempts thead{display:none}
+ #attempts,#records{display:block}
+ #records tr{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid var(--line);padding:16px}
+ #attempts #records td{border:none;text-align:left;width:auto;padding:0}
+ #records td:nth-child(1){grid-column:span 2;font-size:15px;font-weight:650}
+ #records td:nth-child(2){grid-column:1/-1;grid-row:2}
+ #records td:nth-child(3){grid-column:3/5;justify-self:end}
+ #records td:nth-child(n+4)::before{content:attr(data-title);display:block;color:var(--muted);font-size:12px}
 }
-@media(max-width:650px){main{margin-top:14px}header{gap:7px}h1{font-size:22px}button{font-size:13px;padding:8px}nav{gap:8px}label:first-child{flex-basis:100%}.tools,.notes{padding:14px}input{width:100%}}
+@media(max-width:760px){
+ main{margin-top:14px}header{gap:9px}h1{font-size:22px}button{font-size:13px;padding:8px}nav{gap:8px}label:first-child{flex-basis:100%}
+ .tools,.notes,.title{padding:14px;gap:4px}input{width:100%;margin-top:7px}
+ h2{font-size:20px}
+ #readable{padding:0 5px 8px}#readable table{font-size:13px;border-spacing:3px}
+ #readable th:first-child{width:39%}#readable th,#readable td{padding:7px 3px}
+ #readable .total small{display:block;margin-left:0}#readable small{font-size:12px}
+ #readable th[scope=colgroup]{font-size:14px}
+}
+@media(max-width:480px){
+ header{justify-content:center}header div{display:flex;gap:6px}
+ nav label{min-width:120px}
+ #records tr{grid-template-columns:repeat(2,1fr)}
+ #records td:nth-child(1){grid-column:1}
+ #records td:nth-child(3){grid-column:2}
+}
 </style>
 </head>
 <body>
@@ -46,10 +86,12 @@ details{padding:11px 22px;color:var(--muted);font-size:13px}summary{cursor:point
 <label>Modelo y configuración<select id="model"><option value="all">Todos los modelos</option></select></label>
 <label>Razonamiento<select id="effort"><option value="all">Low y high</option><option>low</option><option>high</option></select></label>
 <label>Familia<select id="family"><option value="all">Todas las familias</option></select></label>
+<label id="batchLabel" hidden>Batería compatible<select id="batch"></select></label>
 </nav>
 <section>
-<div class="scroll"><canvas id="matrix" role="img" aria-label="Aciertos por familia y eficiencia. Tabla accesible a continuación."></canvas></div>
-<details id="accessible"><summary>Consultar como tabla</summary><div class="scroll"><table id="readable"></table></div></details>
+<div class="title"><h2>Aciertos por familia</h2><p id="caption"></p></div>
+<div id="readable"></div>
+<canvas id="matrix" hidden></canvas>
 </section>
 <section class="notes">
 <p id="source"></p>
@@ -58,21 +100,26 @@ details{padding:11px 22px;color:var(--muted);font-size:13px}summary{cursor:point
 </section>
 <section>
 <div class="tools"><h2 id="count"></h2><input id="search" type="search" aria-label="Buscar caso o resultado" placeholder="Buscar caso o resultado"></div>
-<div class="scroll"><table><thead><tr><th>Caso</th><th>Configuración</th><th>Veredicto</th><th>Tiempo · s</th><th>Salida · tok</th><th>GPU · Wh</th><th>Media · W</th><th>Pico · °C</th><th>VRAM · MiB</th><th>Uso · %</th></tr></thead><tbody id="records"></tbody></table></div>
+<table id="attempts"><thead><tr><th>Caso</th><th>Configuración</th><th>Veredicto</th><th>Tiempo · s</th><th>Salida · tok</th><th>GPU · Wh</th><th>Media · W</th><th>Pico · °C</th><th>VRAM · MiB</th><th>Uso · %</th></tr></thead><tbody id="records"></tbody></table><p id="empty" hidden>No hay intentos para esta búsqueda.</p>
 </section>
 </main>
 <script>
 "use strict";
-const {configs, categories, views} = __DATA__;
+const {configs, categories, views, links, current} = __DATA__;
 const byId = id => document.getElementById(id);
 const model = byId("model"), effort = byId("effort"), family = byId("family");
+if(links.length){
+ byId("batchLabel").hidden=links.length<2;
+ links.forEach(([file,title],i)=>byId("batch").add(new Option((i+1)+" · "+title,file,false,i===current)));
+ byId("batch").onchange=()=>location.assign(byId("batch").value);
+}
 const canvas = byId("matrix"), ctx = canvas.getContext("2d");
 const fmt = (v, places=0) => v == null ? "—" : v.toLocaleString("es-ES", {minimumFractionDigits:places,maximumFractionDigits:places});
 const tokens = (n, partial) => n ? (partial ? "≥" : "") + fmt(Math.floor(n)) : "—";
 const modelTitle = c => c.model==="qwen4"?"Qwen4":c.model==="nemochonk-nano"?"NemoChonk Nano":c.model;
 const label = c => c.label.replace(/^([a-f0-9]{8}) (.+)$/, "$2 · $1");
-const configName = c => [modelTitle(c), label(c), c.effort].join(" · ");
-for(let i=0;i<configs.length;i+=2) model.add(new Option(modelTitle(configs[i])+" · "+label(configs[i]),i/2));
+const configName = c => [modelTitle(c), label(c), c.date, c.effort].filter(Boolean).join(" · ");
+for(let i=0;i<configs.length;i+=2) model.add(new Option([modelTitle(configs[i]),label(configs[i]),configs[i].date].filter(Boolean).join(" · "),i/2));
 for(const [id,title] of Object.entries(categories)) if(views["all/all/"+id]) family.add(new Option(title,id));
 const view = () => views[[model.value,effort.value,family.value].join("/")];
 const families = () => [...family.options].slice(1).filter(o=>family.value==="all" || family.value===o.value);
@@ -87,15 +134,86 @@ const metrics = [
 function cell(tr,value,tag="td"){
  const el=document.createElement(tag);el.textContent=value;tr.append(el);return el;
 }
-function draw(){
- const selected=view(), groups=families(), n=selected.length;
+function heading(tr,value,scope="row"){
+ const el=cell(tr,value,"th"); el.scope=scope; return el;
+}
+function metadata(c){
+ return [label(c),c.date?.replaceAll("-","‑")].filter(Boolean).join(" · ");
+}
+function sub(el,value){
+ const line=document.createElement("small");line.textContent=value;el.append(line);
+}
+function telemetryNote(){
+ const timing=view().map(v=>configs[v.index].timing);
+ return timing.includes("reconstructed")?"GPU estimada con inicios reconstruidos":timing.some(Boolean)?"GPU estimada con Prometheus":"Sin telemetría de GPU";
+}
+const powerNote = v => v.paired ? "Energía comparable en "+v.paired+" de "+v.n+" casos" : "Sin muestras comunes de potencia";
+const caption = () => {
+ const n=view().length, tasks=view()[0].n;
+ return tasks+" problemas  ·  "+n+(n===1?" configuración":" configuraciones")+"  ·  "+tasks*n+" intentos";
+};
+function heat(wins,count){
+ const bucket=Math.floor(5*wins/count);
  const day=document.documentElement.classList.contains("day");
+ const palette=day?["#ded2ba","#d9c29f","#d4b383","#c79962","#89582e","#704c2d"]:["#413931","#564738","#735536","#845c36","#c79b65","#e0bd88"];
+ return [palette[bucket],(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16"];
+}
+function draw(){
+ const selected=view(), container=byId("readable");
+ container.replaceChildren();
+ byId("caption").textContent=caption();
+ const perTable=window.matchMedia("(max-width:760px)").matches?2:4;
+ for(let start=0;start<selected.length;start+=perTable){
+  const block=selected.slice(start,start+perTable);
+  const table=document.createElement("table");
+  container.append(table);
+  const head=table.createTHead(), header=head.insertRow(), levels=head.insertRow();
+  heading(header,"Modelo","col");heading(levels,"Razonamiento","col");
+  let previous=-1;
+  for(const v of block){
+   const c=configs[v.index], id=Math.floor(v.index/2);
+   if(previous===id) header.lastElementChild.colSpan++;
+   else{
+    const th=heading(header,modelTitle(c),"colgroup");
+    sub(th,metadata(c));
+   }
+   previous=id;
+   heading(levels,c.effort,"col").className="effort";
+  }
+  const body=table.createTBody();
+  for(const group of families()){
+   const tr=body.insertRow();heading(tr,group.text);
+   for(const v of block){
+    const subset=configs[v.index].cases.filter(r=>r.category===group.value);
+    const wins=subset.filter(r=>r.passed).length;
+    const td=cell(tr,wins+" / "+subset.length);
+    [td.style.backgroundColor,td.style.color]=heat(wins,subset.length);
+   }
+  }
+  const total=body.insertRow();total.className="total";heading(total,"Total");
+  for(const v of block)sub(cell(total,fmt(100*v.wins/v.n)+"%"),v.wins+" / "+v.n);
+  const section=heading(body.insertRow(),"","colgroup");
+  section.colSpan=block.length+1;
+  const title=document.createElement("div");title.className="divider";
+  const name=document.createElement("b");name.textContent="Eficiencia";title.append(name);
+  sub(title,powerNote(selected[0]));section.append(title);
+  for(const [title,format] of metrics){
+   const tr=body.insertRow();tr.className="metric";heading(tr,title);
+   for(const v of block)cell(tr,format(v));
+  }
+ }
+ const source=telemetryNote();
+ byId("source").textContent=source+". La matriz muestra aciertos sobre intentos. El tono más intenso indica mayor proporción de aciertos.";
+}
+function drawPNG(){
+ const selected=view(), groups=families(), n=selected.length;
  const css=getComputedStyle(document.documentElement);
  const color=k=>css.getPropertyValue("--"+k).trim();
  const W=Math.max(690,280+196*n), H=247+groups.length*44+metrics.length*34+80;
  const x0=252, col=(W-x0-22)/n, center=i=>x0+(i+.5)*col;
- canvas.width=W*2; canvas.height=H*2; canvas.style.minWidth=Math.min(W,235+155*n)+"px";
- ctx.scale(2,2);
+ const scale=Math.min(2,8192/W);
+ canvas.width=Math.ceil(W*scale); canvas.height=Math.ceil(H*scale);
+ ctx.scale(scale,scale);
  function rect(x,y,w,h,fill,r=0){
   ctx.fillStyle=fill;ctx.beginPath();ctx.roundRect(x,y,w,h,r);ctx.fill();
  }
@@ -107,59 +225,47 @@ function draw(){
  rect(0,0,W,H,color("panel"));
  text("Aciertos por familia",26,43,29,fg,600,"left",325,"Georgia");
  text("▦  BENCHMANCER",W-27,39,14,accent,700,"right");
- text(selected[0].n+" problemas  ·  "+n+(n===1?" configuración":" configuraciones")+"  ·  "+selected[0].n*n+" intentos",27,71,14,muted);
- byId("accessible").open=window.matchMedia("(max-width:700px)").matches;
- const readable=byId("readable");readable.replaceChildren();
- const header=readable.insertRow();cell(header,"Métrica","th");
+ text(caption(),27,71,14,muted);
  text("Modelo",27,112,14,muted);text("Cuantización y motor",27,135,13,muted);text("Razonamiento",27,157,13,muted);
  selected.forEach((v,i)=>{
-  const c=configs[v.index];cell(header,configName(c),"th");
+  const c=configs[v.index];
   text(modelTitle(c),center(i),112,18,fg,700,"center",col-12);
   text(label(c)||"Sin etiqueta",center(i),135,13,muted,500,"center",col-10);
-  text(c.effort.toUpperCase(),center(i),157,13,accent,700,"center");
+  text([c.effort.toUpperCase(),c.date].filter(Boolean).join(" · "),center(i),157,13,accent,700,"center");
  });
- const palette=day?["#ded2ba","#d9c29f","#d4b383","#c79962","#9d6c3e","#735031"]:["#413931","#564738","#735536","#9a7046","#c79b65","#e0bd88"];
  let y=174;
  for(const group of groups){
-  const tr=readable.insertRow();cell(tr,group.text,"th");
   text(group.text,27,y+25,15,fg,500,"left",214);
   selected.forEach((v,i)=>{
    const subset=configs[v.index].cases.filter(r=>r.category===group.value);
-   const wins=subset.filter(r=>r.passed).length, bucket=Math.floor(5*wins/subset.length);
-   rect(x0+i*col+3,y,col-6,39,palette[bucket],6);
-   const value=wins+" / "+subset.length;
-   text(value,center(i),y+26,17,(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16",700,"center");
-   const td=cell(tr,value);
-   td.style.background=palette[bucket];
-   td.style.color=(day?bucket>=4:bucket<4)?"#fff1d8":"#271e16";
+   const wins=subset.filter(r=>r.passed).length;
+   const [bg,ink]=heat(wins,subset.length);
+   rect(x0+i*col+3,y,col-6,39,bg,6);
+   text(wins+" / "+subset.length,center(i),y+26,17,ink,700,"center");
   });
   y+=44;
  }
- const total=readable.insertRow();cell(total,"Total","th");
  text("Total",27,y+28,18,fg,700);
  selected.forEach((v,i)=>{
   const value=fmt(100*v.wins/v.n)+"%  ·  "+v.wins+"/"+v.n;
-  text(value,center(i),y+29,17,accent,700,"center");cell(total,value);
+  text(value,center(i),y+29,17,accent,700,"center");
  });
  y+=53;
  rect(25,y-3,W-50,1,color("line"));
  text("Eficiencia",27,y+28,21,fg,600,"left",150,"Georgia");
- text("Energía comparable en "+selected[0].paired+" de "+selected[0].n+" casos",W-26,y+26,14,muted,500,"right");
+ text(powerNote(selected[0]),W-26,y+26,14,muted,500,"right");
  y+=42;
  metrics.forEach(([title,format],j)=>{
-  const tr=readable.insertRow();cell(tr,title,"th");
   if(j%2===0)rect(19,y,W-38,33,color("pill"),5);
   text(title,27,y+22,14,muted);
   selected.forEach((v,i)=>{
-   const value=format(v);cell(tr,value);
+   const value=format(v);
    text(value,center(i),y+22,15,fg,600,"center",col-8);
   });
   y+=34;
  });
- const timing=selected.map(v=>configs[v.index].timing);
- const source=timing.includes("reconstructed")?"GPU estimada con inicios reconstruidos":timing.some(Boolean)?"GPU estimada con Prometheus":"Sin telemetría de GPU";
+ const source=telemetryNote();
  text(source+"  ·  Costes con fallos incluidos  ·  ≥ mínimo registrado",27,y+31,13,muted);
- byId("source").textContent=source+". La matriz muestra aciertos sobre intentos. El tono más intenso indica mayor proporción de aciertos.";
 }
 function details(){
  const needle=byId("search").value.trim().toLowerCase();
@@ -168,11 +274,16 @@ function details(){
   const c=configs[v.index];
   for(const r of rows(c)){
    if(![r.name,r.status,configName(c)].join(" ").toLowerCase().includes(needle))continue;
-   const tr=tbody.insertRow();cell(tr,r.name);cell(tr,configName(c));
+   const tr=tbody.insertRow();cell(tr,r.name);
+   sub(cell(tr,modelTitle(c)+" · "+c.effort),metadata(c));
    cell(tr,r.status).className=r.passed?"pass":"fail";
-   for(const value of [fmt(r.seconds,2),tokens(r.tokens,r.partial),fmt(r.energy_wh,2),fmt(r.power_w,1),fmt(r.hotspot_c),fmt(r.vram_mib),fmt(r.busy_pct,1)])cell(tr,value);
+   for(const value of [fmt(r.seconds,2),tokens(r.tokens,r.partial),fmt(r.energy_wh,2),fmt(r.power_w,1),fmt(r.hotspot_c),fmt(r.vram_mib),fmt(r.busy_pct,1)]){
+    const td=cell(tr,value);
+    td.dataset.title=byId("attempts").tHead.rows[0].cells[td.cellIndex].textContent;
+   }
   }
  }
+ byId("empty").hidden=tbody.rows.length>0;
  byId("count").textContent="Intentos · "+tbody.rows.length;
 }
 for(const el of [model,effort,family])el.onchange=()=>{draw();details()};
@@ -182,12 +293,13 @@ byId("theme").onclick=()=>{
  byId("theme").textContent=light?"Modo noche":"Arena clara";draw();
 };
 byId("download").onclick=()=>{
+ drawPNG();
  const tag=model.value==="all" && configs.length>2?"comparativa":configs[view()[0].index].model;
  const link=document.createElement("a");
  link.download=["benchmancer",tag,effort.value,family.value].join("-").replace(/[^a-zA-Z0-9_-]/g,"_")+".png";
  link.href=canvas.toDataURL("image/png");link.click();
 };
-window.matchMedia("(max-width:700px)").addEventListener("change",draw);
+window.matchMedia("(max-width:760px)").addEventListener("change",draw);
 draw();details();
 </script>
 </body></html>

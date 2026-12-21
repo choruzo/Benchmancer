@@ -43,3 +43,24 @@ For previous runs without recorded starts, `--starts file.json` accepts a JSON o
 ## Automation
 
 [GitHub Actions](../.github/workflows/ci.yml) runs on pull requests, pushes to main and manual dispatch. The offline jobs exercise Python 3.10, 3.12 and 3.14, install the package, regenerate the Markdown report and build the HTML from the published fixtures. Download the `benchmancer-report` artifact from a successful run. Chrome also exercises filtering and exports one comparison and one single-model PNG to that artifact. A separate Docker job exercises the sandbox and the 50 pinned project controls. These jobs access public package, image and Git repositories. They need no inference API, GPU, private Prometheus instance or service credentials.
+
+## Publish results on GitHub Pages
+
+[Live results](https://choruzo.github.io/Benchmancer/) are built from the repository. No server, API key, model list or edit to a workflow is needed to add a model.
+
+1. Complete both reasoning levels on all 50 tasks. Use a distinct run folder under the ISO date. Include quantization and engine details in the original run label.
+2. Export locally, then optionally attach GPU aggregates. Review the metadata before committing. Everything committed to this repository is public.
+
+```bash
+dest=results/$(date +%F)/my-model-quant
+python3 -m benchmancer.export build-quality/a "$dest"
+# Optional, if Prometheus data is available
+python3 -m benchmancer.telemetry build-quality/a --config examples/r9700.json --out "$dest/telemetry.json"
+# Build into a fresh directory to inspect index.html before publishing
+python3 -m benchmancer.pages results --out build-quality/site-preview
+```
+
+3. Commit only the filtered `protocol.json`, `scores.jsonl` and optional `telemetry.json` in the run folder. Submit a pull request. CI builds the site and opens each generated page in offline Chrome. Incomplete matrices, unfiltered records or inconsistent telemetry block deployment. The original run is also checked separately as a fixed regression fixture.
+4. After the change reaches `main`, the CI workflow deploys only the generated HTML through the `github-pages` environment once all checks pass. To rebuild without another commit, dispatch Benchmancer CI on `main`. Publishing uses GitHub Actions as the Pages source. The old `gh-pages` branch is a historical snapshot.
+
+Each folder contributes a low/high pair. Runs with identical protocols (except model and label) and matching per-case fixture digests share one comparison. A different environment or changed inputs create a separate group accessible through the group selector. The most recent group opens first. A group can include multiple dates. Repeated runs remain separate and retain their date. Use a new label for repeated configurations on the same day so readers can distinguish them.

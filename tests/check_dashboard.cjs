@@ -13,7 +13,39 @@ const { chromium } = require("playwright");
     const page = await browser.newPage({ offline: true });
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
+    async function checkLayout() {
+      const expected = await page.locator("#model option").count() - 1;
+      assert.ok(expected > 0);
+      assert.equal(await page.locator("#records tr").count(), expected * 100);
+      for (const width of [320, 390, 768, 1024, 1440]) {
+        await page.setViewportSize({ width, height: 850 });
+        await page.waitForFunction(() => {
+          const columns = matchMedia("(max-width:760px)").matches ? 2 : 4;
+          return document.querySelectorAll("#readable table").length ===
+            Math.ceil((document.querySelector("#model").options.length - 1) * 2 / columns);
+        });
+        assert.equal(await page.locator("#readable .total td").count(), expected * 2);
+        const overflow = await page.evaluate(() => Array.from(
+          document.querySelectorAll("body,main,section,table,th,td,#readable")
+        ).filter(el => el.scrollWidth > el.clientWidth + 1).map(el => el.tagName));
+        assert.deepEqual(overflow, [], "overflow at " + width + "px: " + overflow);
+      }
+    }
+    if (fs.statSync(file).isDirectory()) {
+      const files = fs.readdirSync(file);
+      assert.ok(files.includes("index.html"));
+      for (const filename of files) {
+        assert.match(filename, /^(index|grupo-\d+)\.html$/);
+        await page.goto(pathToFileURL(path.join(file, filename)).href);
+        await checkLayout();
+        assert.equal(await page.locator("#batch option").count(), files.length);
+        assert.equal(await page.locator("#batch").inputValue(), filename);
+      }
+      assert.deepEqual(errors, []);
+      return;
+    }
     await page.goto(pathToFileURL(file).href);
+    await checkLayout();
     const capture = async () => {
       const ready = page.waitForEvent("download");
       await page.click("#download");
