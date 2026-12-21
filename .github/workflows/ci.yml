@@ -41,6 +41,16 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts --no-audit --no-fund playwright@1.56.1
           NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/check_dashboard.cjs "$RUNNER_TEMP/index.html"
+      - name: Build and verify all public comparisons
+        if: matrix.python == '3.12'
+        run: |
+          python -m benchmancer.pages results --out "$RUNNER_TEMP/public"
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" node tests/check_dashboard.cjs "$RUNNER_TEMP/public"
+      - name: Stage only generated HTML for Pages
+        if: matrix.python == '3.12' && github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/public
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: matrix.python == '3.12'
         with:
@@ -68,3 +78,19 @@ jobs:
           QUALITY_DOCKER_TESTS: '1'
           BENCHMANCER_PROJECT_TESTS: '1'
         run: python -m unittest tests.test_quality tests.test_controls -v
+
+  publish:
+    needs: [offline, controls]
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy validated dashboard
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

@@ -147,8 +147,13 @@ def comparisons(configs):
 
 
 def render(paths):
-    configs = dataset(paths)
+    return render_configs(dataset(paths))
+
+
+def render_configs(configs, links=(), current=0):
     payload = {
+        "links": links,
+        "current": current,
         "configs": configs,
         "categories": CATEGORIES,
         "views": comparisons(configs),
