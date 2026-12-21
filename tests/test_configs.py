@@ -226,6 +226,71 @@ class Analysis(unittest.TestCase):
                 configs.analyze(B50, index, root)
 
 
+def suite_manifest(name):
+    manifest = copy.deepcopy(B50)
+    for config in manifest["configurations"]:
+        config["metadata"]["suite"] = {"name": name, "version": 1, "digest": configs.suite_digest(name)}
+    return manifest
+
+
+class CodexRegressions(unittest.TestCase):
+    """Findings of the Codex review on #23: every advertised suite can be validated and analysed."""
+
+    def test_recovery_and_longctx_manifests_validate(self):
+        for name in ("recovery", "longctx", "contracts"):
+            self.assertEqual(validate(suite_manifest(name)), [], name)
+
+    def run_suite(self, name, rows_for):
+        manifest = suite_manifest(name)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            blocks = []
+            for block in plan(manifest):
+                path = f"{block['config']}-r{block['repeat']}.jsonl"
+                rows = rows_for(block["config"])
+                (root / path).write_text("".join(json.dumps(r) + "\n" for r in rows))
+                blocks.append(dict(block, path=path, incidents=[]))
+            index = {"suite": name, "plan_sha256": configs.plan_sha256(manifest), "blocks": blocks}
+            return configs.analyze(manifest, index, root)
+
+    def test_longctx_rows_as_emitted_are_analysable(self):
+        from benchmancer import longctx
+        from benchmancer.suites import Backend
+
+        def rows_for(config):
+            rows = []
+            for fixture in longctx.FIXTURES[:3]:
+                variant = longctx.make(fixture, "es", 30, None if not fixture.sweep else 0.5)
+                good = config != "no-reasoning" or fixture.id != "l01-codigo"
+
+                def transport(path, payload, v=variant, ok=good):
+                    if path == "/tokenize":
+                        return {"count": 500}
+                    answer = v.expected if ok else dict(v.expected, codigo="X")
+                    return {"choices": [{"message": {"content": json.dumps(answer)}, "finish_reason": "stop"}]}
+                row = longctx.attempt(variant, Backend(None, "m", {}, transport=transport), target=4096,
+                                      max_context=8192, context_source="props", reserve=512)
+                rows.append(longctx.public(row))
+            return rows
+        text = self.run_suite("longctx", rows_for)
+        self.assertIn("| reasoning | matched | base → no-reasoning | 6 | 4 | 2 | 0 | 0 |", text)
+
+    def test_recovery_rows_as_emitted_are_analysable(self):
+        from benchmancer import recovery
+        from benchmancer.suites import Backend
+        from tests.test_recovery import competent, model
+
+        def rows_for(config):
+            rows = []
+            for scenario in recovery.SCENARIOS[:2]:
+                backend = Backend(None, "m", {"temperature": 0})
+                backend.chat = model(competent(scenario))
+                rows.append(recovery.public(recovery.attempt(scenario, "strict", backend)))
+            return rows
+        text = self.run_suite("recovery", rows_for)
+        self.assertIn("| reasoning | matched | base → no-reasoning | 4 | 4 | 0 | 0 | 0 |", text)
+
+
 class Published(unittest.TestCase):
     def test_b50_analysis_is_reproducible(self):
         run = ROOT / "results/m10-b50/2026-12-21"

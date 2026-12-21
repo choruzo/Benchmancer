@@ -66,7 +66,7 @@ For each pair it reports these values over (case, repeat) pairs scored in both c
 
 With fewer than six discordant cases, it warns that the test has very little power. Incidents, thermal pauses and the highest recorded temperature are totalled per configuration. Outcomes during incidents stay in the analysis. Unscored rows count as missing, never as passes or failures.
 
-Supported suites are `contracts` (outcome per fixture and mode), `recovery` (completed per scenario and policy), `longctx` (pass per fixture, language, target and depth) and the original `matrix` (pass per case, with the effort fixed by the configuration).
+Every supported suite records `suite_sha256` in its rows, and the analysis checks it. Supported suites are `contracts` (outcome per fixture and mode), `recovery` (completed per scenario and policy), `longctx` (pass per fixture, language, target and depth) and the original `matrix` (pass per case, with the effort fixed by the configuration).
 
 ## Published validation run
 
