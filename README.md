@@ -4,7 +4,7 @@
 
 Benchmancer tests whether an LLM agent can finish a software task under a fixed budget. It runs **50 Spanish-language tasks** against pinned revisions of [boltons](https://github.com/mahmoud/boltons), [more-itertools](https://github.com/more-itertools/more-itertools) and [Click](https://github.com/pallets/click). Bring a Chat Completions server and use the same tasks across inference engines.
 
-**[Open the live results dashboard](https://choruzo.github.io/Benchmancer/)** · [Run guide in Spanish](docs/guide.es.md) · [Methodology](docs/methodology.md) · [Multidimensional scoring](docs/scoring.md) · [Published results](results/2026-12-21/README.md) · [All 50 verdicts](results/2026-12-21/final.md)
+**[Open the live results dashboard](https://choruzo.github.io/Benchmancer/)** · [Run guide in Spanish](docs/guide.es.md) · [Methodology](docs/methodology.md) · [Multidimensional scoring](docs/scoring.md) · [Opt-in suites](docs/methodology.md#opt-in-suites) · [Published results](results/2026-12-21/README.md) · [All 50 verdicts](results/2026-12-21/final.md)
 
 ## What gets scored
 

@@ -51,6 +51,14 @@ The strict verdict remains the primary score. Records also carry versioned dimen
 
 Public Python projects can be present in training data. The suite samples three repositories, covers selected tests and uses Spanish instructions. A single pass cannot establish a general ranking. A passing refactor may still allocate excessive memory. The pilot measures that risk separately.
 
+## Opt-in suites
+
+These suites are versioned separately and never change the 50-task scores or the pilot. Each writes its own JSONL file.
+
+| Suite | Measures | Protocol |
+|---|---|---|
+| `benchmancer.contracts` | Structured output and tool-call reliability, with syntax, schema and semantics graded separately | [contracts v1](contracts.md) |
+
 ## Direct API pilot
 
 This subset exercises planning, constrained design, assistance, delegation and recovery with a Chat Completions server. It uses no Docker, OpenCode or tokenizer route.
