@@ -12,6 +12,7 @@ from benchmancer import longcases as lc
 from benchmancer import longhttp as http
 from benchmancer import longreport as report
 from benchmancer import longserve as ls
+from benchmancer.verify_longserve import verify
 
 from tests.test_longcases import Codec, fixtures
 from tests.test_longhttp import DONE, event, final
@@ -99,6 +100,15 @@ class PlanTests(unittest.TestCase):
         self.assertIsNone(ls._server_stats(before, after, 2)["expert_upload_mib"])
         self.assertEqual(ls._server_stats(before, after, 1)["history"], "contaminated")
 
+    def test_receipt_fairness_is_stable_across_python_versions(self):
+        # Rates 1, 1/2, 1/3 and 1/4 expose a change to float sum() in 3.12.
+        group = dict(id="w", status="complete", sessions=4, cache="observe")
+        rows = [dict(rid=str(i), status="ok", submitted=True, start_ns=0, end_ns=i*10**9,
+                     usage={"completion_tokens": 1}, timings={}, cache_expected=True,
+                     score={"passed": True}) for i in range(1, 5)]
+        result = report.group_metrics(group, rows, [], [], None)
+        self.assertEqual(result["jain"], 0.7621951219512196)
+
     def test_disconnect_and_interference(self):
         wave = ls.Wave(id="c", window=8192, depth=50, seed=7, family="lookup",
                        sessions=2, cache="observe", cancel="decode")
@@ -134,7 +144,7 @@ class PlanTests(unittest.TestCase):
 
     def test_run_report_and_negative_controls(self):
         class Fake(Codec):
-            options = {}
+            options = dict(model="m", temperature=0, reasoning_effort="none", loop_guard=False)
             suffix = []
             count = 0
 
@@ -179,7 +189,26 @@ class PlanTests(unittest.TestCase):
                 ls.main(args)
                 with self.assertRaises(FileExistsError):
                     ls.main(args)
+            inputs = (out, root / "corpus", root / "plan", "m", "mock")
+            receipt = verify(*inputs)
+            self.assertEqual(receipt["status_counts"], {"ok": 4, "truncated": 1})
+            self.assertEqual(receipt["group_status_counts"], {"complete": 3, "cache_mismatch": 1, "context_limit": 1})
+            self.assertEqual((receipt["valid_groups"], receipt["planned_requests"], receipt["submitted"]), (2, 6, 5))
+            self.assertEqual((receipt["individual_passed"], receipt["passed"]), (3, 3))
+            self.assertEqual(receipt, verify(*inputs))
+            manifest = out / "manifest.json"
+            original = manifest.read_bytes()
+            for field in ("version", "benchmancer_base", "corpus_sha256", "inventory", "plan",
+                          "modules", "profile", "request"):
+                changed = json.loads(original)
+                changed[field] = "changed"
+                manifest.write_text(json.dumps(changed))
+                with self.subTest(field=field), self.assertRaisesRegex(ValueError, "mismatched " + field):
+                    verify(*inputs)
+            manifest.write_bytes(original)
+            self.check_receipt(inputs, receipt)
             summary = report.summarize(out)
+            self.assertEqual(receipt["report_sha256"], lc.sha(lc.canonical(summary)))
             self.assertEqual([g["status"] for g in summary["groups"]],
                              ["complete", "cache_mismatch", "context_limit", "complete", "complete"])
             self.assertEqual(summary["groups"][3]["load"], "burst")
@@ -214,6 +243,65 @@ class PlanTests(unittest.TestCase):
                 f.write((out/"requests.jsonl").read_text().splitlines()[0] + "\n")
             with self.assertRaisesRegex(ValueError, "duplicate rid"):
                 report.summarize(out)
+
+    def check_receipt(self, inputs, receipt):
+        out, corpus, *_ = inputs
+        manifest = out / "manifest.json"
+        saved = manifest.read_bytes()
+        for invalid, error in (([], "run manifest"), (dict(json.loads(saved), health=None), "health model")):
+            manifest.write_text(json.dumps(invalid))
+            with self.assertRaisesRegex(ValueError, error):
+                verify(*inputs)
+        for health, error in (({"model": "other"}, "health model"), ({"ready": False}, "not ready")):
+            broken = json.loads(saved)
+            broken["health"].update(health)
+            manifest.write_text(json.dumps(broken))
+            with self.assertRaisesRegex(ValueError, error):
+                verify(*inputs)
+        manifest.write_bytes(saved)
+        raw = corpus.read_bytes()
+        corpus.write_bytes(raw + b"\n")
+        with self.assertRaisesRegex(ValueError, "corpus digest"):
+            verify(*inputs)
+        corpus.write_bytes(raw)
+        moved = out.rename(out.with_name("another-name"))
+        with self.assertRaisesRegex(ValueError, "run ID"):
+            verify(moved, *inputs[1:])
+        moved.rename(out)
+        groups = out / "groups.jsonl"
+        raw = groups.read_bytes()
+        # Drop the entire unsent group. It has no dangling cases or requests.
+        groups.write_bytes(b"".join(line for line in raw.splitlines(True) if json.loads(line)["id"] != "c"))
+        with self.assertRaisesRegex(ValueError, "incomplete collection"):
+            verify(*inputs)
+        groups.write_bytes(raw)
+        cases = out / "cases.jsonl"
+        raw = cases.read_bytes()
+        first, rest = raw.split(b"\n", 1)
+        for key, bad, error in (("sources", [["unknown", 1]], "source order"),
+                                ("expected", {"key": "other"}, "answer key"),
+                                ("tokens_sha256", "-", "render digest")):
+            cases.write_bytes(json.dumps({**json.loads(first), key: bad}).encode() + b"\n" + rest)
+            with self.assertRaisesRegex(ValueError, error):
+                verify(*inputs)
+        cases.write_bytes(raw)
+        manifest.write_text(json.dumps(dict(json.loads(saved), sensors={"interval_s": .1})))
+        with self.assertRaises(FileNotFoundError):
+            verify(*inputs)
+        samples, activity = out / "resource-samples.jsonl", out / "activity.jsonl"
+        samples.write_text('{"ns":0}\n')
+        activity.write_text("")
+        with_samples = verify(*inputs)
+        self.assertIn(activity.name, with_samples["files"])
+        self.assertIn(samples.name, with_samples["files"])
+        samples.write_text('{"ns":1}\n')
+        self.assertNotEqual(with_samples["recorded_sha256"], verify(*inputs)["recorded_sha256"])
+        manifest.write_bytes(saved)
+        with self.assertRaisesRegex(ValueError, "unexpected sensor"):
+            verify(*inputs)
+        samples.unlink()
+        activity.unlink()
+        self.assertEqual(receipt, verify(*inputs))
 
 
 if __name__ == "__main__":
