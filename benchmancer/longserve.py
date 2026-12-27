@@ -10,7 +10,7 @@ import platform
 import threading
 import time
 from contextlib import ExitStack
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -123,6 +123,7 @@ class RunState:
     previous: list | None = None
     offset: int | None = None
     transcript: str | None = None
+    receipts: set[str] = field(default_factory=set)
 
 
 def _snapshot(client, model):
@@ -187,13 +188,16 @@ def execute(wave, client, renderer, files, run_id, state):
         futures = [pool.submit(client.stream, item, rid, barrier, wave.cancel if i == 0 else None,
                                i * wave.stagger_ms) for i, (rid, item) in enumerate(zip(rids, prepared))]
         results = [f.result() for f in futures]
+    state.receipts.update(item.meta["expected"]["receipt"] for item in prepared
+                          if "receipt" in item.meta["expected"])
     failed = []
     for case, item, (row, events) in zip(cases, prepared, results):
         _write(files["events"], dict(rid=row["rid"], events=events))
         cached = row["timings"].get("cache_n")
         ok = wave.cache == "observe" or (type(cached) is int and (
             (wave.cache == "cold" and cached == 0) or (wave.cache == "warm" and cached >= 0.8 * item.meta["prompt_n"])))
-        score = grade(row["text"], item.meta["expected"], [c.canary for c in cases if c != case],
+        expected = item.meta["expected"]
+        score = grade(row["text"], expected, state.receipts - {expected.get("receipt")},
                       explain=case.family == "diagnose")
         score.update(passed=bool(score["strict"] and row["status"] == "ok" and ok))
         row.update(group=wave.id, session=case.session, cache_expected=ok, score=score,

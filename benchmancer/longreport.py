@@ -227,7 +227,8 @@ def summarize(directory):
                     raise ValueError("different source offsets in edit pair")
         score = grade(row["text"], case["expected"], canaries - {case["expected"].get("receipt")},
                       explain=case["family"] == "diagnose")
-        if score["foreign_canary"] or any(row["score"][k] != v for k, v in score.items()):
+        if (any(row["score"][k] != v for k, v in score.items())
+                or (score["foreign_canary"] and groups[row["group"]]["status"] == "complete")):
             raise ValueError(f"foreign canary or inconsistent score for {rid}")
         policy = groups[row["group"]]["cache"]
         cache_n = row["timings"].get("cache_n")
