@@ -156,7 +156,12 @@ class PlanTests(unittest.TestCase):
                 with lock:
                     self.count += 1
                 row, events = dict(rid=rid, status="ok", case_id=case.meta["case_id"], start_ns=0), []
-                body = event({"content": lc.canonical(case.meta["expected"])})
+                answer = case.meta["expected"]
+                if "/leak/" in rid:
+                    answer = dict(answer, receipt=self.previous_receipt)
+                if "/first/" in rid:
+                    self.previous_receipt = answer["receipt"]
+                body = event({"content": lc.canonical(answer)})
                 finish = "length" if "/cut/" in rid else "stop"
                 http.consume(io.BytesIO(body + final(p=len(case.tokens), finish=finish) + DONE), row, events,
                              clock=iter((1, 2, 3)).__next__)
@@ -179,6 +184,18 @@ class PlanTests(unittest.TestCase):
                 ls.main(args)
                 with self.assertRaises(FileExistsError):
                     ls.main(args)
+            pair = dict(spec, family="handoff", shared=True, window=16384, depth=25)
+            leak = root / "leak-run"
+            leak_plan = root / "leak-plan"
+            leak_plan.write_text(json.dumps([dict(pair, id="first"), dict(pair, id="leak", turn=1)]))
+            leak_args = [str(leak) if a == str(out) else str(leak_plan) if a == str(root/"plan") else a
+                         for a in args]
+            with patch.object(ls, "Client", Fake), patch("sys.stdout", new=io.StringIO()):
+                with self.assertRaisesRegex(RuntimeError, "foreign_canary"):
+                    ls.main(leak_args)
+            failed = report.summarize(leak)["groups"][-1]
+            self.assertEqual(failed["status"], "foreign_canary")
+            self.assertFalse(failed["valid"])
             summary = report.summarize(out)
             self.assertEqual([g["status"] for g in summary["groups"]],
                              ["complete", "cache_mismatch", "context_limit", "complete", "complete"])
