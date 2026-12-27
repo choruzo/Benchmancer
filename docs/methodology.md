@@ -53,7 +53,7 @@ Public Python projects can be present in training data. The suite samples three 
 
 ## Opt-in suites
 
-These suites are versioned separately and never change the 50-task scores or the pilot. Each writes its own JSONL file.
+These suites are versioned separately and never change the 50-task scores or the pilot. Each keeps its own records.
 
 | Suite | Measures | Protocol |
 |---|---|---|
@@ -63,6 +63,14 @@ These suites are versioned separately and never change the 50-task scores or the
 | `benchmancer.longctx` | Retrieval, calculation and instruction retention as context grows, in matched Spanish and English | [longctx v1](longctx.md) |
 | `benchmancer.longserve` | Exact rendered lengths, concurrent sessions, SSE timing, quality and optional Linux resource traces on Tintero | [LongServe v1](longserve.md) |
 | `benchmancer.configs` | Matrix manifests for quantization, KV cache, MTP and reasoning, with matched-comparison validation and paired analysis | [configs v1](configs.md) |
+
+LongServe records a manifest and four JSONL files, plus two files when sampling is
+enabled. A wave is one scheduled group of sessions. Report planned requests, actual
+submissions, valid waves and graded successes separately. Keep repeated seeds,
+shared histories and follow-up turns together when comparing configurations.
+The [ten-request example](../examples/longserve-smoke.json) exercises collection and
+[offline verification](longserve.md#check-a-closed-collection). It is too small to
+establish a quality threshold or a service latency percentile.
 
 ## Direct API pilot
 

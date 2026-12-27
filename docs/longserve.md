@@ -4,33 +4,76 @@
 
 Use this opt-in suite to test a **dedicated local Tintero server**. It makes real Chat Completions requests, including concurrent generations. It uses Python 3.10+ and the standard library. The [longctx v1](longctx.md) fixtures and scoring remain independent.
 
-## Reproduce a run
+## Install and check offline
 
-For an offline check, run `python3 -m unittest discover -s tests -p test_longserve.py`.
-The example below schedules ten generation requests. Use a disposable evaluation instance with
-no other traffic. Collect only after reviewing the model, capacity and isolation of
-that instance. Keep the output directory private.
+Start in the root of a clean Benchmancer checkout. Place a full
+[Tintero](https://github.com/GodGMN/tintero) clone at `../tintero` or adjust
+`tintero` below. Use Git and Python 3.10+ with `venv` and pip. Building the wheel
+may download build tools. With a wheel already available, copy it into the empty
+`wheels` directory instead of running `pip wheel`. Keep both checkouts for the
+corpus generator and the examples. The wheel alone omits the Git history.
 
-The Git checkouts need to contain Tintero `75685722ab624018623816ef73cbcace7918d094` and Benchmancer `1c33903272d459e685135d280851744678f947d9`. The generator reads blobs from those objects, so uncommitted code and local documents never enter the corpus. Run from the Benchmancer checkout.
+Run these blocks in the same Bash session. Use a fresh private workspace for each
+collection. The two `git cat-file` checks look for the public commits used as
+**corpus inputs**. Keep the current collector checked out.
 
 ```bash
-mkdir -p build-quality
-python3 -m benchmancer.longserve corpus --tintero ../tintero --out build-quality/sources.json
-cat > build-quality/plan.json <<'JSON'
-[
-  {"id":"start","split":"pilot","block":"startup","seed":17,"window":8192,"family":"lookup","depth":5},
-  {"id":"cold","seed":880,"window":16384,"family":"join","depth":75,"lang":"es"},
-  {"id":"wave","seed":31,"window":32768,"family":"handoff","depth":25,"sessions":4,"shared":true,"cache":"observe"},
-  {"id":"turn","seed":31,"window":32768,"family":"handoff","depth":25,"sessions":4,"shared":true,"turn":1,"cache":"observe"}
-]
-JSON
-python3 -m benchmancer.longserve run --url http://127.0.0.1:18763 --model qwen4 \
-  --corpus build-quality/sources.json --plan build-quality/plan.json \
-  --profile q8-mtp3 --out build-quality/run-01
-python3 -m benchmancer.longserve report build-quality/run-01 --out build-quality/run-01/summary.json
+umask 077
+bench=$(pwd -P)
+tintero=$(cd ../tintero && pwd -P)
+git -C "$bench" cat-file -e '1c33903272d459e685135d280851744678f947d9^{commit}'
+git -C "$tintero" cat-file -e '75685722ab624018623816ef73cbcace7918d094^{commit}'
+work=$(mktemp -d)
+printf 'Private workspace %s\n' "$work"
+python3 -m venv "$work/venv"
+py="$work/venv/bin/python"
+mkdir "$work/wheels"
+"$py" -I -m pip wheel --no-deps --wheel-dir "$work/wheels" "$bench"
+"$py" -I -m pip install --no-index --no-deps "$work"/wheels/benchmancer-*.whl
+"$py" -I -m pip check
+git -C "$bench" rev-parse HEAD > "$work/collector-commit.txt"
+cp "$bench/examples/longserve-smoke.json" "$work/plan.json"
+"$py" -I -m benchmancer.longserve corpus --tintero "$tintero" \
+  --benchmancer "$bench" --out "$work/sources.json"
+"$py" -I "$bench/examples/longserve_offline.py" \
+  --corpus "$work/sources.json" --plan "$work/plan.json"
 ```
 
-Set the URL, model and profile to match your instance. Use the root URL without `/v1`. The collector only connects to loopback, sends no credentials and performs no redirects or automatic retries. Use `--effort low` for Glimmer. The default `none` uses Inkling's two native text markers when the API omits them from `/tokenize`. The collector resolves the IDs from that tokenizer and records them. Disable tool execution on the benchmark server. The corpus contains quoted source code. Never evaluate generated commands.
+Expect 6,736 sections, four waves, ten planned requests and a separate test edit
+at byte 8,192. The [example](../examples/longserve_offline.py) checks duplicate
+JSON keys and uses a synthetic byte tokenizer. See the [case guide](longserve-cases.md)
+for the corpus digest and real tokenizer requirements. Stop here for an offline check.
+
+## Collect on a dedicated instance
+
+The [sample plan](../examples/longserve-smoke.json) schedules a pilot, a Spanish
+join and two related four-session waves. The last two observe cache use without
+requiring a hit. Allow 32,768 positions including output. Fewer than four serving
+slots will introduce queueing. Use a disposable local instance with no other traffic.
+Disable tool execution. The corpus quotes source code. Never execute generated commands.
+
+Set the root URL (without `/v1`), model ID and profile label to match the instance.
+The label records the configuration and has no effect on server settings. For Glimmer,
+set `effort=low` in both collection and verification. With `effort=none` the collector
+resolves Inkling's two native text markers from the tokenizer if the API omits them.
+It connects only to loopback, sends no credentials and performs no redirects or
+automatic retries. If authentication is required, stop and use an isolated test
+instance that supports this protocol. Leave production authentication in place.
+
+```bash
+url=http://127.0.0.1:18763
+model=qwen4
+profile=q8-mtp3
+effort=none
+"$py" -I -m benchmancer.longserve run --url "$url" --model "$model" \
+  --corpus "$work/sources.json" --plan "$work/plan.json" \
+  --profile "$profile" --effort "$effort" --no-probe --out "$work/run-01"
+"$py" -I -m benchmancer.longserve report "$work/run-01" --out "$work/summary.json"
+```
+
+This example disables host sampling. Preserve the workspace in private storage
+before the temporary directory expires. Keep the collector revision, wheel, Python
+version and server configuration with the plan. A new run has new timings.
 
 Keep the corpus local. Its sources include both repositories' documentation, test files and code. Respect their original licenses. The corpus file contains line ranges, original blob IDs, cleaned excerpts, verified facts and the SHA-256 of each filtered Git inventory. The manifest identifies the exact corpus and collector files. Use a fresh destination for each collection. After a failure, retain the partial run and use a new run ID. Restart an interrupted edit or handoff pair with its first wave. A second turn needs its original in the same run.
 
@@ -107,10 +150,20 @@ VRAM is device-wide. Summed process-tree RSS can count shared pages more than on
 Keep the original plan, frozen corpus and version of the collector separately.
 Use the same model identifier, profile label and effort level as in the run.
 
-```sh
-python3 -m benchmancer.verify_longserve build-quality/run-01 \
-  --corpus build-quality/sources.json --plan build-quality/plan.json \
-  --model qwen4 --profile q8-mtp3 > build-quality/receipt-01.json
+These commands use the [collection settings above](#collect-on-a-dedicated-instance).
+The server can be offline. Preserve the first receipt before checking it again.
+
+```bash
+verify_collection() {
+  "$py" -I -m benchmancer.verify_longserve "$work/run-01" \
+    --corpus "$work/sources.json" --plan "$work/plan.json" \
+    --model "$model" --profile "$profile" --effort "$effort"
+}
+( set -C
+  verify_collection > "$work/receipt-01.json" &&
+  verify_collection > "$work/recheck-01.json" &&
+  cmp "$work/receipt-01.json" "$work/recheck-01.json"
+)
 ```
 
 Keep the original directory name when moving a collection. The name is its run ID
@@ -141,5 +194,5 @@ can otherwise disagree in the last bits of the same captured wave and produce
 different report digests. The analysis module is also part of the recorded module
 set. Use the matching collector for earlier runs and never rewrite their manifests.
 
-Run `python3 -m unittest discover -s tests -p test_longserve.py` to exercise
-receipt reproduction and negative controls offline.
+From the repository root, run `python3 -m unittest discover -s tests -p test_longserve.py`
+to exercise receipt reproduction and negative controls offline.

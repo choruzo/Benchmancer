@@ -4,10 +4,18 @@ Use Python 3.10+ and the local [case](longserve-cases.md), [HTTP](longserve-http
 and [sampling](longserve-sensors.md) modules. The report opens files for reading
 only. It makes no requests and never loads a model.
 
+From a checkout, run `python3 -m unittest discover -s tests -p test_longreport.py`.
+With the installed package and the `py` and `work` variables from the
+[collection example](longserve.md#collect-on-a-dedicated-instance), write a new
+summary outside the raw directory.
+
 ```sh
-python3 -m unittest discover -s tests -p test_longreport.py
-python3 -c 'from benchmancer.longreport import summarize; print(summarize("run-01")["status_counts"])'
+"$py" -I -m benchmancer.longserve report "$work/run-01" --out "$work/recomputed.json"
+cmp "$work/summary.json" "$work/recomputed.json"
 ```
+
+Use the [receipt verifier](longserve.md#check-a-closed-collection) to check the
+collection against the original plan, corpus and run settings.
 
 ## Input contract
 

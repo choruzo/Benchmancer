@@ -2,6 +2,29 @@
 
 El piloto mide qué tareas termina una configuración concreta de inferencia con un presupuesto fijo. Una configuración incluye modelo, cuantización, plantilla, esfuerzo de razonamiento, herramientas, motor y límites. La paridad de tokens sirve para detectar cambios entre implementaciones de un mismo modelo. Entre modelos distintos comparamos el resultado de la tarea.
 
+## Probar LongServe sin cargar un modelo
+
+[LongServe v1](longserve.md) mide recuperación de información, latencia y concurrencia
+en un servidor Tintero dedicado. Es opcional y conserva la puntuación de las 50 tareas.
+Desde la raíz del repositorio, con Python 3.10 o posterior, puedes comprobar los
+casos, el cliente local, los sensores simulados, los informes y los recibos.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_long*.py'
+```
+
+El patrón incluye también la batería independiente [longctx](longctx.md).
+La [instalación limpia](longserve.md#install-and-check-offline) usa dos clones
+con historial completo. El [ejemplo sin servidor](../examples/longserve_offline.py)
+comprueba las 6.736 secciones del corpus y el punto de edición con un tokenizador
+sintético. Solo el paso `run` envía el [plan de ejemplo](../examples/longserve-smoke.json)
+al servidor de evaluación. Requiere una instancia aislada que admita 32.768 posiciones.
+
+El plan programa cuatro grupos de 1, 1, 4 y 4 solicitudes. Comprueba cuántas llegaron,
+cuántos grupos fueron válidos y cuántas respuestas acertaron. Un recibo reproducible
+puede corresponder a diez respuestas incorrectas. Guarda el plan, el corpus y el
+recibo por separado. Mantén en privado las respuestas, claves y trazas de cada sesión.
+
 ## Batería de 50 problemas reales
 
 Son 50 revisiones diferentes de [boltons](https://github.com/mahmoud/boltons) (21), [more-itertools](https://github.com/more-itertools/more-itertools) (16) y [Click](https://github.com/pallets/click) (13). Los enunciados en español se han redactado a partir de cambios públicos. Los tres problemas del piloto cuentan una vez. Los otros 47 se describen en [projects.json](../benchmancer/projects.json). Los 15 ejercicios de operación usan herramientas controladas sobre datos reales. Las decisiones de despliegue son simuladas.

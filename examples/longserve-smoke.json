@@ -1,0 +1,6 @@
+[
+  {"id":"start","split":"pilot","block":"startup","seed":17,"window":8192,"family":"lookup","depth":5},
+  {"id":"cold","seed":880,"window":16384,"family":"join","depth":75,"lang":"es"},
+  {"id":"wave","seed":31,"window":32768,"family":"handoff","depth":25,"sessions":4,"shared":true,"cache":"observe"},
+  {"id":"turn","seed":31,"window":32768,"family":"handoff","depth":25,"sessions":4,"shared":true,"turn":1,"cache":"observe"}
+]

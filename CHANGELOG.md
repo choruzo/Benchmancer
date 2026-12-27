@@ -1,0 +1,29 @@
+# Changelog
+
+## Unreleased
+
+### LongServe v1
+
+LongServe is an optional suite for a dedicated local Tintero instance. The existing
+50-task evaluation, published runs and standalone `longctx` suite remain unchanged.
+LongServe uses Python 3.10+ and the standard library. Git supplies the pinned corpus.
+
+- [#24](https://github.com/choruzo/Benchmancer/pull/24) adds a reproducible corpus,
+  bilingual cases, exact edit boundaries and separate strict and content scores.
+- [#25](https://github.com/choruzo/Benchmancer/pull/25) adds optional Linux host,
+  process and AMDGPU sampling with coverage checks for energy estimates.
+- [#26](https://github.com/choruzo/Benchmancer/pull/26) validates streaming replies
+  and records cancellations on a loopback Tintero server.
+- [#27](https://github.com/choruzo/Benchmancer/pull/27) rebuilds request and wave
+  metrics offline, preserving failed and missing work.
+- [#28](https://github.com/choruzo/Benchmancer/pull/28) runs concurrent plans, checks
+  shared history and detects private receipts from other sessions or earlier waves.
+- [#29](https://github.com/choruzo/Benchmancer/pull/29) verifies a closed collection
+  against its recorded inputs and emits a reproducible receipt. Stable summation
+  keeps the fairness calculation consistent across Python versions.
+
+See the [installation and collection guide](docs/longserve.md), [offline example](examples/longserve_offline.py)
+and [ten-request plan](examples/longserve-smoke.json). Store the exact collector,
+plan, corpus and original run together in private storage. A receipt records integrity
+and counts. Check the scores and completion counts separately. Use the matching collector
+when reviewing earlier runs.

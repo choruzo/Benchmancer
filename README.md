@@ -61,6 +61,27 @@ python3 -m benchmancer.dashboard results/2026-12-21/{qwen4,nemochonk-nano} --out
 
 The dashboard relates successful delivery to time, output tokens and estimated GPU energy. The historical data supports energy comparisons on 18 common coding cases. New runs can attach optional GPU aggregates from Prometheus without putting monitoring credentials or raw samples in the reports. GitHub Actions also generates a downloadable report artifact without contacting a model or monitoring server.
 
+## Check long-context serving with LongServe
+
+[LongServe v1](docs/longserve.md) measures answer accuracy, time to first output and
+throughput across concurrent sessions on a dedicated local Tintero instance. It is
+optional and leaves the 50-task score unchanged. For standalone retrieval tests,
+see [longctx](docs/longctx.md).
+
+Start from the repository root with Python 3.10+ and run the offline checks.
+They use synthetic data and local test servers. No weights or GPU are required.
+
+```sh
+python3 -m unittest discover -s tests -p 'test_long*.py'
+```
+
+Follow the [clean installation guide](docs/longserve.md#install-and-check-offline)
+to build the pinned corpus and try the [offline example](examples/longserve_offline.py).
+The [sample plan](examples/longserve-smoke.json) schedules ten requests in four
+waves. Only the `run` command contacts the evaluation server. Keep raw runs private
+and [verify a closed collection](docs/longserve.md#check-a-closed-collection) before
+sharing aggregate results. See the [changelog](CHANGELOG.md) for recent changes.
+
 ## Evaluate a model
 
 Use an isolated Linux host, a non-root account with local Docker access, Git and a standalone Linux OpenCode binary on `PATH`. Initial setup downloads the image dependencies and public repositories. Use a trusted endpoint that supports tools, streaming and `reasoning_effort` at both `low` and `high`. Supply the server root without `/v1`. Set `QUALITY_API_KEY` in the host environment if authentication is required.

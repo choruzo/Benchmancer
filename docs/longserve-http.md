@@ -1,7 +1,7 @@
 # LongServe HTTP client
 
 This module uses the [case renderer](longserve-cases.md) and the standard library.
-Run the parser and loopback tests without a model or a running Tintero instance.
+Run the parser and loopback tests from the repository root without a model or a running Tintero instance.
 
 ```sh
 python3 -m unittest discover -s tests -p test_longhttp.py

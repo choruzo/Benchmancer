@@ -2,7 +2,8 @@
 
 [longprobe.py](../benchmancer/longprobe.py) is an optional Linux sampler. Importing it starts no
 threads. It reads counters without changing clocks, power limits or device settings. Supply a
-client for a dedicated local server. Run the synthetic tests without a GPU or a server with
+client for a dedicated local server. Run the synthetic tests from the repository root.
+They require neither a GPU nor a server.
 
 ```sh
 python3 -m unittest discover -s tests -p test_longprobe.py

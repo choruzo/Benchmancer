@@ -4,14 +4,17 @@ This library builds cases and grades text offline. It needs Python 3.10+ and Git
 Use local clones containing the complete public objects for
 [Tintero](https://github.com/GodGMN/tintero/tree/75685722ab624018623816ef73cbcace7918d094)
 and [Benchmancer](https://github.com/choruzo/Benchmancer/tree/1c33903272d459e685135d280851744678f947d9).
-Run from the Benchmancer repository with Tintero in an adjacent directory.
+For a synthetic test from the root of the Benchmancer repository, run
+`python3 -m unittest discover -s tests -p test_longcases.py`. To use the public
+corpus, follow [installation and corpus creation](longserve.md#install-and-check-offline).
+The following command uses the same shell variables. It reads the saved corpus
+and plan without starting a server.
 
 ```sh
-python3 -m unittest discover -s tests -p test_longcases.py
-python3 -c 'from benchmancer.longcases import freeze; print(freeze("../tintero", ".", "corpus.json"))'
+"$py" -I "$bench/examples/longserve_offline.py" --corpus "$work/sources.json" --plan "$work/plan.json"
 ```
 
-The output path must be new. Git supplies the blobs at the two pinned revisions, ignoring
+The `corpus` command requires a new output file. Git supplies the blobs at the two pinned revisions, ignoring
 checkout edits and replacement objects. The canonical UTF-8 file has 6,736 sections.
 Both creation and loading check its SHA-256 against
 `3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499`.
@@ -21,19 +24,13 @@ Keep the corpus and generated prompts local. Share the source inventory and dige
 
 ## Rendering
 
-Pass `Corpus("corpus.json")` and a tokenizer adapter to `Renderer`. The adapter supplies
+The [offline example](../examples/longserve_offline.py) renders a two-turn edit.
+It models each UTF-8 byte as one token and checks for exactly 8,192 shared IDs.
+The [collector](longserve.md#collect-on-a-dedicated-instance) uses the server
+tokenizer for measured lengths. If you write your own adapter, pass the loaded
+`Corpus` and adapter to `Renderer`. The adapter supplies
 `text(str) -> list[int]`, `decode(list[int]) -> str` and `chat(messages) -> list[int]`
-with the actual template and generation prompt. For example, with such a `codec` in scope:
-
-```python
-from benchmancer.longcases import Case, Corpus, Renderer, common_tokens, grade
-
-renderer = Renderer(Corpus("corpus.json"), codec)
-pair = [renderer.prepare(Case("edit", 38, 52, turn=i), 16384, boundary=8192)
-        for i in (0, 1)]
-assert common_tokens(pair[0].tokens, pair[1].tokens) == 8192
-print(grade('{"key":"UNKNOWN"}', {"key": "UNKNOWN"}))
-```
+with the actual template and generation prompt.
 
 - Prompt length includes the template. The default generation reserve is 512 tokens.
   Every evidence anchor must be unique and fall within one percentage point of its
