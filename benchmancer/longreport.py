@@ -75,7 +75,8 @@ def group_metrics(group, rows, samples, activity, interval):
                   aggregate_tps=ratio(tokens, seconds) if valid else None,
                   correct_tasks_s=ratio(successes, seconds) if valid else None,
                   start_skew_s=(max(r["start_ns"] for r in rows) - start) / 1e9,
-                  jain=ratio(sum(rates)**2, len(rates)*sum(x*x for x in rates)) if valid else None,
+                  # Keep report digests stable across the change to float sum() in Python 3.12.
+                  jain=ratio(math.fsum(rates)**2, len(rates)*math.fsum(x*x for x in rates)) if valid else None,
                   serving=group.get("serving"), load=group.get("load"), cache=group["cache"])
     if interval:
         observation_end = group.get("drain_end_ns", end)

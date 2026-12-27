@@ -101,3 +101,45 @@ The depth table counts a missing or cut answer on an attempted lookup as a failu
 Pass `--server-pid PID` and `--bdf 0000:03:00.0` on a Linux AMDGPU host after checking the actual process and PCI address. `--no-probe` is the matched overhead control. The default period is 100 ms with five seconds of padding before and after the run. The queue sampler uses at least 250 ms. Raw samples are in `resource-samples.jsonl` and `activity.jsonl`.
 
 VRAM is device-wide. Summed process-tree RSS can count shared pages more than once. Available memory and swap are machine-wide. Energy integrates the reported GPU power over the group interval with interpolated edges and the trapezoid rule. Missing bracketing samples, fewer than two inner samples, missing sensor readings, an edge gap above one period or a gap above 1.5 periods invalidate the estimate. The value includes idle power. A GPU power cap, PCIe link width and expert upload counters cannot supply missing power or link-byte measurements.
+
+## Check a closed collection
+
+Keep the original plan, frozen corpus and version of the collector separately.
+Use the same model identifier, profile label and effort level as in the run.
+
+```sh
+python3 -m benchmancer.verify_longserve build-quality/run-01 \
+  --corpus build-quality/sources.json --plan build-quality/plan.json \
+  --model qwen4 --profile q8-mtp3 > build-quality/receipt-01.json
+```
+
+Keep the original directory name when moving a collection. The name is its run ID
+and can collide. Archive the receipt separately, recompute it on the same files
+and use `cmp` to compare the two copies. Verify only closed, private directories.
+If a group is missing, use the ordinary report to inspect the interrupted run.
+
+The verifier cross-checks the manifest, pinned corpus, plan, health model and
+ready flag. It derives the answer keys, reference IDs and source order independently
+of the saved scores. It checks the shape of render digests without re-tokenizing.
+It hashes the five required files, both sample files when enabled, the derived
+report and the verifier. A changed sensor file can still be internally consistent.
+Compare `recorded_sha256` with a previously retained receipt to detect such changes.
+
+Read `planned_requests`, `submitted`, `valid_groups`, `individual_passed` and `passed`
+alongside the request and group status counts. A closed run may contain preparation
+failures, unsupported windows, failed or truncated responses and incorrect answers.
+Verification success does not imply a passing score, complete submission, or proof
+that a server executed a specific model.
+
+`benchmancer_base` identifies the public source snapshot used for the **corpus**.
+The collector check uses the installed `long*.py` files (including `longctx.py`).
+Preserve the full checkout and Python environment for other dependencies. Record
+the binary hash, model hash, hardware and actual native settings independently.
+
+The report uses `math.fsum` for both sums in Jain's fairness index. Python versions
+can otherwise disagree in the last bits of the same captured wave and produce
+different report digests. The analysis module is also part of the recorded module
+set. Use the matching collector for earlier runs and never rewrite their manifests.
+
+Run `python3 -m unittest discover -s tests -p test_longserve.py` to exercise
+receipt reproduction and negative controls offline.
