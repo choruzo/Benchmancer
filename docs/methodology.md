@@ -61,6 +61,7 @@ These suites are versioned separately and never change the 50-task scores or the
 | `benchmancer.recovery` | Recovery from scripted tool and integration faults, comparing the strict no-retry policy with bounded feedback | [recovery v1](recovery.md) |
 | `benchmancer.perf` | Time, allocation and RSS of functionally equivalent code against reference implementations | [perf v1](perf.md) |
 | `benchmancer.longctx` | Retrieval, calculation and instruction retention as context grows, in matched Spanish and English | [longctx v1](longctx.md) |
+| `benchmancer.longserve` | Exact rendered lengths, concurrent sessions, SSE timing, quality and optional Linux resource traces on Tintero | [LongServe v1](longserve.md) |
 | `benchmancer.configs` | Matrix manifests for quantization, KV cache, MTP and reasoning, with matched-comparison validation and paired analysis | [configs v1](configs.md) |
 
 ## Direct API pilot
