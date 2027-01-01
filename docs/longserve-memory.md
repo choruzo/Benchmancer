@@ -1,126 +1,178 @@
 # LongServe heterogeneous-memory protocol (draft)
 
-Design for [#33](https://github.com/choruzo/Benchmancer/issues/33). The rationale is in
-[ADR 0001](adr/0001-heterogeneous-memory-evaluation.md). This document changes nothing in Tintero
-and runs no inference. [memory-plan.sample.json](../examples/ls04/memory-plan.sample.json) is a
-sample for review. It is not an approved plan, and no runner accepts it.
+This is the design for [#33](https://github.com/choruzo/Benchmancer/issues/33); the rationale is in
+[ADR 0001](adr/0001-heterogeneous-memory-evaluation.md). It changes nothing in Tintero and runs no
+inference. [memory-plan.sample.json](../examples/ls04/memory-plan.sample.json) is a sample for
+review. It is not an approved plan, and no runner accepts it.
+
+Statements about Tintero come from a read-only review of the deployed source tree: revision
+`01594f53`, server 0.4.1. The running binary's digest was not compared with that tree, so
+behaviour predicted from the source is labelled as such.
 
 ## Reference profile
 
 | Item | Value |
 |---|---|
 | GPU | AMD Radeon AI PRO R9700, 31.9 GiB VRAM, **250 W configured power cap** read from `power1_cap` |
-| Model | Qwen4 35B-A3B IQ3_XXS as served on 2027-01-01. The weights digest must be recorded before any run. |
-| Engine | Tintero `qwen4-native`, server 0.4.1, HIP, 260,096-token context, 4 slots |
-| Host | On 2027-01-01, swap was exhausted and about 10 GiB of RAM was available. RAM-tier arms need headroom that is checked before the window. |
+| Model | Qwen4 35B-A3B IQ3_XXS as served on 2027-01-01. The attention head dimension is 256 (`qwen4exp.attention.key_length`). The weights digest must be recorded before any run. |
+| Engine | Tintero `qwen4-native`, HIP, 260,096-token context |
+| Production settings | `KV=q8`, `BATCH=4`, `PREFIX=1`, `MTP=1` with 3 steps, `PLE_VRAM_CACHE_MIB=512`. Elastic KV mapping switches itself on when `BATCH>1` on Linux. |
+| Host | On 2027-01-01, swap was exhausted and about 10 GiB of RAM was available. |
 
-The cap is a limit, not a measured draw. Any window records the cap read at start. If the cap
-differs from 250 W, the run is not comparable with this profile.
+The cap is a limit, not a measured draw. Each block records the cap it reads at its start. If the
+cap differs from 250 W, the run is not comparable with this profile.
 
-## Factor catalogue and evidence today
+## KV cache placement: what is known
 
-A factor is evaluable only if the running backend reports its **effective** state natively. "Native
-evidence today" refers to the `/metrics` engine block and per-request timings of Qwen4 0.4.1,
-as recorded in the 2027-01-01 manifest.
+- **Native evidence in the 2027-01-01 sweep: none.** The Qwen4 `INFO` line, which feeds the
+  `/metrics` engine block, has no KV field. The collector asks for `kv`, but nothing comes back.
+- **Evidence from the source (static).** With a head dimension of 256, `TINTERO_QWEN4_KV=q8` selects
+  Q8. With `BATCH=4` elastic mapping is on, so the engine prints
+  `Qwen4 KV cache: <mode> (<GiB> mapped for <ctx>/<max> ctx, elastic=vmm)` on stderr at start-up.
+  The server sends the engine's stderr to `/dev/null` unless the config sets `log`. The production
+  config does not set it, so the line was lost. The profile label `kvf16` is probably wrong. This is
+  still a prediction, not a runtime record.
+- **Tier.** The KV buffers are device allocations. Nothing reported shows whether any of the KV was
+  parked in host memory or written to disk during a request. A cache hit (`cache_n`) shows reuse,
+  not where the reused state was kept.
 
-| Factor | Tintero setting | Native evidence today | Status |
+## Factor catalogue
+
+A factor is evaluable only when the running backend reports its **effective** state.
+
+| Factor | Tintero setting (engine-read) | Native evidence available | Status |
 |---|---|---|---|
-| KV cache in VRAM (baseline) | default | none: `kv` is not reported | unverified |
-| KV quantisation Q8/Q4 | `TINTERO_QWEN4_KV`, `_KV_Q8`, `_KV_Q4` | none in `/metrics`. Start-up stderr only, not captured. The engine falls back to F16 when the head dimension is not a multiple of 32. | unverified |
-| KV offload to RAM | `TINTERO_QWEN4_SLOT_PARK_MIB` (idle slots) | `slot_park_mib` budget only, with no per-request park events | partial: budget only |
-| KV offload to NVMe | none found for Qwen4. `slot_disk_mib` is requested by the collector but not reported. | none | unsupported or unverified |
-| Elastic KV mapping | `TINTERO_QWEN4_ELASTIC`, `_ELASTIC_KV` | none | unverified |
-| Checkpoints and restore | `TINTERO_QWEN4_PREFIX*` | `cache_n` per request shows reuse, not the restore point or tier | partial: reuse only |
-| Prefix reuse | `TINTERO_QWEN4_PREFIX` | `cache_n` | partial: reuse only |
-| Shared system prefix | `TINTERO_QWEN4_SYSTEM_PREFIX_MIB` | `system_prefix` (the chunk size when enabled) | partial |
-| PLE and embedding caches | `TINTERO_QWEN4_PLE_*` | none | unverified |
-| Adaptive memory managers | `adaptive_rdna4`, elastic settings | none | unverified |
-| Expert residency (context) | start-up placement | `experts_vram/ram/disk`, `expert_cache_mib`, per-request `expert_upload_mib` and `expert_disk_mib` | native |
-| Concurrent sessions, shared prefix | `--parallel`, `cache_slots` | `cache_slots`, `active_slots`, queue counters | native for load, not for memory |
+| KV in VRAM, F16 baseline | `TINTERO_QWEN4_KV=f16`. This is not the production setting. | start-up stderr line, if `log` is set | evaluable with a log |
+| KV quantisation Q8/Q4 | `TINTERO_QWEN4_KV`, `_KV_Q8`, `_KV_Q4` | same stderr line | evaluable with a log |
+| Elastic KV mapping | `TINTERO_QWEN4_ELASTIC`. `_ELASTIC_KV` is read only by `doctor.py`, not by the engine. | `elastic=` in the same line | excluded from the sample (see below) |
+| KV parking in host RAM | `TINTERO_QWEN4_SLOT_PARK_MIB`, which takes effect only with `PREFIX=1` and `CACHE_SLOTS > BATCH` | `slot_park_mib` and `cache_slots` in `INFO`, with no per-request events | partial: budget only |
+| KV offload to NVMe | `TINTERO_QWEN4_SLOT_DISK_MIB` exists only in Tintero `75685722`, the corpus revision, not the deployed one | none | excluded: a different revision breaks matching |
+| Prefix reuse and checkpoints | `TINTERO_QWEN4_PREFIX*` | `cache_n` per request shows reuse, but not the restore point or its tier | partial: reuse only |
+| Shared system prefix | `TINTERO_QWEN4_SYSTEM_PREFIX_MIB`, which takes effect only with `PREFIX=1` and no batching | `system_prefix` in `INFO`: the prefill chunk size when enabled, otherwise 0 | partial |
+| PLE caches | `TINTERO_QWEN4_PLE_*` | stderr statistics only, with `TINTERO_QWEN4_PLE_STATS` | unverified |
+| Embedding cache | `TINTERO_QWEN4_HOST_EMBD` (embeddings on host instead of device) | none at runtime | unverified |
+| Adaptive memory manager | `TINTERO_QWEN4_ADAPT_EVERY`, `_ADAPT_MAX_SWAPS`, `_ADAPT_MIN_FREQ` (expert swapping) | expert residency in `INFO`, `expert_upload_mib` and `expert_disk_mib` per request | partial. It concerns experts, not KV. |
+| Expert residency (context) | start-up placement | `experts_vram/ram/disk`, `expert_cache_mib` | native |
+| Concurrent sessions, shared prefix | `BATCH`, `CACHE_SLOTS` | `cache_slots`, `active_slots`, queue counters | native for load, not for memory |
+| Logit parity | `TINTERO_QWEN4_DUMP_LOGITS` dumps FP32 logits of the last prompt position. It is overwritten on every request, works only in `Session::generate`, and disables the compact top-20 path. | partial: first token, no batching | usable only in both arms, after an A/A check |
 
-**KV placement in the 2027-01-01 sweep.** No native evidence identifies the KV format (F16 or Q8)
-or its memory tier for that run. The service setting said `q8` and the profile label said `kvf16`.
-Neither is evidence of the effective mode.
+`slot_disk_mib` and `adaptive_rdna4` are keys requested by Benchmancer's collector. They do not
+occur in the deployed Tintero source.
 
 ## Matched comparison rules
 
-1. Change one factor. Both arms share the weights digest, tokenizer, template digest, rendered
-   `messages_sha256` and `tokens_sha256`, sampling, reserve, context, slots, hardware, driver and
-   power cap. Reuse the M10 launch-command check: the commands must be equal once the factor's
-   own settings are removed.
-2. Check the effective state. At start and after each block, read the backend's reported state
-   and compare it with the arm's intended value. A mismatch or a missing field stops the
-   comparison and marks it `unverified`. It is never silently relabelled.
-3. Order. Run ABBA blocks per comparison, with one engine start per block, a fixed shuffle seed
-   inside blocks, and the same seeds and instances in both arms. Repeats of a seed are not new
-   samples.
-4. The unit of analysis is the case instance: family × seed × depth, as in #31. Windows are
-   reported separately and never pooled.
-5. Use only a dedicated instance. Production is never reconfigured. Confirm no foreign traffic
+1. **Change one factor.** Both arms share:
+   - the weights digest, engine revision and binary digest;
+   - tokenizer, template digest, and the rendered `messages_sha256` and `tokens_sha256`;
+   - sampling, reserve, context, hardware, driver and power cap;
+   - the full engine `env`, except the keys the comparison overrides.
+
+   M10's check removes CLI flags, but Tintero's factors are environment variables, so a future
+   validator must compare the complete `env` and `args` with only the factor's keys removed.
+   That validator does not exist yet.
+2. **Check the effective state.** At the start of each block, read the reported state from the
+   instance log and `/metrics`, and compare it with the arm's intended value. A mismatch or a
+   missing field marks the comparison `unverified` and skips it. It is never silently relabelled.
+3. **Order.** Run ABBA blocks (A1, B1, B2, A2) with one engine start per block and a fixed shuffle
+   inside each block.
+   - Quality comparisons split instances into S1, which runs in A1 and B1, and S2, which runs in
+     B2 and A2. Each instance runs once per arm, and each pair sits in adjacent blocks.
+   - Parity comparisons run every instance in all four blocks. A1 against A2, and B1 against B2,
+     measure the system's own A/A reproducibility under MTP, batching and chunked prefill.
+4. **Unit of analysis.** The unit is the case instance, defined as family × depth × seed, as in
+   #31. Results are stratified by family and window, never pooled across windows, and repeats
+   are not new samples.
+5. **Dedicated instance only.** Production is never reconfigured. Foreign traffic is excluded
    through the queue counters and the server's request totals (`history` must be `ok`).
 
 ## Metrics and gates
 
 | Group | Metric | Rule |
 |---|---|---|
-| Correctness | strict and semantic pass, field F1, abstention, format, truncation | paired: McNemar exact on discordant instances, with a Newcombe interval on the difference |
-| Equivalence | identical output text per instance | lossless factors: 100 % required (exact gate) |
-| Logit parity | max abs and KL on top-k logits | lossless factors, only when the backend emits native traces. Otherwise `not_available`, never inferred from text. |
-| Latency | TTFT, prefill tok/s, server decode tok/s, aggregate decode | paired median difference with bootstrap CI over instances |
-| Memory | VRAM and GTT peak, server RSS and swap, host `MemAvailable` minimum | sampler peaks per block. Tier attribution only from native fields. |
-| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the #30 method. Configured cap stated. |
-| Sessions | cross-session canaries (`foreign_canary`), history `ok` | any leak fails the comparison |
-| Cancellation | prefill and decode cancel, then an immediate identical request | the follow-up output must equal the uncancelled baseline |
+| Correctness | strict and semantic pass, field F1, abstention, format, truncation | paired McNemar exact on discordant instances, with a paired-difference interval (Newcombe method 10) |
+| Equivalence | identical output text per instance | lossless factors: B/A agreement compared with the A/A agreement |
+| Logit parity | max abs and KL of the dumped logits | only when both arms enable the dump and A/A shows it changes no tokens; otherwise `not_available` |
+| Latency | TTFT, prefill tok/s, server decode tok/s, aggregate decode | paired median difference with a bootstrap CI over instances; the block-to-block difference is reported too |
+| Memory | VRAM and GTT peak, server RSS and swap, host `MemAvailable` minimum | sampler peaks per block; a tier claim needs a native field |
+| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the LS-01 audit method ([#34](https://github.com/choruzo/Benchmancer/pull/34)); the configured cap is stated |
+| Sessions | cross-session canaries, history `ok` | any leak fails the comparison |
+| Cancellation | prefill and decode cancel, then an immediate identical request | the follow-up must equal the uncancelled run of the same arm |
 | Concurrency | per-session pass, Jain fairness, start skew | reported per load level |
 
-Lossless factors (prefix reuse, checkpoints, parking, elastic mapping, system prefix) must pass
-the equivalence gate before any latency or energy figure is published. Lossy factors (KV
-Q8/Q4) have no parity gate. A quality difference is reported with its uncertainty and is not
-called "no effect" when the interval is wide.
+**Parity gate.** Lossless factors (prefix reuse, parking, system prefix) pass when B/A output
+agreement is not below A/A agreement. A failure does not stop the subset: it is finished, and the
+failure rate is published with a Clopper-Pearson interval before the gate is applied. An A/A failure
+voids the B comparison. Lossy factors (KV Q8/Q4) have no parity gate. Their quality difference is
+reported with its interval, and it is never called "no effect" when that interval is wide.
+
+**Multiplicity.** One confirmatory test per comparison (strict pass, all windows stratified) uses
+Holm correction. Everything else is exploratory. With about 60 paired instances per window, the
+KV comparison is exploratory. Certification needs at least 30 distinct seeds per cell and the
+Wilson gate documented in LongServe.
 
 ## Sample plan and cost
 
-The [sample](../examples/ls04/memory-plan.sample.json) holds four comparisons. It assumes the
-backend first exposes the evidence each one lists (see the
-[observability proposal](proposals/tintero-memory-observability.md)).
+The [sample](../examples/ls04/memory-plan.sample.json) holds four comparisons. It assumes an
+instance log for the KV line and, where listed, native fields.
 
-| Comparison | Kind | Waves | Requests | Hours |
-|---|---|---:|---:|---:|
-| KV f16 → q8_0, 32K and 128K, `lookup`/`multi4`/`revision` | quality | 120 | 120 | 0.88 |
-| Prefix reuse off → on, 2 turns, `agents`/`handoff` | parity | 80 | 160 | 0.67 |
-| Slot park 0 → 8 GiB, 4 sessions × 2 turns | parity | 20 | 160 | 0.26 |
-| System prefix off → on, 4 sessions | parity | 20 | 80 | 0.20 |
-| **Total** (16 engine starts at ≈ 2 min) | | 240 | 520 | 2.54 (3.81 with 50 % margin) |
+| Comparison | Preconditions | Instances | Waves | Requests | Hours |
+|---|---|---:|---:|---:|---:|
+| KV f16 → q8_0: `lookup`/`multi4`/`revision` at depths 25 and 75, windows 32K and 128K | instance `log` | 120 | 240 | 240 | 1.57 |
+| Prefix reuse off → on: `agents`/`handoff`, 2 turns, windows 32K and 128K | — | 40 | 160 | 320 | 1.63 |
+| Slot park 0 → 8 GiB: `agents`, 8 sessions × 2 turns, 32K | `PREFIX=1`, 8 cache slots, `BATCH=4` | 10 | 40 | 640 | 1.28 |
+| System prefix 0 → 512 MiB: `agents`, 4 serial sessions, 32K | `PREFIX=1`, `BATCH=1` in both arms | 10 | 40 | 160 | 0.46 |
+| **Total** (16 engine starts) | | 180 | 480 | 1,360 | 5.48 (8.22 with 50 % margin) |
 
-Assumptions: median TTFT of 7.4 s at 32K and 31.1 s at 128K, from the 2027-01-01 sweep, charged
-once per concurrent session; 5 s padding and 2 s margin per wave. Ten seeds per cell is
-exploratory. Certification needs at least 30 distinct seeds per cell and the Wilson gate
-documented in LongServe.
+**Assumptions.** These are recorded in the sample, and the tests recompute the table from them.
+- **TTFT:** the 2027-01-01 sweep medians, 7.4 s at 32K and 31.1 s at 128K, measured with one
+  cold session. For concurrent sessions, prefill is charged once per session. This is a ceiling
+  for compute-bound prefill, but it has not been measured beyond one session.
+- **Decode:** 2.4 s per session (512 tokens at about 217 tok/s).
+- **Later turns:** 2 s per session when cached. With prefix reuse off, a later turn pays the
+  full prefill again.
+- **Margin:** 2 s per wave.
+- **Engine start:** 120 s, which has not been measured.
+
+**Excluded from the sample, with reasons:**
+- *NVMe offload:* the setting exists only in another revision.
+- *Forced elastic off:* it changes allocation for every factor and needs its own design.
+- *PLE, embedding cache and the adaptive manager:* there is no native runtime report.
+- *Checkpoint restore:* only covered indirectly, by prefix reuse.
+- *Cancellation:* runs as a sub-check inside each comparison, not as a factor.
 
 ## Prerequisites for a physical window
 
-All of these need explicit operator approval for a specific window:
+Each of these needs explicit operator approval for a specific window:
 
-- A dedicated Tintero instance, separate from the production Qwen4 service, with its own port
-  and no shared slots.
-- Native reporting of every factor to be evaluated, already merged in Tintero and recorded in
-  the manifest. Until then, only the factors marked *native* or *partial* can run, and only for
-  the claims their evidence supports.
-- Memory headroom checked before the window: VRAM free ≥ 1 GiB after load, `MemAvailable` above
-  the RAM-tier budget plus 4 GiB, and server swap 0. Swap, limits, power cap and thermal
+- **Instance.** A dedicated Tintero instance, separate from the production Qwen4 service, with its
+  own port, its own slots, and `log` set so the engine's start-up lines are kept.
+- **Evidence.** Native or logged evidence exists for every factor to be run. Until it does, only
+  the claims that the available evidence supports are made.
+- **Headroom.** Before the window: VRAM free of at least 1 GiB after load, `MemAvailable` above the
+  parking budget plus 4 GiB, and server swap at 0. Swap, limits, the power cap and thermal
   protections are not changed to make room.
-- The frozen plan's digests, the stop criteria in the sample, the review status, the expected
-  request count and duration, and disk space, estimated at about 0.1 MB per wave plus 12.5 MB of
-  corpus.
-- Stop criteria: any safety incident or thermal pause, any server swap activity, VRAM headroom
-  under 1 GiB, two consecutive invalid waves, or a parity-gate failure. A failure stops that
-  comparison and keeps the record.
+- **Approval package.** The frozen plan digests, the expected request count and duration, the
+  disk space (about 0.05–0.1 MB per wave plus 12.5 MB of corpus), the review status and the stop
+  criteria.
+- **Stop criteria.** The sample lists them in full:
+  - a safety incident or thermal pause;
+  - server swap activity;
+  - VRAM headroom under 1 GiB;
+  - a cap other than 250 W at the start of any block;
+  - foreign traffic;
+  - `cache_n > 0` on a cold comparison;
+  - two consecutive invalid waves;
+  - an effective state that is missing or mismatched.
 
 ## Acceptance criteria for this design
 
-- [x] Every factor has a status grounded in the evidence the backend reports today.
-- [x] The matching, ordering and unit-of-analysis rules reuse M10 and LongServe without new
-  dependencies.
-- [x] Parity gates are distinct from quality comparisons, and energy is gated by validation.
-- [x] The cost estimate, prerequisites and stop criteria are stated, and no run is authorised.
-- [ ] Observability fields are agreed with Tintero. This is a separate proposal, not a change.
+These are for the operator and reviewers to tick.
+
+- [ ] Every factor's status is grounded in evidence the backend reports or logs today, with
+  predictions from the source labelled as such.
+- [ ] The matching, ordering and unit-of-analysis rules are adequate, and the future validator
+  compares the full `env`.
+- [ ] Parity gates are calibrated against A/A, they are separate from quality comparisons, and
+  energy is gated by validation.
+- [ ] The cost, prerequisites and stop criteria are acceptable. No run is authorised.
+- [ ] The observability fields are agreed with Tintero. This is a separate proposal, not a change.

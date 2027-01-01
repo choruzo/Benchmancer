@@ -7,7 +7,8 @@
 - Adds [ADR 0001](docs/adr/0001-heterogeneous-memory-evaluation.md), a draft
   [heterogeneous-memory protocol](docs/longserve-memory.md) with a non-runnable sample plan, and a
   separate [Tintero observability proposal](docs/proposals/tintero-memory-observability.md).
-  It records that the current Qwen4 backend reports no native KV format or tier. Design
+  It records that the current Qwen4 backend reports no native KV format or tier; the source
+  predicts Q8 for the sweep, but nothing recorded it. Design
   only: no Tintero change and no inference.
 
 ## 0.2.0 — 2026-12-27
