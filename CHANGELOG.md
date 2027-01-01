@@ -17,7 +17,7 @@
   of prose, so REF numbers alone cannot reach full marks. `auto` is never reported without
   the human items. Competing hypotheses and reports must be accepted or rejected.
 - Shallow rules are tested against the generators: "any runtime dependency" in `impact`,
-  and "first test in the log" and "`expected '` symptom" in `regression` now fail in
+  and "first test in the log" and "`expected '` symptom" in `regression` now solve
   0/600, 320/600 and 330/600 seeds (600/600 each in `ladder-2`).
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate

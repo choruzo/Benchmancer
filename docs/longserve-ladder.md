@@ -70,7 +70,7 @@ would change its bytes, and v1 and LS-02 families must stay byte-identical.
 | Family | Level | Records | Keys (string values) | Decision labels | Why a new family |
 |---|---|---|---|---|---|
 | `chain` | N2 | 3 links: production manifest → profile catalog → pool registry. Also a staging path for the same service (3 records) and an orphan pool | `decision`, `pool`, `owner`, `evidence` | `RESOLVED`, `INSUFFICIENT` | `join` has one hop and no competing path that shares the queried identifier |
-| `impact` | N2 | 8 component records: 2–3 transitive dependents (with an optional branch when there are 2), an unrelated two-hop chain to the leaf, the leaf, and two decoys with a dev-only and a removed edge to the target. The last affected component also declares a dev-only edge. "Has any runtime dependency" therefore never gives the answer: it fails in all 600 test seeds, against 600/600 in `ladder-2` | `affected`, `count`, `evidence` | — | No family has a graph |
+| `impact` | N2 | 8 component records: 2–3 transitive dependents (with an optional branch when there are 2), an unrelated two-hop chain to the leaf, the leaf, and two decoys with a dev-only and a removed edge to the target. The last affected component also declares a dev-only edge. "Has any runtime dependency" therefore never gives the answer: it solves 0 of 600 test seeds, against 600/600 in `ladder-2` | `affected`, `count`, `evidence` | — | No family has a graph |
 | `aggregate` | N2 | 4 release node reports, 1 correction and 2 debug reports | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. The corrected node's old value is always above the true maximum, so skipping the correction changes both answers |
 | `conflict` | N3 | Runtime dump, deployed config, the manual, two reports from different roles, a draft config and another component's dump | `value`, `decision`, `evidence`, `accepted`, `rejected` | `UPDATE_DOCS`, `DOCS_OK`, `INSUFFICIENT` | `manual`/`code` never make documentation disagree with runtime evidence and have no abstention. The manual is right in one third of the seeds. Zero, one or two reports are right, so a report cannot be rejected by its role alone |
 | `claims` | N3 | A summary with 4 claims, plus measurements of the same build or of an older build | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has at least one claim of each label |
@@ -137,7 +137,7 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   - "any runtime dependency" in `impact`
   - "the asked test is first in the CI log" and "an `expected '` symptom in r+1" in `regression`
 
-  Over 300 seeds of the base and `_plain`, in `ladder-2` → `ladder-3`:
+  Seeds each rule solves, over 300 seeds of the base and `_plain`:
 
   | Rule | `ladder-2` | `ladder-3` |
   |---|---|---|
