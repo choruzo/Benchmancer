@@ -102,7 +102,8 @@
     "source": "operator capture of the service configuration at collection time; not part of the signed run files",
     "engine": "Tintero",
     "backend": "hip",
-    "weights_file": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS (2-part GGUF)",
+    "model": "Qwen4-35B-A3B · IQ3_XXS",
+    "weights_file": "2-part GGUF; full identifier kept in the private run artifacts",
     "weights_sha256": null,
     "quantization": "IQ3_XXS (from the weights file name)",
     "max_context": 260096,
@@ -120,7 +121,7 @@
     },
     "notes": [
       "The weights digest was not recorded.",
-      "The KV setting reads q8 while the profile label contains kvf16. The deployed source predicts Q8 (head dimension 256), but the manifest carries no native KV format or tier and the engine's start-up KV line was not logged, so the KV format actually used is unverified.",
+      "The KV setting reads q8 while the profile label contains kvf16. Q8 is the format predicted from the configuration and the deployed source (head dimension 256). It was not verified during the run: the manifest carries no native KV format or tier and the engine's start-up KV line was not logged. No claim is made that Q8 or F16 was used.",
       "The instance was the production Qwen4 service, not a dedicated instance."
     ]
   },

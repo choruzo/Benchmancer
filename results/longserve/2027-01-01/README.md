@@ -9,14 +9,14 @@ This is an exploratory retrieval sweep, not a certification. No cell meets the L
 | Item | Value | Source |
 |---|---|---|
 | Evaluated model | `qwen4`, engine `qwen4-native`, server 0.4.1, 260,096-token context, 4 slots, MTP on, all 10,496 experts in VRAM | run manifest |
-| Weights | `Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS`, 2-part GGUF, IQ3_XXS by file name. Digest not recorded. | operator capture of the service configuration |
+| Weights | `Qwen4-35B-A3B · IQ3_XXS`, 2-part GGUF, quantization from the file name. The full weights identifier is kept in the private run artifacts only. Digest not recorded. | operator capture of the service configuration |
 | Engine | Tintero, HIP backend, KV setting `q8`, PLE VRAM cache 512 MiB, MTP 3 steps, prefix reuse on, batch 4 | operator capture |
 | Decoding | temperature 0, top_p 1, reasoning effort `none`, thinking budget 0 | manifest and capture |
 | GPU | AMD Radeon AI PRO R9700, 31.9 GiB VRAM, PCIe 32 GT/s x16. **Power cap configured at 250 W**, read from `power1_cap` when the sampler started. | manifest |
 | Benchmancer | 0.2.0 wheel, Python 3.14.4, `longserve-1` protocol | environment record |
 | Plan | 125 waves, one cold session each, English, reserve 512 tokens, windows 8K–128K | plan, `plan_sha256` in the manifest |
 
-The profile label `iq3xxs-ngramq8-kvf16-mtp3` was typed by the operator. The verifier checks it as a string and does not derive it from the server. Its `kvf16` part disagrees with the captured KV setting `q8`, and the run manifest has no native field for the KV format or its memory tier. The KV format actually used is therefore **unverified**. A read-only check of the deployed Tintero source (`01594f53`) predicts Q8, because this model's head dimension is 256, and the `kvf16` label is probably wrong. The engine's start-up line that would confirm it went to `/dev/null`, because the service config sets no `log`. See the [LS-04 design](https://github.com/choruzo/Benchmancer/pull/36).
+The profile label `iq3xxs-ngramq8-kvf16-mtp3` was typed by the operator. The verifier checks it as a string and does not derive it from the server. Its `kvf16` part disagrees with the captured KV setting `q8`, and the run manifest has no native field for the KV format or its memory tier. **Q8 is the format predicted** from the captured configuration and a read-only check of the deployed Tintero source (`01594f53`, head dimension 256). It was **not verified during the original run**: the engine's start-up KV line went to `/dev/null`, because the service config sets no `log`. These results therefore do not claim that either Q8 or F16 was used. See the [LS-04 design](https://github.com/choruzo/Benchmancer/pull/36).
 
 ## Verification
 
