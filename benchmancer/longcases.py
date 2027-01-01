@@ -22,7 +22,20 @@ CORPUS_SHA256 = "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b3849
 WINDOWS = (8192, 16384, 32768, 65536, 131072, 262144, 524288, 1048576)
 DEPTHS = (5, 25, 50, 75, 95)
 FAMILIES = ("lookup", "revision", "multi2", "multi4", "multi8", "join", "absent",
-            "manual", "code", "agents", "handoff", "edit", "diagnose", "lookup_distinct", "absent_distinct")
+            "manual", "code", "agents", "handoff", "edit", "diagnose", "lookup_distinct", "absent_distinct",
+            # LS-02 diagnostics. Each one rewrites only distractor records of its base family.
+            "lookup_nostaging", "lookup_mirror", "absent_nostaging", "absent_unrelated", "absent_mirror",
+            "lookup_unrelated", "lookup_before", "lookup_after", "absent_before", "absent_after",
+            "absent_keyless", "lookup_alias", "lookup_lexical", "lookup_keyless", "lookup_aliasdef",
+            "lookup_glossary")
+# Matched transforms of lookup and absent. They share the base salt, values and oracle.
+VARIANTS = ("_distinct", "_nostaging", "_unrelated", "_mirror", "_before", "_after", "_keyless",
+            "_alias", "_lexical", "_aliasdef", "_glossary")
+# The explicit domain definition used by _aliasdef and its control _glossary.
+ALIAS_DEFINITION = {"en": " In this registry, the environment label live means production.",
+                    "es": " En este registro, la etiqueta de entorno live significa producción."}
+# Fixed distance, in percentage points, between the target and the competitor of _before/_after.
+SIDE_GAP = 20
 ROLES = ("coordinator", "reviewer", "developer", "tester", "operator", "analyst", "owner", "auditor")
 
 
@@ -200,8 +213,9 @@ class Case:
 
     @property
     def salt(self):
-        if self.family.endswith("_distinct"):
-            return replace(self, family=self.family.removesuffix("_distinct")).salt
+        for suffix in VARIANTS:
+            if self.family.endswith(suffix):
+                return replace(self, family=self.family.removesuffix(suffix)).salt
         identity = sha(canonical({**vars(self), "turn": 0, "lang": "paired"}))[:20]
         return f"{self.split}-{self.seed}-" + ("common" if self.shared else identity)
 
@@ -224,6 +238,8 @@ def scenario(case, facts):
                 block = block.replace("registry / T-", f"registry / {initial}-", 1)
             changed.append((pos, ref, block))
         return prompt, changed, private, question, expected
+    if case.family.endswith(VARIANTS[1:]):
+        return _variant(case, facts)
     es = case.lang == "es"
 
     def tr(en, spanish):
@@ -379,6 +395,73 @@ def scenario(case, facts):
     if any(v in question for v in expected.values() if len(v) > 5 and v != "UNKNOWN"):
         raise ValueError("answer leaked in the question")
     return prefix, sorted(records), private, question, expected
+
+
+def unrelated(code):
+    """A hexadecimal identifier of the same length that differs from CODE at every
+    position and shares no pair of adjacent characters with it."""
+    pairs = {code[i:i+2] for i in range(len(code) - 1)}
+    for i in range(10000):
+        other = sha(f"{VERSION}/unrelated/{code}/{i}")[:len(code)].upper()
+        if all(a != b for a, b in zip(code, other)) and not any(
+                other[j:j+2] in pairs for j in range(len(other) - 1)):
+            return other
+    raise ValueError("no unrelated identifier")
+
+
+def _variant(case, facts):
+    """Rewrite distractors of a lookup or absent case. The target record never changes.
+
+    ``_nostaging`` renames the same-ticket staging record to an unrelated ticket.
+    ``_unrelated`` renames every distractor, leaving no identifier similar to the
+    question. ``_mirror`` moves each distractor from position p to 100 − p.
+    ``_before`` and ``_after`` keep the same-ticket staging record SIDE_GAP points
+    before or after the target and rename the ``-B`` record. ``_keyless`` is
+    ``_unrelated`` with keyless records: for absent the one at the requested depth,
+    for lookup every distractor, so that no competing key remains anywhere.
+    ``_alias`` labels the target environment ``live`` instead of ``production``
+    without defining it. ``_aliasdef`` does the same and states in the system
+    instructions that ``live`` means production. ``_glossary`` adds only that
+    statement, keeping ``production``, as the matched control.
+    ``_lexical`` labels the staging record ``products``: lexical overlap, no meaning.
+    """
+    suffix = next(s for s in VARIANTS if case.family.endswith(s))
+    base = case.family.removesuffix(suffix)
+    if suffix == "_keyless" and base not in ("absent", "lookup"):
+        raise ValueError("only absent and lookup have keyless variants")
+    prompt, records, private, question, expected = scenario(replace(case, family=base), facts)
+    ticket = prompt.split("\n", 1)[0]
+    other = unrelated(ticket[2:])
+    target = f"registry / {ticket} / production /"
+    if suffix in ("_aliasdef", "_glossary"):
+        prompt += ALIAS_DEFINITION[case.lang]
+    changed = []
+    for pos, ref, block in records:
+        staging = "/ staging /" in block
+        if suffix == "_mirror" and pos != case.depth:
+            pos = 100 - pos
+        elif suffix in ("_before", "_after") and staging:
+            pos = case.depth + (SIDE_GAP if suffix == "_after" else -SIDE_GAP)
+            if not 4 <= pos <= 96:
+                raise ValueError("no room for the competitor at this depth")
+        elif suffix in ("_alias", "_aliasdef") and target in block:
+            block = block.replace(target, f"registry / {ticket} / live /", 1)
+        elif suffix == "_lexical" and staging:
+            block = block.replace("/ staging /", "/ products /", 1)
+        elif (suffix in ("_unrelated", "_keyless") and target not in block
+              or suffix == "_nostaging" and staging
+              or suffix in ("_before", "_after") and "-B /" in block):
+            initial = "X" if staging else "Y" if "-B /" in block else "R"
+            block = block.replace(f"registry / {ticket}", f"registry / {initial}-{other}", 1)
+            if suffix == "_keyless" and (base == "lookup" or pos == case.depth):
+                line = next(x for x in block.split("\n") if x.startswith("registry / "))
+                ident = line.split(" / ")[1]
+                block = block.replace(line, f"audit / {ident} / retired / no key recorded", 1)
+        changed.append((pos, ref, block))
+    if len({p for p, _, _ in changed}) != len(changed) or any(
+            p != case.depth and abs(p - case.depth) < 3 for p, _, _ in changed):
+        raise ValueError("overlapping variant records")
+    return prompt, sorted(changed), private, question, expected
 
 
 def grade(text, expected, foreign=(), *, explain=False):

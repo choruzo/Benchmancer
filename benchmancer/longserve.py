@@ -10,6 +10,7 @@ import platform
 import threading
 import time
 from contextlib import ExitStack
+from urllib.parse import urlsplit
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -50,6 +51,22 @@ class Wave:
             raise ValueError(f"invalid wave {self.id}")
         return [Case(self.family, self.seed, self.depth, self.lang, i, self.turn, self.split, self.shared)
                 for i in range(self.sessions)]
+
+
+# Production Tintero endpoint. A collection may never target it, whatever the plan.
+DENIED_PORTS = (8086,)
+
+
+def endpoint(url):
+    """(host, port) of a URL, with the scheme's default port."""
+    parts = urlsplit(url)
+    return (parts.hostname or "").lower(), parts.port or (443 if parts.scheme == "https" else 80)
+
+
+def denied(url, extra=()):
+    """True for the production port on any host, or for an endpoint listed with --deny-url."""
+    host, port = endpoint(url)
+    return port in DENIED_PORTS or (host, port) in {endpoint(u) for u in extra}
 
 
 def read_plan(path):
@@ -303,6 +320,10 @@ def main(argv=None):
     collect.add_argument("--bdf", help="AMDGPU PCI address, e.g. 0000:03:00.0")
     collect.add_argument("--server-pid", type=int)
     collect.add_argument("--no-probe", action="store_true")
+    collect.add_argument("--approved-plan", metavar="SHA256",
+                         help="refuse to start unless the plan file has this SHA-256 (optional)")
+    collect.add_argument("--deny-url", action="append", default=[], metavar="URL",
+                         help="also refuse this endpoint (repeatable). Port 8086 is always refused")
     args = parser.parse_args(argv)
     if args.cmd == "corpus":
         print(canonical(freeze(args.tintero, args.benchmancer, args.out)))
@@ -319,6 +340,11 @@ def main(argv=None):
             parser.error("padding must be finite and nonnegative")
         if args.server_pid is not None and args.server_pid < 1:
             parser.error("use a positive server PID")
+        if denied(args.url, args.deny_url):
+            parser.error("refusing a denied endpoint (production port 8086 or --deny-url)")
+        # Optional operator gate, checked before any connection. Off by default.
+        if args.approved_plan is not None and sha(args.plan.read_bytes()) != args.approved_plan.lower():
+            parser.error("plan does not match --approved-plan")
         run(args)
 
 
