@@ -12,29 +12,41 @@
 - Oracles are computed from a structured world, never from prompt text. Text-only
   solvers in the tests reproduce every answer key. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
-  Explanations use the pinned rubric `ladder-rubric-3`, which scores 0 unless the decision,
+  Explanations use the pinned rubric `ladder-rubric-4`, which scores 0 unless the decision,
   the facts and at least one supporting citation are correct. Its item A6 requires 12 words
-  of prose, so REF numbers alone cannot reach full marks. `auto` is never reported without
+  of prose, excluding REFs, labels and generated identifiers. It measures the presence of
+  prose, not its quality. `auto` is never reported without
   the human items. Competing hypotheses and reports must be accepted or rejected.
-- Shallow rules are tested against the generators: "any runtime dependency" in `impact`,
-  and "first test in the log" and "`expected '` symptom" in `regression` now solve
-  0/600, 320/600 and 330/600 seeds (600/600 each in `ladder-2`).
+- A shallow-rule battery (`tests/test_ladder_shallow.py`) tries held-out lexicons,
+  majority/first/last mention, status strings and hypothesis phrasing on every family.
+  It fails if any rule beats its base rate by more than 15 points. In `ladder-3` it
+  found these, now fixed:
+  - the "was already failing" hypothesis and the `FAILED` status decided `regression`;
+  - the majority `queue_depth` value decided `conflict`;
+  - `cannot`, `removed` and `nothing` decided `continuity`.
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate
   blocks, and an 8K wave that fails to prepare is skipped, not a stop.
 - Adds the hybrid explanation evaluation ([docs](docs/longserve-ladder-evaluation.md),
-  `ladder_review.py`, `ladder-review-v1.json`, `ladder-judge-prompt-v1.txt`). Deterministic
+  `ladder_review.py`, `ladder-review-v2.json`, `ladder-judge-prompt-v1.txt`). Deterministic
   fields are final. An independent judge, pinned by model, version, prompt SHA-256, rubric
   and temperature 0, gives provisional scores only. A blinded, seeded, stratified human
   sample (family × outcome × judge band) gives the definitive scores, with Krippendorff's α,
-  Cohen's κ and Fleiss' κ. Human effort is estimated at 4.35 h per rater per configuration.
+  Cohen's κ and Fleiss' κ:
+  - The judge must differ from every listed evaluated model after id and family normalisation.
+  - Raters see records in REF order, so the depth is hidden.
+  - Undefined agreement is reported as not estimable.
+  - Human effort is estimated at 4.35 h per rater per configuration, and at most 11.6 h
+    (165 items), the maximum the sampling rules allow.
 - `correct` now depends only on the decision and factual fields. The new `grounded` field
   also requires clean justification, no leak and an explanation. A correct justification
   or explanation never compensates a wrong decision.
-- Keeps 10 seeds per cell as an exploratory campaign. A certification subset of 30
-  disjoint seeds per cell with preregistered criteria is specified, not frozen.
-- Versioned as `ladder-3`, outside `long*.py`. `ladder-1` and `ladder-2` were revised after
-  independent reviews, before any collection. The `ladder-2` rubric and snapshot stay unchanged. v1 and LS-02 families, module digests and
+- Keeps 10 seeds per cell as an exploratory campaign. A certification subset is
+  specified, not frozen: 30 disjoint seeds per cell, a Wilson lower bound ≥ 0.70 on both
+  `correct` and `grounded`, and no leak anywhere in the run.
+- Versioned as `ladder-4`, outside `long*.py`. `ladder-1` to `ladder-3` were revised after
+  independent reviews, before any collection. Earlier rubrics, snapshots and the
+  `ladder-review-1` spec stay unchanged. The explanation field `gated` is now `zeroed`. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
   The [physical campaign](docs/longserve-ladder-campaign.md) awaits operator approval.
   No collection has been run.

@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v1.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v2.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,12 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v1.json")
-SPEC_ID = "ladder-review-1"
-SPEC_SHA256 = "da1d94e13717cb0dbd979e06fe40feaab22c3d3ba0f88a6ce6a814520a410cab"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v2.json")
+SPEC_ID = "ladder-review-2"
+SPEC_SHA256 = "510f28858441936cb8bad1203dd628f031a5262f52b4ee487a9a118046b0fe49"
+BANDS = ("low", "mid", "high", "none")
+OUTCOMES = ("correct", "incorrect")
+EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
 PROMPT_PATH = Path(__file__).with_name("ladder-judge-prompt-v1.txt")
 
 
@@ -53,27 +56,61 @@ def judge_prompt(task, text):
         raise ValueError("the judge only reviews explained families")
     rubric = L.rubric()
     answer, prose = _answer_and_explanation(text)
-    records = "\n".join(block.strip() for _, _, block in w.records)
+    records = "\n".join(_records(w))
     items = "\n".join(f"{h['id']} {h['name']} (scale {h['scale']}): {h['text']}" for h in rubric["human"])
     return PROMPT_PATH.read_text(encoding="utf-8").format(
         records=records, question=w.question, oracle=json.dumps(w.expected, ensure_ascii=False, sort_keys=True),
         answer=answer, explanation=prose, rubric=L.RUBRIC_ID, items=items)
 
 
-def judge_problems(config, evaluated=()):
-    """Reasons a judge configuration may not run. ``evaluated``: dicts with model_id and model_family."""
+def _records(w):
+    """Records sorted by REF number, never in prompt order, so the depth cannot be inferred."""
+    return [block.strip() for _, _, block in sorted(w.records, key=lambda r: int(r[1]))]
+
+
+_QUANT = re.compile(r"(?<![a-z0-9])(?:i?q\d[a-z0-9_]*|awq|gptq|exl2|mlx|fp16|bf16|f16|fp8|int4|int8|\d+bit)(?![a-z0-9])")
+
+
+def normalise_model(model_id):
+    """Comparable model id: case folded, org prefix, file extension and quantisation or format
+    tokens removed, separators unified. ``Qwen/Qwen3.6-35B-A3B-AWQ`` -> ``qwen3-6-35b-a3b``."""
+    s = str(model_id).casefold().strip().rsplit("/", 1)[-1]
+    s = re.sub(r"\.(gguf|safetensors|bin|pt|onnx)$", "", s)
+    s = _QUANT.sub(" ", s)
+    return "-".join(t for t in re.split(r"[\s_\-./:@]+", s) if t)
+
+
+def _stem(name):
+    m = re.match(r"[a-z]+", normalise_model(name))
+    return m[0] if m else ""
+
+
+def _same_model(a, b):
+    ta, tb = normalise_model(a).split("-"), normalise_model(b).split("-")
+    n = min(len(ta), len(tb))
+    return n > 0 and ta[:n] == tb[:n]
+
+
+def judge_problems(config, evaluated):
+    """Reasons a judge configuration may not run. ``evaluated``: a non-empty list of dicts with
+    model_id and model_family of every evaluated model."""
     s, problems = spec(), []
+    if not evaluated or any(not m.get("model_id") for m in evaluated):
+        problems.append("the evaluated models must be listed, each with a model_id")
     for key in s["judge"]["required"]:
         if config.get(key) in (None, ""):
             problems.append(f"missing {key}")
     expected = dict(prompt_sha256=s["judge"]["prompt_sha256"], rubric=L.RUBRIC_ID, rubric_sha256=L.RUBRIC_SHA256,
                     temperature=s["judge"]["temperature"], review=SPEC_ID)
     problems += [f"{k} must be {v!r}" for k, v in expected.items() if k in config and config[k] != v]
-    for model in evaluated:
-        for key in ("model_id", "model_family"):
-            mine, theirs = str(config.get(key, "")).casefold(), str(model.get(key, "")).casefold()
-            if mine and mine == theirs:
-                problems.append(f"judge {key} equals an evaluated model")
+    mine_id, mine_family = config.get("model_id") or "", config.get("model_family") or ""
+    judge_stems = {_stem(x) for x in (mine_id, mine_family) if x} - {""}
+    for model in evaluated or ():
+        theirs_id, theirs_family = model.get("model_id") or "", model.get("model_family") or ""
+        if mine_id and theirs_id and _same_model(mine_id, theirs_id):
+            problems.append("judge model_id matches an evaluated model")
+        if judge_stems & ({_stem(x) for x in (theirs_id, theirs_family) if x} - {""}):
+            problems.append("judge model family matches an evaluated model")
     return sorted(set(problems))
 
 
@@ -85,7 +122,7 @@ def _band(total, ambiguous, s):
     return next(name for name in ("low", "mid", "high") if s["bands"][name][0] <= total <= s["bands"][name][1])
 
 
-def judge_record(response_id, raw, config, evaluated=()):
+def judge_record(response_id, raw, config, evaluated):
     """Parse one judge reply into a provisional record. Invalid replies keep band ``none``."""
     s = spec()
     problems = judge_problems(config, evaluated)
@@ -106,7 +143,9 @@ def judge_record(response_id, raw, config, evaluated=()):
         ambiguous = obj.get("ambiguous", False)
     total = sum(scores.values()) if scores else None
     return dict(status="provisional", definitive=False, review=SPEC_ID, response_id=response_id,
-                judge={k: config[k] for k in s["judge"]["required"]}, scores=scores, total=total,
+                judge={k: config[k] for k in s["judge"]["required"]},
+                independent_of=[dict(model_id=m.get("model_id"), model_family=m.get("model_family")) for m in evaluated],
+                scores=scores, total=total,
                 ambiguous=ambiguous, band=_band(total, ambiguous, s), error=error,
                 rationale=obj.get("rationale") if isinstance(obj, dict) and scores else None)
 
@@ -124,6 +163,11 @@ def attach(assessment, record):
 
 
 # --- stratified sample ------------------------------------------------------------------------------
+
+def _ambiguous(item):
+    judge = item.get("judge")
+    return bool(judge and judge.get("ambiguous"))
+
 
 def _discrepant(item):
     auto = item["assessment"]["explanation"]["auto"]
@@ -172,10 +216,11 @@ def sample(items):
     for key, rows in groups.items():
         rows = sorted(rows, key=lambda r: r["response_id"])
         random.Random(f"{cfg['seed']}/{'|'.join(key)}").shuffle(rows)
-        rows.sort(key=lambda r: not _discrepant(r))         # stable: discrepant first, shuffled order kept
-        ordered[key] = rows
-        floors[key] = max(min(len(rows), cfg["min_per_stratum"]),
-                          min(sum(map(_discrepant, rows)), cfg["max_discrepant_per_stratum"]))
+        disc = [r for r in rows if _discrepant(r)][:cfg["max_discrepant_per_stratum"]]
+        amb = [r for r in rows if _ambiguous(r) and not _discrepant(r)][:cfg["min_ambiguous_per_stratum"]]
+        first = {id(r) for r in disc + amb}
+        ordered[key] = disc + amb + [r for r in rows if id(r) not in first]
+        floors[key] = min(len(rows), max(cfg["min_per_stratum"], len(disc) + len(amb)))
     quota = _allocate({k: len(v) for k, v in ordered.items()}, floors, cfg["target_items"])
     frac = s["raters"]["overlap_fraction"]
     chosen = []
@@ -186,6 +231,32 @@ def sample(items):
             chosen.append(dict(row, stratum=list(key), overlap=i < overlap, discrepant=_discrepant(row)))
     return dict(review=SPEC_ID, items=chosen,
                 strata={"|".join(k): dict(size=len(ordered[k]), sampled=quota[k]) for k in sorted(ordered)})
+
+
+def bounds(explanations=None):
+    """Largest sample and overlap the rules allow for one configuration.
+
+    Per possible stratum (family x outcome x band) the largest floor is max(min_per_stratum,
+    the discrepant cap where an item can be discrepant + the ambiguous minimum where an item
+    can be ambiguous). Discrepant needs a high band, or a low band with a correct answer;
+    ambiguous items are in the mid band. If the floors reach target_items, the sample is the
+    floors; otherwise it is target_items and each stratum adds at most one overlap item over
+    overlap_fraction of its items."""
+    s = spec()
+    cfg, frac = s["sampling"], s["raters"]["overlap_fraction"]
+    n = s["effort"]["explanations_per_configuration"] if explanations is None else explanations
+    floors = []
+    for _family in EXPLAINED_FAMILIES:
+        for outcome in OUTCOMES:
+            for band in BANDS:
+                disc = band == "high" or (band == "low" and outcome == "correct")
+                amb = band == "mid"
+                floors.append(max(cfg["min_per_stratum"], cfg["max_discrepant_per_stratum"] * disc
+                                  + cfg["min_ambiguous_per_stratum"] * amb))
+    items = min(n, max(sum(floors), cfg["target_items"]))
+    overlap = min(items, max(sum(max(1, math.ceil(frac * f)) for f in floors),
+                             math.floor(frac * min(n, cfg["target_items"])) + len(floors)))
+    return dict(strata=len(floors), items=items, overlap=overlap)
 
 
 def packets(selection, raters=None):
@@ -205,7 +276,7 @@ def packets(selection, raters=None):
         w = L.world(task)
         answer, prose = _answer_and_explanation(row["text"])
         shown = dict(blind_id=blind, family=task.family, lang=task.lang,
-                     records=[block.strip() for _, _, block in w.records], question=w.question,
+                     records=_records(w), question=w.question,
                      oracle=w.expected, answer=answer, explanation=prose)
         if row["overlap"]:
             targets = range(raters)
@@ -228,15 +299,29 @@ def _weight(a, b, categories, weights):
 
 
 def cohen_kappa(a, b, categories=None, weights=None):
-    """Cohen's kappa for two raters; ``weights`` None, "linear" or "quadratic"."""
-    if len(a) != len(b) or not a:
-        raise ValueError("paired, non-empty ratings required")
+    """Cohen's kappa for two raters; ``weights`` None, "linear" or "quadratic".
+
+    Pairs with a missing rating (None) are dropped; count them with ``complete_pairs``.
+    Returns None (not estimable) when the expected disagreement is zero, e.g. constant ratings."""
+    if len(a) != len(b):
+        raise ValueError("paired ratings required")
+    a, b = zip(*[(x, y) for x, y in zip(a, b) if x is not None and y is not None]) or ((), ())
+    if not a:
+        raise ValueError("no complete pair of ratings")
     categories = list(categories or sorted(set(a) | set(b)))
+    if len(categories) < 2:
+        return None
     n = len(a)
     pa, pb = Counter(a), Counter(b)
     observed = sum(_weight(x, y, categories, weights) for x, y in zip(a, b)) / n
     expected = sum(pa[x] * pb[y] * _weight(x, y, categories, weights) for x in categories for y in categories) / n / n
-    return 1.0 if expected == 0 else 1 - observed / expected
+    return None if expected == 0 else 1 - observed / expected
+
+
+def complete_pairs(a, b):
+    """Pairs cohen_kappa uses, and pairs it drops because a rating is missing."""
+    kept = sum(x is not None and y is not None for x, y in zip(a, b))
+    return dict(used=kept, dropped=len(a) - kept)
 
 
 def fleiss_kappa(ratings, categories=None):
@@ -250,7 +335,7 @@ def fleiss_kappa(ratings, categories=None):
     p = [sum(c[k] for c in counts) / (n * m) for k in categories]
     per_item = [(sum(v * v for v in c.values()) - m) / (m * (m - 1)) for c in counts]
     pbar, pe = sum(per_item) / n, sum(x * x for x in p)
-    return 1.0 if pe == 1 else (pbar - pe) / (1 - pe)
+    return None if pe == 1 else (pbar - pe) / (1 - pe)
 
 
 def krippendorff_alpha(units, metric="nominal", categories=None):
@@ -284,10 +369,12 @@ def krippendorff_alpha(units, metric="nominal", categories=None):
 
     do = sum(v * delta(a, b) for (a, b), v in o.items())
     de = sum(nc[a] * nc[b] * delta(a, b) for a in values for b in values) / (n - 1)
-    return 1.0 if de == 0 else 1 - do / de
+    return None if de == 0 else 1 - do / de
 
 
 def reliability(alpha):
+    if alpha is None:
+        return "not estimable"
     t = spec()["agreement"]["thresholds"]
     return "reliable" if alpha >= t["reliable"] else "tentative" if alpha >= t["tentative"] else "unreliable"
 
@@ -309,18 +396,15 @@ def planning_effort():
     """Pre-campaign estimate for one configuration, before any stratum size is known.
 
     nominal: target_items spread over few strata (overlap about overlap_fraction of the items).
-    upper: every possible stratum is non-empty, so each takes min_per_stratum items and at least
-    one overlap item, capped by the explanations available."""
+    maximum: bounds(), the largest sample and overlap that sample() can produce."""
     s = spec()
     cfg, frac = s["sampling"], s["raters"]["overlap_fraction"]
     nominal_items = cfg["target_items"]
     nominal_overlap = math.ceil(frac * nominal_items)
-    per = cfg["min_per_stratum"]
-    upper_items = min(s["effort"]["explanations_per_configuration"],
-                      max(nominal_items, s["effort"]["possible_strata"] * per))
-    upper_overlap = s["effort"]["possible_strata"] * max(1, math.ceil(frac * per))
+    top = bounds()
+    upper_items, upper_overlap = top["items"], top["overlap"]
     out = {}
-    for name, (n, ov) in dict(nominal=(nominal_items, nominal_overlap), upper=(upper_items, upper_overlap)).items():
+    for name, (n, ov) in dict(nominal=(nominal_items, nominal_overlap), maximum=(upper_items, upper_overlap)).items():
         out[name] = dict(expected=effort(n, ov), pessimistic=effort(n, ov, minutes=s["effort"]["pessimistic_minutes_per_item"]))
     return out
 

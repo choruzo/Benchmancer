@@ -41,16 +41,16 @@ The campaign must use a tagged release that contains the integration.
 | **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.73 h** | **4.09 h** |
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
-  `ladder-3/eval` and `ladder-3/pilot` and disjoint from each other. Pilot and evaluation
+  `ladder-4/eval` and `ladder-4/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
 - This campaign is **exploratory**, not statistical certification. A later
   [certification subset](longserve-ladder-evaluation.md#certification-subset) with at least
-  30 disjoint seeds per cell and preregistered acceptance criteria is specified but not
+  30 disjoint seeds per cell and preregistered acceptance criteria on both `correct` and `grounded` is specified but not
   frozen. It would take 570 waves, about 1.6 h (2.4 h pessimistic).
 - Explanations are scored deterministically, provisionally by an independent judge and
   definitively by a blinded human sample ([evaluation](longserve-ladder-evaluation.md)).
   Human effort per configuration is about 4.4 h per rater for two raters (7.3 h at
-  10 min per item, up to 11 h if every stratum is populated). The judge needs its own
+  10 min per item; the maximum the sampling rules allow is 11.6 h, or 19.3 h at 10 min). The judge needs its own
   inference approval.
 - The order is shuffled with `ORDER_SEED`. Waves that share a background order (the same
   instance with different controls or languages) are more than 12 waves apart. This

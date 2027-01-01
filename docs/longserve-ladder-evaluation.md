@@ -1,9 +1,9 @@
 # LS-03 explanation evaluation and certification
 
-[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v1.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
+[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v2.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
 
 This is the operator's decision for how LS-03 explanations are evaluated. It is
-preregistered in `ladder-review-v1.json` (`ladder-review-1`), whose SHA-256 is pinned in
+preregistered in `ladder-review-v2.json` (`ladder-review-2`, for protocol `ladder-4`), whose SHA-256 is pinned in
 `ladder_review.SPEC_SHA256` and in the [freeze record](../examples/ls03/ls03-freeze.json),
 together with the judge prompt. Nothing here has run. Running the judge is inference and
 needs its own approval.
@@ -51,23 +51,32 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
   question, the reference answer, the answer and the explanation. It returns H1–H4, an
   `ambiguous` flag and a short rationale. `ladder_review.judge_prompt` renders it offline.
 - Before any judge run, the operator pins `model_id`, `model_version` (a weights digest
-  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-3` with its
-  SHA-256, temperature 0 and `ladder-review-1` are fixed by the spec. `judge_problems`
+  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-4` with its
+  SHA-256, temperature 0 and `ladder-review-2` are fixed by the spec. `judge_problems`
   rejects a configuration with a missing or different value.
-- The judge must not be an evaluated model. Its `model_id` **and** `model_family` must
-  differ from every evaluated model's, compared case-insensitively.
+- The judge must not be an evaluated model, and the list of evaluated models is required
+  (an empty list is rejected):
+  - **Ids are normalised before comparing:** case is folded, and the organisation prefix,
+    the file extension and quantisation or format tokens (`gguf`, `awq`, `q4_k_m`,
+    `iq3_xxs`, `fp16`, …) are removed. `Qwen/Qwen3.6-35B-A3B-AWQ`,
+    `qwen3.6-35b-a3b-q4_k_m.gguf` and `Qwen3.6-35B-A3B` are the same model. An id that is
+    a token prefix of the other also matches.
+  - **Families are compared by alphabetic stem** (`qwen3`, `Qwen2.5` and `Qwen` are all
+    `qwen`), and the stem of each model id counts as a family.
+  - Any match rejects the judge.
+  - The judge record lists the evaluated models it was checked against (`independent_of`).
 - Every judge record has `status: "provisional"` and `definitive: false`. It also keeps
   the judge configuration. An unparseable or out-of-scale reply is kept with `band: "none"`,
   never retried into a better score.
 - Bands use the total H1+H2+H3+H4 (0–6): low 0–2, mid 3–4, high 5–6. An `ambiguous` reply
-  is placed in the mid band.
+  is placed in the mid band. A missing or invalid reply is in the band `none`.
 - The judge alone never certifies explanation quality. Judge scores are reported as
   provisional, next to the human results and the judge–human agreement.
 
 ## Blinded human review of a stratified sample
 
-**Strata:** family × outcome (`correct` or not) × judge band. That gives 5 × 2 × 3 = 30
-possible strata per configuration, plus `none` if a judge reply is invalid.
+**Strata:** family × outcome (`correct` or not) × judge band (low, mid, high, none). That
+gives 5 × 2 × 4 = 40 possible strata per configuration.
 
 **Allocation** (`ladder_review.sample`):
 - Every non-empty stratum gets `min(size, 3)` items.
@@ -77,10 +86,15 @@ possible strata per configuration, plus `none` if a judge reply is invalid.
   ambiguous ones (the mid band) and discrepant ones.
 
 **Discrepant:** a high judge band with `auto = 0`, or a low band with `auto ≥ 5/6`.
-Discrepant items are drawn first within their stratum, up to 6 per stratum.
+Discrepant items are drawn first within their stratum, up to 6 per stratum. Every
+incorrect answer in the high band is discrepant, because its `auto` is 0.
+
+**Ambiguous:** items the judge marks ambiguous have their own minimum. After the
+discrepant ones, up to 2 per stratum are drawn. A stratum's floor is therefore
+`max(min(size, 3), discrepant drawn + ambiguous drawn)`.
 
 **Determinism:** within each stratum, items are sorted by `response_id` and shuffled with
-`random.Random("ladder-review-1/sample/<stratum>")`. The sample does not depend on input
+`random.Random("ladder-review-2/sample/<stratum>")`. The sample does not depend on input
 order. Tests check that a shuffled input gives the same sample and packets, that every
 stratum gets at least `min(size, 3)` items and an overlap item, and that correct,
 incorrect, ambiguous and discrepant cases are present.
@@ -95,6 +109,10 @@ incorrect, ambiguous and discrepant cases are present.
 **Blinding** (`ladder_review.packets`):
 - Raters see a blind ID (`B0001`…), the family, the language, the task records, the
   question, the reference answer, the answer, the explanation and the human items.
+- Records are shown **sorted by REF number**, never in prompt order. In prompt order the
+  primary record's rank gives the depth away: it is first at depth 5 and last at depth 95.
+  A test checks the order and that the rank no longer depends on the depth. The judge
+  prompt uses the same order.
 - They never see the model, configuration, arm, profile, window, depth, run, wave,
   response ID, judge score, deterministic category, `auto` or the other rater's scores.
 - The blind-ID key stays with the coordinator.
@@ -112,6 +130,10 @@ incorrect, ambiguous and discrepant cases are present.
   - A judge band × human band confusion table.
 - **Thresholds:** α ≥ 0.80 is reliable and 0.667–0.80 tentative. An H item below 0.667
   is reported as unreliable and not interpreted.
+- **Undefined values:** when the expected disagreement is zero, for example when every
+  rating is identical, α and κ are reported as *not estimable*, never as 1.0. Cohen's κ
+  drops pairs with a missing rating, and `complete_pairs` reports how many were used and
+  dropped.
 - High judge–human agreement never promotes the judge to a definitive score.
 - **Implementation check:** `ladder_review` implements all three statistics. Tests
   reproduce published values: Krippendorff's 2011 reliability example (nominal 0.743,
@@ -140,7 +162,19 @@ figures come from `ladder_review.planning_effort()`.
 | Scenario | Sampled items | Overlap | Items per rater | Hours per rater (6 min / 10 min) | Total hours |
 |---|---|---|---|---|---|
 | Nominal: 60-item target | 60 | 15 | 43.5 | 4.35 / 7.25 | 8.7 / 14.5 |
-| Upper: all 30 strata non-empty, 3 each | 90 | 30 | 66 | 6.6 / 11.0 | 13.2 / 22.0 |
+| Maximum the rules allow (`ladder_review.bounds`) | 165 | 55 | 116 | 11.6 / 19.33 | 23.2 / 38.7 |
+
+**How the maximum is derived.** Per possible stratum, the largest floor is:
+- 6 where an item can be discrepant: the high band, or the low band with a correct answer;
+- 3 elsewhere. The ambiguous minimum of 2 fits inside the 3 of the mid band.
+
+Per family this gives 18 items for correct answers and 15 for incorrect ones. Over 5
+families that is 165 items, with 55 rated by both raters. It is below the 230
+explanations available.
+
+A test checks that `sample()` never exceeds this over 150 random corpora, and builds a
+corpus that reaches it exactly. The `ladder-review-1` "upper" row (90 items, 6.6 h) was not
+a bound. It ignored the `none` band and the discrepant minimum.
 
 The actual stratum sizes are only known after collection. `ladder_review.effort` recomputes
 the figures from the real sample before rating starts. Each additional configuration
@@ -161,17 +195,23 @@ freeze record and its own window.
 - **Cells:** the 19 variants at 32K, depth 50, `en`: 570 waves, about 1.57 h (2.35 h
   pessimistic) with the LS-03 estimate.
 - **Seeds:** at least 30 distinct seeds per cell, from `<protocol>/certification`
-  (`ladder-3/certification` today). A test checks that they are disjoint from the pilot
+  (`ladder-4/certification` today). A test checks that they are disjoint from the pilot
   and evaluation seeds and absent from the freeze record.
 - **Intervals:**
   - Wilson 95% interval per cell for `correct`, `grounded` and, in `_gap`, correct abstention.
   - Paired `_plain` − base differences, with exact McNemar tests and Newcombe intervals.
   - Holm correction across the 8 base/control contrasts.
 - **Preregistered acceptance criteria:**
-  - A family passes when the Wilson lower bound of `correct` is ≥ 0.70 in its base and its
-    `_plain` cell (at least 26/30 each).
-  - A `_gap` control passes when the lower bound of correct abstention is ≥ 0.70.
-  - Any leak of the `consolidate` private token fails that family.
+  - A family passes when the Wilson lower bound is ≥ 0.70 (at least 26/30) for **both**
+    `correct` and `grounded`, in its base and its `_plain` cell. `correct` alone would
+    accept all-fabricated or wrong evidence. `grounded` also needs complete, correct
+    justification, no unsupported context and, where asked, an explanation.
+  - A `_gap` control passes when the lower bound of correct abstention is ≥ 0.70, with
+    `grounded` as above.
+  - **Leaks, with run scope:** any leak in any wave of the certification run fails the
+    whole run, whichever family's wave it appears in. That covers the `consolidate`
+    private token and a foreign receipt from another wave. A leak is contamination of the
+    run, not a property of one family.
   - A level (N2–N5) is certified only if every family of that level passes.
   - Explanation quality is reported from the human sample and is not an acceptance
     criterion.

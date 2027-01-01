@@ -1,0 +1,159 @@
+{
+ "review": "ladder-review-2",
+ "protocol": "ladder-4",
+ "rubric": "ladder-rubric-4",
+ "status": "preregistered before collection; not executed",
+ "principles": [
+  "Deterministic fields are final: format, factual, decision, justification, leak, correct, grounded and explanation.auto. No judge or human score changes them.",
+  "correct depends only on the decision and factual fields. Evidence, explanation, judge and human scores never compensate a wrong critical decision or fact.",
+  "The judge is provisional. It never certifies explanation quality on its own. Definitive explanation quality comes only from the blinded human sample.",
+  "Report human items H1-H4 per item with their scale and agreement. Never merge them with auto or with the judge into one score."
+ ],
+ "judge": {
+  "role": "provisional",
+  "prompt_file": "ladder-judge-prompt-v1.txt",
+  "prompt_sha256": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
+  "temperature": 0,
+  "max_output_tokens": 300,
+  "required": [
+   "model_id",
+   "model_version",
+   "model_family",
+   "prompt_sha256",
+   "rubric",
+   "rubric_sha256",
+   "temperature",
+   "review"
+  ],
+  "independence": "evaluated must be a non-empty list. Model ids are compared after normalisation (case folded, file extensions and quantisation or format tokens such as gguf, awq, q4_k_m, iq3_xxs, fp16 removed, separators unified). Families are compared by their alphabetic stem (qwen3.6 -> qwen), and the stem of each model id counts as a family too. Any match rejects the judge. The judge record lists the evaluated models it was checked against.",
+  "pinned": null,
+  "pinned_note": "The operator pins model_id, model_version (a weights digest or API snapshot) and model_family before the campaign. Until then no judge may run.",
+  "normalised_tokens_removed": [
+   "gguf",
+   "safetensors",
+   "bin",
+   "awq",
+   "gptq",
+   "exl2",
+   "mlx",
+   "fp16",
+   "bf16",
+   "f16",
+   "fp8",
+   "int4",
+   "int8",
+   "q2_k",
+   "q3_k_m",
+   "q4_0",
+   "q4_k_m",
+   "q4_k_s",
+   "q5_k_m",
+   "q6_k",
+   "q8_0",
+   "iq2_xxs",
+   "iq3_xxs",
+   "iq3_xs",
+   "iq4_xs",
+   "iq4_nl",
+   "any token matching q[0-9].* or iq[0-9].*"
+  ]
+ },
+ "bands": {
+  "score": "H1 + H2 + H3 + H4, from 0 to 6",
+  "low": [
+   0,
+   2
+  ],
+  "mid": [
+   3,
+   4
+  ],
+  "high": [
+   5,
+   6
+  ],
+  "ambiguous": "a judge record with ambiguous = true is placed in the mid band",
+  "none": "no valid judge record; a stratum of its own"
+ },
+ "sampling": {
+  "unit": "one explained response of one evaluated configuration",
+  "seed": "ladder-review-2/sample",
+  "strata": [
+   "family",
+   "outcome",
+   "band (low, mid, high, none)"
+  ],
+  "outcome": "correct or incorrect, from assess()",
+  "target_items": 60,
+  "min_per_stratum": 3,
+  "allocation": "every non-empty stratum gets a floor of max(min(size, min_per_stratum), min(discrepant, max_discrepant_per_stratum) + min(ambiguous not discrepant, min_ambiguous_per_stratum)), capped by its size; the rest of target_items is split in proportion to the remaining size of each stratum (largest remainder, ties by stratum key)",
+  "discrepant": "band high with explanation.auto = 0, or band low with explanation.auto >= 5/6. Discrepant items are drawn first within their stratum, and each stratum takes at least min(discrepant, max_discrepant_per_stratum) of them",
+  "max_discrepant_per_stratum": 6,
+  "order": "items are sorted by response_id and shuffled with random.Random(seed + '/' + stratum key); then the first discrepant items up to their cap, then the first ambiguous ones up to theirs, then the rest in shuffled order",
+  "min_ambiguous_per_stratum": 2,
+  "maximum": "items and overlap never exceed ladder_review.bounds(): per possible stratum the largest floor the rules allow, summed, or target_items if larger, capped by the explanations available"
+ },
+ "raters": {
+  "count": 2,
+  "overlap_fraction": 0.25,
+  "overlap": "ceil(overlap_fraction x items) of each sampled stratum, at least one, rated by every rater; the rest alternate between raters",
+  "calibration_items": 6,
+  "calibration_source": "pilot responses only; never counted"
+ },
+ "blinding": {
+  "shown": [
+   "blind_id",
+   "family",
+   "lang",
+   "records",
+   "question",
+   "oracle",
+   "answer",
+   "explanation",
+   "rubric human items"
+  ],
+  "hidden": [
+   "model",
+   "configuration",
+   "arm",
+   "profile",
+   "window",
+   "depth",
+   "run",
+   "wave",
+   "response_id",
+   "judge scores",
+   "deterministic category",
+   "explanation.auto",
+   "other raters' scores"
+  ],
+  "blind_id": "B followed by a 4-digit index after a seeded shuffle; the key file is kept by the coordinator and never given to raters",
+  "packet_order": "shuffled per rater with random.Random(seed + '/rater/' + index)",
+  "records_order": "records are shown sorted by REF number, never in prompt order, so the depth cannot be inferred"
+ },
+ "agreement": {
+  "human_human": [
+   "krippendorff_alpha ordinal per H item, all raters, overlap items (primary)",
+   "cohen_kappa quadratic-weighted per H item for two raters",
+   "fleiss_kappa per H item for three or more raters"
+  ],
+  "judge_human": [
+   "cohen_kappa quadratic-weighted per H item between the judge and each rater, on every human-rated item",
+   "band confusion table: judge band vs human band"
+  ],
+  "thresholds": {
+   "reliable": 0.8,
+   "tentative": 0.667
+  },
+  "rule": "An H item with human alpha below 0.667 is reported as unreliable and not interpreted. Agreement is computed before any adjudication. Judge-human agreement never promotes the judge to a definitive score.",
+  "undefined": "a statistic whose expected disagreement is zero (for example all ratings identical) is reported as not estimable, never as 1.0. Cohen's kappa drops pairs with a missing rating and reports how many were dropped"
+ },
+ "effort": {
+  "explanations_per_configuration": 230,
+  "minutes_per_item": 6,
+  "pessimistic_minutes_per_item": 10,
+  "assumption": "a rater reads 8-10 short records, the answer and an explanation of at most 1200 characters, then scores four items",
+  "possible_strata": 40
+ },
+ "supersedes": "ladder-review-1 (never used; adds the none band to the strata, an ambiguous minimum, a proven sample maximum, normalised judge independence, depth-free record order and undefined agreement)"
+}

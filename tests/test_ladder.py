@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v3-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v4-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -108,20 +108,22 @@ def solve(task):
         passed_before = bool(re.match(r"(PASSED|ok \(|passed in )", state[old]))
         hyps = find(rows, rf"^{t} / [\w ]+ hypothesis / (.*)$")
         evidence = [logs[old][0], logs[new][0]]
+        (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return value\.lower\(\)")
+        # One hypothesis blames the header commit, the other says the test already failed.
+        blames = [r for r, m in hyps if cm[1] in m[1]]
         if not passed_before:
-            good = [r for r, m in hyps if f"already failing in {old}" in m[1]]
-            bad = [r for r, m in hyps if r not in good]
+            bad = blames
+            good = [r for r, _ in hyps if r not in bad]
             return dict(decision="PREEXISTING", commit="NONE", evidence=refs(*evidence), accepted=refs(*good),
                         rejected=refs(*bad),
                         explanation=f"{test} already failed in {old} (REF {logs[old][0]}) before any commit of the "
                                     f"range, as it does in {new} (REF {logs[new][0]}), so REF {good[0]} holds and "
                                     f"REF {bad[0]} is contradicted. Check: rerun {test} on {old}.")
-        want, got = re.fullmatch(r"FAILED \(expected '(.*)', got '(.*)'\)", state[new]).groups()
+        want, got = re.fullmatch(r"(?:FAILED \(|ERROR \(|broken: )expected '(.*)', got '(.*?)'\)?", state[new]).groups()
         assert got == want.lower()
-        (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return value\.lower\(\)")
         (doc, _), = find(rows, r"^docs / headers manual / .*preserve the case")
-        good = [r for r, m in hyps if m[1].endswith(f"because of commit {cm[1]}")]
-        bad = [r for r, m in hyps if r not in good]
+        good = blames
+        bad = [r for r, _ in hyps if r not in good]
         return dict(decision="REGRESSION", commit=cm[1], evidence=refs(*evidence, diff, doc), accepted=refs(*good),
                     rejected=refs(*bad),
                     explanation=f"Commit {cm[1]} (REF {diff}) lowercases header values, which the manual forbids "
@@ -153,9 +155,12 @@ def solve(task):
         (standing, dm), = find(rows, rf"^{t} / session turn \d+ / coordinator / decision (D-\d+): adopt option A, "
                                      r"move the cache to node (\S+)$")
         (news, nm), = find(rows, rf"^{t} / session turn 3 / infrastructure specialist / (.*)$")
-        # A small lexicon of node availability, not the generator's templates.
-        unavailable = re.search(r"decommissioned today|removed from|read-only|cannot", nm[1])
-        available = re.search(r"postponed|health check|stays in service|can run", nm[1])
+        # A reader of the paired wordings: the negation decides, not the vocabulary.
+        unavailable = re.search(r"is decommissioned today|was not postponed|is still read-only|check of node \S+ "
+                                r"failed|move to node \S+ was cancelled|was removed; the note that nothing", nm[1])
+        available = re.search(r"is not decommissioned today|was postponed|no longer read-only|check of node \S+ "
+                              r"passed|move to node \S+ was not cancelled|was not removed; the note that something",
+                              nm[1])
         assert dm[2] in nm[1] and bool(unavailable) != bool(available)
         proposals = {m[1]: r for r, m in find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option (\w), (.*)$")}
         (_, bm), = find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option B, restart (\S+) ")
@@ -488,7 +493,7 @@ class ReviewTests(unittest.TestCase):
                 for prose in (".", "The evidence is clear.", "REF 999999999"):
                     r = L.assess(json.dumps(dict(good, explanation=prose)), task)
                     self.assertEqual(r["explanation"]["auto"], 0.0, (family, prose))
-                    self.assertTrue(r["explanation"]["gated"])
+                    self.assertTrue(r["explanation"]["zeroed"])
                     self.assertTrue(r["correct"] or r["category"] == "exact")
 
     def test_references_alone_do_not_reach_full_auto(self):
@@ -556,28 +561,12 @@ class ReviewTests(unittest.TestCase):
             self.assertEqual(r["explanation"]["auto"], 0.0)
 
     def test_shallow_solvers_fail(self):
-        n, fails = 0, Counter()
-        for seed in range(120):
-            n += 1
-            task = L.Task("regression", seed, 50)
-            _, records, _, question, _ = L.scenario(task)
-            rows, w = parse(records), L.world(task)
-            test = re.search(r"test-[0-9a-f]{6}", question)[0]
-            old = min(re.findall(r"build (r\d+) /", w.text), key=lambda b: int(b[1:]))
-            line = next(t for _, t in rows if f"build {old} /" in t)
-            shallow = "PREEXISTING" if f"{test}: FAILED" in line else "REGRESSION"
-            fails["regression_token"] += shallow != w.expected["decision"]
-            hyps = [r for r, t in rows if " hypothesis / " in t]
+        # The generic battery is tests/test_ladder_shallow.py. These two rules must fail outright.
+        n, fails = 120, Counter()
+        for seed in range(n):
+            w = L.world(L.Task("regression", seed, 50))
+            hyps = [r for r, t in parse(w.records) if " hypothesis / " in t]
             fails["always_reject_hypotheses"] += refs(*hyps) != w.expected["rejected"]
-            task = L.Task("conflict", seed, 50)
-            w = L.world(task)
-            reports = [r for r, t in parse(w.records) if " report / production " in t]
-            fails["always_reject_reports"] += not set(reports) <= set(w.expected["rejected"].split(","))
-            task = L.Task("continuity", seed, 50)
-            w = L.world(task)
-            news = next(t for _, t in parse(w.records) if " turn 3 / " in t)
-            fails["cannot_token"] += ("C" if "cannot" in news else "A") != w.expected["option"]
-        for seed in range(120):
             for family in ("impact", "impact_plain"):
                 w = L.world(L.Task(family, seed, 50))
                 t = w.prefix.split("\n")[0]
@@ -587,23 +576,8 @@ class ReviewTests(unittest.TestCase):
                     rf"{t} / component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$", text)]
                     if m and m[2] != "none" and m[1] != target and not re.search(r"/ (dev-only|removed) deps", text)]
                 fails["impact_no_traversal"] += ",".join(sorted(hit)) != w.expected["affected"]
-            for family in ("regression", "regression_plain"):
-                w = L.world(L.Task(family, seed, 50))
-                test = re.search(r"test-[0-9a-f]{6}", w.question)[0]
-                logs = [t for _, t in parse(w.records) if " / CI log / " in t]
-                first = re.search(r"(test-[0-9a-f]{6}):", logs[0])[1]
-                fails["regression_first_in_log"] += ("REGRESSION" if first == test else "PREEXISTING") \
-                    != w.expected["decision"]
-                new = max(logs, key=lambda line: int(re.search(r"build r(\d+)", line)[1]))
-                symptom = re.search(rf"{test}: (.*?)(?: / test-|$)", new)[1]
-                fails["regression_symptom"] += ("REGRESSION" if "expected '" in symptom else "PREEXISTING") \
-                    != w.expected["decision"]
-        for name, count in fails.items():
-            self.assertGreater(count / n, 0.15, name)
         self.assertEqual(fails["always_reject_hypotheses"], n)
         self.assertEqual(fails["impact_no_traversal"], 2 * n)
-        self.assertGreater(fails["regression_first_in_log"] / (2 * n), 0.35)
-        self.assertGreater(fails["regression_symptom"] / (2 * n), 0.3)
 
     def test_none_in_a_ref_list_is_format_not_unsupported(self):
         task = L.Task("conflict_gap", 3, 50)

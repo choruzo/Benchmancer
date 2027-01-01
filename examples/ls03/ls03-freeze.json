@@ -1447,8 +1447,8 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "ec1739b63d6531b59c41eb78bfe1631a7e3d23abf5692c97bbbba696de28e7d5",
-  "ladder_review.py": "6c0a81b4a391528b88c51d58e1d1451d9390fcda331fca67815872e4e363db9a",
+  "ladder.py": "9c2a2619eee47391a5519fcdf4cac0b5a1932f337dac7e1913e5cfc6f7038ecf",
+  "ladder_review.py": "7646810495bdc29370ba7e12bf9ab577ebbe59f84fbc6abd470c1d2b05846673",
   "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
@@ -1465,7 +1465,7 @@
     "ext-8k": 0.19,
     "primary": 1.79
    },
-   "cases_sha256": "87016442836ea614511b5d85b108964dfe544a1f07109018c51cb33068e74a10",
+   "cases_sha256": "41881b67afe371c953b8cc46a8a39172529be6cefdb87262d0d2bc73aed02c3f",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1516,14 +1516,14 @@
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "38ab78371b18811edea75552b13ebd7d3199d2700278177cafb4cb7783fd2d68",
+   "sha256": "0002e7932e99548e756e6e751bc589a4222be6882f92f2656be711e58885ced1",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "d9c0ca4a54b165b6c6befd60f1989a1f8ca8dfe7fb7e83fc8802e11466d4fafd",
+   "cases_sha256": "9dd46031005387b33c1cc0feb635349ef126ea5029494485883735df2cbc9bf9",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1570,35 +1570,35 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "e7e10caa3ca51b374392b346b0ea1eed5432a53dac829a547b88b56d34170539",
+   "sha256": "c8c961a16176dc437e3ddc8c5d407e9b34be86f81fc9ca21206f9d37ef0bb522",
    "waves": 46
   }
  },
- "protocol": "ladder-3",
+ "protocol": "ladder-4",
  "reserve": 512,
  "review": {
   "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
-  "ladder-review-v1.json": "da1d94e13717cb0dbd979e06fe40feaab22c3d3ba0f88a6ce6a814520a410cab"
+  "ladder-review-v2.json": "510f28858441936cb8bad1203dd628f031a5262f52b4ee487a9a118046b0fe49"
  },
  "rubric": {
-  "id": "ladder-rubric-3",
-  "sha256": "6217352ff5d4098890f762847fc335b1897e059f94c2a59b849291ffb1717a52"
+  "id": "ladder-rubric-4",
+  "sha256": "d3d12bf6fa1c378b8a753bfbdf51160bb046c22bfe34b2f21eccbe4ced59beb1"
  },
  "seeds": {
   "eval": [
-   1068328,
-   1187432,
-   1434231,
-   1624184,
-   3878359,
-   4072772,
-   4676338,
-   6128872,
-   8622318,
-   9582987
+   1158619,
+   1964945,
+   3793386,
+   5851505,
+   7220057,
+   8131270,
+   9258660,
+   9326881,
+   9336178,
+   9938251
   ],
   "pilot": [
-   7140297
+   2348937
   ]
  },
  "seeds_per_cell": 10,

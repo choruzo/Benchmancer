@@ -26,17 +26,17 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-3"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v3.json")
-RUBRIC_ID = "ladder-rubric-3"
-RUBRIC_SHA256 = "6217352ff5d4098890f762847fc335b1897e059f94c2a59b849291ffb1717a52"
+VERSION = "ladder-4"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v4.json")
+RUBRIC_ID = "ladder-rubric-4"
+RUBRIC_SHA256 = "d3d12bf6fa1c378b8a753bfbdf51160bb046c22bfe34b2f21eccbe4ced59beb1"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
 GAPPED = ("chain", "conflict", "consolidate")
 FAMILIES = BASES + tuple(f + "_plain" for f in BASES) + tuple(f + "_gap" for f in GAPPED)
 EXPLAINED = ("regression", "consolidate")
-SLOTS = (8, 20, 32, 44, 56, 68, 80, 92)
+SLOTS = (8, 16, 24, 32, 40, 60, 68, 76, 84, 92)
 ABSTAIN, UNKNOWN, NONE = "INSUFFICIENT", "UNKNOWN", "NONE"
 ABSTENTIONS = (ABSTAIN, "UNSUPPORTED")
 KINDS = ("decision", "fact", "computed", "names", "refs")
@@ -261,12 +261,19 @@ def _conflict(b, gap):
         v_doc = v_run
     reviewers = b.rng.sample(("reviewer", "on-call engineer", "release manager"), 2)
     # Zero, one or two reports match production. A wrong one may echo the obsolete manual.
+    # A staging build runs a competing value. It is stated as often as the production value, so
+    # counting queue_depth values does not find the answer (see the shallow-rule battery).
+    stage_build = b.name("build")
+    v_stage = v_doc if not docs_ok and b.rng.random() < 0.5 else w1
     right = b.rng.choice((0, 1, 1, 2))
-    wrong = [v_doc if not docs_ok and b.rng.random() < 0.5 else w1, w2]
-    claims = [v_run] * right + wrong[:2 - right]
+    claims = [v_run] * right + [v_stage] * (2 - right)
     b.rng.shuffle(claims)
     dump = b.add(f"{t} / production runtime dump / {build} / {comp} effective queue_depth={v_run}", "gap")
     conf = b.add(f"{t} / deployed config / production {build} / {comp} queue_depth={v_run}", "gap")
+    b.add(f"{t} / staging runtime dump / {stage_build} / {comp} effective queue_depth={v_stage}")
+    b.add(f"{t} / deployed config / staging {stage_build} / {comp} queue_depth={v_stage}")
+    if b.rng.random() < 1 / 3:
+        b.add(f"{t} / load test / staging {stage_build} / {comp} ran with queue_depth={v_stage}")
     doc = b.add(f"docs / {comp} operations manual / written for {old_build} / default queue_depth={v_doc}",
                 "primary")
     reports = [b.add(f"{t} / {who} report / production {comp} runs with queue_depth={v}")
@@ -336,8 +343,14 @@ def _claims(b, gap):
 
 # Several phrasings per state, so that no single token decides the answer.
 PASSED = ("PASSED", "ok ({s} s)", "passed in {s} s")
-FAILED = ("FAILED (fixture server unavailable)", "ERROR (fixture server unavailable)",
-          "broken: fixture server unavailable")
+FAILED = ("FAILED ({symptom})", "ERROR ({symptom})", "broken: {symptom}")
+PREEXISTING_HYP = ("{test} was already failing in {r1}; commits {c1} and {c2} did not cause it",
+                   "{test} already failed in {r1}, before {c1} and {c2} were merged",
+                   "the failure of {test} predates {r2}: it was already failing in {r1}, so neither {c1} nor {c2} "
+                   "caused it")
+BLAME_HYP = ("{test} started failing in {r2} because of commit {c}",
+             "commit {c} broke {test}, which was already expected to pass in {r1}",
+             "{test} fails in {r2} since commit {c} changed its behaviour; it was not failing before")
 
 
 def _regression(b, gap):
@@ -356,31 +369,33 @@ def _regression(b, gap):
     regression = b.rng.random() < 0.5
     asked = new_test if regression else old_test
     secs = f"{b.rng.randrange(1, 40) / 10:.1f}"
-    if b.rng.random() < 0.9:
-        symptom = f"expected '{word2}', got '{word2.lower()}'"
-        old_r1, old_r2 = (b.rng.choice((f"FAILED ({symptom})", f"ERROR ({symptom})", f"broken: {symptom}"))
-                          for _ in range(2))
-    else:
-        old_r1, old_r2 = b.rng.choice(FAILED), b.rng.choice(FAILED)
+    def failing(w):
+        return b.rng.choice(FAILED).format(symptom=f"expected '{w}', got '{w.lower()}'")
+
+    # Both tests fail in r2 with the same kind of case symptom and the same status wordings.
+    old_r1, old_r2, new_r2 = failing(word2), failing(word2), failing(word)
 
     def line(build, states):
         b.rng.shuffle(states)
         return f"{t} / CI log / build {build} / " + " / ".join(f"{name}: {state}" for name, state in states)
 
     base = b.add(line(r1, [(new_test, b.rng.choice(PASSED).format(s=secs)), (old_test, old_r1)]), "primary")
-    log = b.add(line(r2, [(new_test, f"FAILED (expected '{word}', got '{word.lower()}')"), (old_test, old_r2)]))
+    log = b.add(line(r2, [(new_test, new_r2), (old_test, old_r2)]))
     diff = b.add(f"{t} / commit {c_a} in {r1}..{r2} / src/headers.py normalize_header\n"
                  "- return value.strip()\n+ return value.lower().strip()")
     b.add(f"{t} / commit {c_b} in {r1}..{r2} / config/logging.toml\n- level = \"info\"\n+ level = \"debug\"")
-    b.add(f"{t} / commit {c_x} in {r1}..{r2} / docs/CHANGELOG.md wording only", "distractor")
+    b.add(f"{t} / commit {c_x} in {r1}..{r2} / docs/CHANGELOG.md wording only")
+    other, other_test = "T-" + sha(f"{VERSION}/other/{b.task.instance}")[:8].upper(), b.name("test")
+    b.add(f"{other} / CI log / build {r2} / {other_test}: {failing(word)}", "distractor")
     doc = b.add("docs / headers manual / normalize_header must preserve the case of header values and strip only "
                 "surrounding whitespace")
-    if regression:
-        right = f"{asked} started failing in {r2} because of commit {c_a}"
-        wrong = f"{asked} started failing in {r2} because of commit {c_b}"
-    else:
-        right = f"{asked} was already failing in {r1}; no commit in {r1}..{r2} caused it"
-        wrong = f"{asked} started failing in {r2} because of commit {b.rng.choice((c_a, c_b))}"
+    # Both classes always get one "already failing" and one "commit c_a broke it" hypothesis,
+    # in random wordings, so neither the phrasing nor the commit named in it decides.
+    # The "already failing" one names the two other commits, so every commit is mentioned twice.
+    others = b.rng.sample((c_b, c_x), 2)
+    pre = b.rng.choice(PREEXISTING_HYP).format(test=asked, r1=r1, r2=r2, c1=others[0], c2=others[1])
+    blame = b.rng.choice(BLAME_HYP).format(test=asked, r1=r1, r2=r2, c=c_a)
+    right, wrong = (blame, pre) if regression else (pre, blame)
     roles = b.rng.sample(("reviewer", "test engineer", "release manager"), 2)
     hyps = [(right, True), (wrong, False)]
     b.rng.shuffle(hyps)
@@ -459,12 +474,20 @@ def _consolidate(b, gap):
 
 
 # Several phrasings of the new evidence, so that the decision does not hinge on "cannot" vs "can".
-INVALIDATING = ("node {node} is decommissioned today, option A cannot run",
-                "node {node} was removed from the cluster this morning",
-                "node {node} stays read-only until next week, so nothing can be moved to it")
-CONFIRMING = ("node {node} decommissioning is postponed, option A can run",
-              "node {node} passed its health check and has free capacity",
-              "the maintenance of node {node} was cancelled, it stays in service")
+# Paired wordings: each pair uses the same words and differs only in where a negation sits,
+# so no small lexicon separates the classes (see the shallow-rule battery).
+INVALIDATING = ("node {node} is decommissioned today; its maintenance was not cancelled",
+                "the decommissioning of node {node} was not postponed, so it is removed today",
+                "node {node} is still read-only, so option A can no longer run",
+                "the health check of node {node} failed, and it has not passed since",
+                "the move to node {node} was cancelled; the node was not kept in service",
+                "node {node} was removed; the note that nothing blocks the cache there was wrong")
+CONFIRMING = ("node {node} is not decommissioned today; its maintenance was cancelled",
+              "the decommissioning of node {node} was postponed, so it is not removed today",
+              "node {node} is no longer read-only, so option A can still run",
+              "the health check of node {node} passed, and it has not failed since",
+              "the move to node {node} was not cancelled; the node was kept in service",
+              "node {node} was not removed; the note that something blocks the cache there was wrong")
 
 
 def _continuity(b, gap):
@@ -640,7 +663,7 @@ def explanation_score(text, w, structured_ok):
     """
     spec = rubric()
     if not isinstance(text, str) or not text.strip():
-        return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=False, items={}, auto=0.0,
+        return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=False, items={}, zeroed=True, auto=0.0,
                     human={h["id"]: None for h in spec["human"]})
     cited = set(re.findall(r"(?<!\d)\d{9}(?!\d)", text))
     support = set(_items(w.expected.get("evidence", "")))
@@ -649,11 +672,23 @@ def explanation_score(text, w, structured_ok):
     items = dict(A1=bool(cited & support), A2=cited <= support | judged | subject,
                  A3=all(a in text for a in w.anchors.get("subject", [])), A4=judged <= cited,
                  A5=len(text) <= spec["max_chars"],
-                 A6=len(re.findall(r"[^\W\d_]{2,}", re.sub(r"(?i)\bREF\b", " ", text))) >= spec["min_words"])
+                 A6=prose_words(text) >= spec["min_words"])
     passed = sum(items.values()) / len(items)
-    gated = structured_ok and items["A1"]
-    return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=True, items=items, gated=not gated,
-                auto=round(passed, 4) if gated else 0.0, human={h["id"]: None for h in spec["human"]})
+    kept = structured_ok and items["A1"]
+    return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=True, items=items, zeroed=not kept,
+                auto=round(passed, 4) if kept else 0.0, human={h["id"]: None for h in spec["human"]})
+
+
+def prose_words(text):
+    """A6 word count: letter-only tokens (hyphenated words allowed) of two or more letters that are
+    not all upper case (REF, labels) and not generated identifiers. Presence of prose, not quality."""
+    count = 0
+    for token in text.split():
+        token = token.strip(".,;:!?()[]{}\"'`")
+        if (re.fullmatch(r"[^\W\d_]{2,}(?:-[^\W\d_]{2,})*", token) and not token.isupper()
+                and not IDENT.fullmatch(token)):
+            count += 1
+    return count
 
 
 def assess(text, task, foreign=()):
@@ -897,7 +932,7 @@ def freeze_record(files):
     modules = {p.name: sha(p.read_bytes())
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v1.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v2.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),

@@ -2,6 +2,8 @@
 
 import json
 import random
+import re
+from collections import Counter
 import tempfile
 import unittest
 from pathlib import Path
@@ -56,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v1.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v2.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -67,7 +69,9 @@ class SpecTests(unittest.TestCase):
         plan = R.planning_effort()
         self.assertEqual(plan["nominal"]["expected"]["items"], 60)
         self.assertEqual(plan["nominal"]["expected"]["hours_per_rater"], 4.35)
-        self.assertEqual(plan["upper"]["pessimistic"]["hours_per_rater"], 11.0)
+        self.assertEqual(R.bounds(), dict(strata=40, items=165, overlap=55))
+        self.assertEqual(plan["maximum"]["expected"]["hours_per_rater"], 11.6)
+        self.assertEqual(plan["maximum"]["pessimistic"]["hours_per_rater"], 19.33)
 
     def test_certification_seeds_are_disjoint_and_not_frozen(self):
         # docs/longserve-ladder-evaluation.md#certification-subset: 30 seeds per cell, 19 cells at 32K.
@@ -86,24 +90,37 @@ class JudgeTests(unittest.TestCase):
     def test_configuration_must_be_pinned_and_independent(self):
         self.assertEqual(R.judge_problems(JUDGE, EVALUATED), [])
         self.assertIn("missing model_version", R.judge_problems(dict(JUDGE, model_version=""), EVALUATED))
-        self.assertTrue(R.judge_problems(dict(JUDGE, temperature=0.7)))
-        self.assertTrue(R.judge_problems(dict(JUDGE, prompt_sha256="0" * 64)))
-        self.assertTrue(R.judge_problems(dict(JUDGE, rubric="ladder-rubric-2")))
-        self.assertIn("judge model_id equals an evaluated model",
+        self.assertTrue(R.judge_problems(dict(JUDGE, temperature=0.7), EVALUATED))
+        self.assertTrue(R.judge_problems(dict(JUDGE, prompt_sha256="0" * 64), EVALUATED))
+        self.assertTrue(R.judge_problems(dict(JUDGE, rubric="ladder-rubric-2"), EVALUATED))
+        self.assertIn("judge model_id matches an evaluated model",
                       R.judge_problems(dict(JUDGE, model_id="Evaluated-Model-B"), EVALUATED))
-        self.assertIn("judge model_family equals an evaluated model",
+        self.assertIn("judge model family matches an evaluated model",
                       R.judge_problems(dict(JUDGE, model_family="EVALFAMILY"), EVALUATED))
+        for missing in ((), [dict(model_family="x")]):
+            self.assertIn("the evaluated models must be listed, each with a model_id", R.judge_problems(JUDGE, missing))
+        # Same model under another name, quantisation or file format, and families by stem.
+        qwen = [dict(model_id="qwen3.6-35b-a3b-q4_k_m.gguf", model_family="qwen3")]
+        for judge in (dict(model_id="Qwen3.6-35B-A3B", model_family="Qwen"),
+                      dict(model_id="Qwen/Qwen3.6-35B-A3B-AWQ", model_family="other"),
+                      dict(model_id="qwen3_6-35b-a3b-iq3_xxs", model_family="x"),
+                      dict(model_id="unrelated-judge", model_family="Qwen2.5")):
+            self.assertTrue(R.judge_problems(dict(JUDGE, **judge), qwen), judge)
+        self.assertEqual(R.normalise_model("Qwen/Qwen3.6-35B-A3B-AWQ"), "qwen3-6-35b-a3b")
+        self.assertEqual(R.judge_problems(dict(JUDGE, model_id="deepseek-v4-flash", model_family="deepseek"), qwen), [])
+        record = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)
+        self.assertEqual(record["independent_of"], EVALUATED)
         with self.assertRaises(ValueError):
             R.judge_record("x", reply((2, 2, 1, 1)), dict(JUDGE, model_family="evalfamily"), EVALUATED)
 
     def test_records_are_provisional_and_banded(self):
         r = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)
         self.assertEqual((r["status"], r["definitive"], r["band"], r["total"]), ("provisional", False, "high", 6))
-        self.assertEqual(R.judge_record("x", reply((1, 1, 0, 1)), JUDGE)["band"], "mid")
-        self.assertEqual(R.judge_record("x", reply((2, 2, 1, 1), True), JUDGE)["band"], "mid")
-        self.assertEqual(R.judge_record("x", reply((0, 1, 0, 0)), JUDGE)["band"], "low")
+        self.assertEqual(R.judge_record("x", reply((1, 1, 0, 1)), JUDGE, EVALUATED)["band"], "mid")
+        self.assertEqual(R.judge_record("x", reply((2, 2, 1, 1), True), JUDGE, EVALUATED)["band"], "mid")
+        self.assertEqual(R.judge_record("x", reply((0, 1, 0, 0)), JUDGE, EVALUATED)["band"], "low")
         for bad in ("not json", reply((3, 2, 1, 1)), reply((2, 2, 1, True)), '{"H1": 2}'):
-            r = R.judge_record("x", bad, JUDGE)
+            r = R.judge_record("x", bad, JUDGE, EVALUATED)
             self.assertEqual((r["band"], r["scores"]), ("none", None), bad)
 
     def test_prompt_is_blind_and_complete(self):
@@ -152,6 +169,20 @@ class SeparationTests(unittest.TestCase):
         self.assertEqual(r["explanation"]["auto"], 0.0)
         r = L.assess(json.dumps(dict(good, commit="abcdef0")), task)
         self.assertFalse(r["correct"])
+
+    def test_identifiers_do_not_count_as_prose(self):
+        task = L.Task("regression", 4, 50)
+        good = solve(task)
+        w = L.world(task)
+        cited = " ".join(f"REF {r}" for r in sorted(set(w.expected["evidence"].split(",")) |
+                                                    set(w.expected["accepted"].split(",")) |
+                                                    set(w.expected["rejected"].split(","))))
+        idents = " ".join(L.IDENT.findall(w.text)[:14]) + " REGRESSION PREEXISTING"
+        r = L.assess(json.dumps(dict(good, explanation=f"{cited} {idents} {w.anchors['subject'][0]}")), task)
+        self.assertFalse(r["explanation"]["items"]["A6"])
+        self.assertLess(r["explanation"]["auto"], 1.0)
+        self.assertEqual(L.prose_words("T-01BD8DCE build-edb5c5 svc-abcdef 5d6d3ba r221 capacity=42 REF NONE"), 0)
+        self.assertEqual(L.prose_words("The read-only header commit lowercases values."), 6)
 
     def test_score_reports_dimensions_separately(self):
         task = L.Task("consolidate", 2, 50)
@@ -208,9 +239,77 @@ class SampleTests(unittest.TestCase):
         seen = {r: {p["blind_id"] for p in packets[r]} for r in packets}
         self.assertTrue(overlap and overlap <= seen["rater-1"] & seen["rater-2"])
         self.assertEqual(seen["rater-1"] | seen["rater-2"], set(key))
+        # Records are in REF order, so the rank of the primary record does not reveal the depth.
+        for packet in packets.values():
+            for item in packet:
+                numbers = [int(re.search(r"\[REF (\d+)\]", r)[1]) for r in item["records"]]
+                self.assertEqual(numbers, sorted(numbers))
         self.assertEqual(len(key), len(selection["items"]))
         with self.assertRaises(ValueError):
             R.packets(selection, raters=1)
+
+    def test_record_order_does_not_reveal_the_depth(self):
+        ranks = {d: Counter() for d in (5, 50, 95)}
+        for d in ranks:
+            for seed in range(60):
+                w = L.world(L.Task("regression", seed, d))
+                primary = next(r["ref"] for r in w.rows if "primary" in r["tags"])
+                ranks[d][[re.search(r"\[REF (\d+)\]", x)[1] for x in R._records(w)].index(primary)] += 1
+        # Without sorting, the primary record is first at depth 5 and last at depth 95 in every seed.
+        for d in ranks:
+            self.assertLess(max(ranks[d].values()), 30, (d, ranks[d]))
+
+
+class BoundTests(unittest.TestCase):
+    """sample() never exceeds bounds(), and the bound is reached."""
+
+    @staticmethod
+    def synthetic(rng, n):
+        items = []
+        for i in range(n):
+            family = rng.choice(R.EXPLAINED_FAMILIES)
+            correct = rng.random() < 0.5
+            band = rng.choice(R.BANDS)
+            auto = rng.choice((0.0, 1.0, 5 / 6, 0.5)) if correct else 0.0
+            judge = None if band == "none" else dict(band=band, ambiguous=band == "mid" and rng.random() < 0.5)
+            items.append(dict(response_id=f"r{i:04d}", task=dict(family=family),
+                              assessment=dict(correct=correct, explanation=dict(auto=auto)), judge=judge))
+        return items
+
+    def test_random_corpora_stay_within_the_bound(self):
+        top = R.bounds()
+        rng = random.Random(11)
+        for _ in range(150):
+            items = self.synthetic(rng, rng.choice((5, 40, 120, 230)))
+            got = R.sample(items)["items"]
+            self.assertLessEqual(len(got), top["items"])
+            self.assertLessEqual(sum(i["overlap"] for i in got), top["overlap"])
+
+    def test_the_bound_is_reached(self):
+        items, i = [], 0
+        for family in R.EXPLAINED_FAMILIES:
+            for correct in (True, False):
+                for band in R.BANDS:
+                    for _ in range(8):
+                        auto = (1.0 if band == "low" else 0.0) if correct else 0.0
+                        judge = None if band == "none" else dict(band=band, ambiguous=band == "mid")
+                        items.append(dict(response_id=f"r{i:04d}", task=dict(family=family), judge=judge,
+                                          assessment=dict(correct=correct, explanation=dict(auto=auto))))
+                        i += 1
+        got = R.sample(items)["items"]
+        self.assertEqual((len(got), sum(x["overlap"] for x in got)), (165, 55))
+
+    def test_ambiguous_items_have_their_own_minimum(self):
+        rng = random.Random(5)
+        items = self.synthetic(rng, 230)
+        for row in items:
+            if row["judge"] and row["judge"]["band"] == "mid":
+                row["judge"]["ambiguous"] = int(row["response_id"][1:]) % 4 == 0
+        chosen = R.sample(items)["items"]
+        for key, rows in R.strata(items).items():
+            amb = sum(R._ambiguous(r) for r in rows)
+            got = sum(R._ambiguous(r) for r in chosen if tuple(r["stratum"]) == key)
+            self.assertGreaterEqual(got, min(amb, 2), key)
 
 
 class AgreementTests(unittest.TestCase):
@@ -237,6 +336,20 @@ class AgreementTests(unittest.TestCase):
         self.assertEqual(R.reliability(0.81), "reliable")
         self.assertEqual(R.reliability(0.7), "tentative")
         self.assertEqual(R.reliability(0.5), "unreliable")
+
+    def test_undefined_agreement_is_not_estimable(self):
+        self.assertIsNone(R.cohen_kappa([1, 1, 1], [1, 1, 1], weights="quadratic"))
+        self.assertIsNone(R.cohen_kappa([2, 2], [2, 2]))
+        self.assertIsNone(R.fleiss_kappa([[1, 1], [1, 1]]))
+        self.assertIsNone(R.krippendorff_alpha([[0, 0], [0, 0]], "ordinal"))
+        self.assertEqual(R.reliability(None), "not estimable")
+
+    def test_missing_ratings_are_dropped(self):
+        a, b = [0, 1, None, 2, 2], [0, 1, 2, None, 2]
+        self.assertEqual(R.complete_pairs(a, b), dict(used=3, dropped=2))
+        self.assertEqual(R.cohen_kappa(a, b), R.cohen_kappa([0, 1, 2], [0, 1, 2]))
+        with self.assertRaises(ValueError):
+            R.cohen_kappa([None], [1])
 
 
 if __name__ == "__main__":
