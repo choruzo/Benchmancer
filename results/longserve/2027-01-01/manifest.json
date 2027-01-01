@@ -127,7 +127,6 @@
   "hardware": {
     "gpu": "AMD Radeon AI PRO R9700",
     "pci_device": "0x7551",
-    "pci_address": "0000:03:00.0",
     "vram_bytes": 34208743424,
     "link": "32.0 GT/s PCIe x16",
     "power_cap_w": 250.0,
@@ -135,6 +134,7 @@
     "power_sensor": "power1_average",
     "sampling_interval_s": 0.1,
     "pcie_bytes": null,
-    "os": "Linux 7.0.0-48-generic"
+    "os": "Linux 7.0.0-48-generic",
+    "vram_gib": 31.9
   }
 }

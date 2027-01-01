@@ -8,7 +8,7 @@ from pathlib import Path
 
 from benchmancer.longcases import Case, scenario
 from benchmancer.longprobe import resources
-from benchmancer.sweep_audit import analyze, classify, fenced, integrate, unfence
+from benchmancer.sweep_audit import analyze, audit_records, classify, fenced, integrate, unfence
 
 ROOT = Path(__file__).resolve().parents[1] / "results" / "longserve" / "2027-01-01"
 PERIOD = 100_000_000  # 0.1 s in nanoseconds
@@ -31,6 +31,31 @@ class Energy(unittest.TestCase):
         self.assertEqual(short[1]["status"], "ok")
         self.assertAlmostEqual(short[0], 240.0 * 1.8, places=9)
         self.assertAlmostEqual(long[0], 240.0 * 31.3, places=9)
+        rows = [dict(ns=t, gpu_power_uw=240_000_000) for t in times]
+        for start, seconds in ((times[10] + 37_000_000, 1.8), (times[50] + 5, 31.3)):
+            collector = resources(rows, [], start, start + int(seconds * 1e9), 0.1)
+            self.assertAlmostEqual(collector["energy_j"], 240.0 * seconds, places=9)
+
+    def test_exact_edges_match_collector(self):
+        times, watts = trace(40, lambda i: 100.0 + i)
+        rows = [dict(ns=t, gpu_power_uw=int(w * 1e6)) for t, w in zip(times, watts)]
+        gap = times[:10] + times[12:]
+        gap_rows = rows[:10] + rows[12:]
+        late = times[:5] + [times[5] + 20_000_000] + times[6:]
+        cases = [
+            (times, rows, times[5], times[7]),            # one sample strictly inside, two on the edges
+            (times, rows, times[5] + 1, times[-1]),       # end on the last sample
+            (gap, gap_rows, times[12], times[20]),        # start on a sample after a gap
+            (times, rows, times[5], times[9]),
+            (late, [dict(r, ns=t) for r, t in zip(rows, late)], times[4] + 1, times[9]),
+        ]
+        for ts, rs, start, end in cases:
+            ws = [r["gpu_power_uw"] / 1e6 for r in rs]
+            ours, cover = integrate(ts, ws, start, end, PERIOD)
+            theirs = resources(rs, [], start, end, 0.1)
+            self.assertEqual(cover["status"], theirs["energy_status"], (start, end))
+            if ours is not None:
+                self.assertAlmostEqual(ours, theirs["energy_j"], delta=1e-9 * theirs["energy_j"])
 
     def test_matches_collector_on_varying_traces(self):
         rng, checked = random.Random(7), 0
@@ -61,10 +86,10 @@ class Energy(unittest.TestCase):
         gap = times[:40] + times[45:]
         self.assertEqual(integrate(gap, watts[:95], times[30], times[60], PERIOD)[1]["status"], "gap")
         self.assertIsNone(integrate(gap, watts[:95], times[30], times[60], PERIOD)[0])
-        self.assertEqual(integrate(times, watts, times[0] - 1, times[20], PERIOD)[1]["status"], "unbracketed")
-        self.assertEqual(integrate(times, watts, times[95], times[99] + 1, PERIOD)[1]["status"], "unbracketed")
-        self.assertEqual(integrate(times, watts, times[5] + 1, times[6] - 1, PERIOD)[1]["status"], "unbracketed")
-        self.assertEqual(integrate(times, watts, times[5], times[5], PERIOD)[1]["status"], "empty_interval")
+        self.assertEqual(integrate(times, watts, times[0] - 1, times[20], PERIOD)[1]["status"], "insufficient_samples")
+        self.assertEqual(integrate(times, watts, times[95], times[99] + 1, PERIOD)[1]["status"], "insufficient_samples")
+        self.assertEqual(integrate(times, watts, times[5] + 1, times[6] - 1, PERIOD)[1]["status"], "insufficient_samples")
+        self.assertEqual(integrate(times, watts, times[5], times[5], PERIOD)[1]["status"], "insufficient_samples")
         self.assertEqual(integrate(gap, watts[:95], times[40] + 1, times[60], PERIOD)[1]["status"], "edge_gap")
         rows = [dict(ns=t, gpu_power_uw=200_000_000) for t in gap]
         for start, end in ((times[30], times[60]), (times[40] + 1, times[60])):
@@ -93,7 +118,8 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(chosen[0], values["staging"][1])
         self.assertEqual(label(json.dumps({"key": values["-B"][0]})), "near_match_suffix_B")
         self.assertEqual(label('{"key": "UNKNOWN"}'), "false_abstention")
-        self.assertEqual(label('{"key": "V0000000"}'), "value_not_in_context")
+        self.assertEqual(label('{"key": "V0000000"}'), "value_not_in_records")
+        self.assertEqual(label(json.dumps({"key": expected["key"][1:]})), "prefix_dropped")
         self.assertEqual(label('{"value": "x"}'), "wrong_keys")
         self.assertEqual(label("key: x"), "unparseable")
 
@@ -109,7 +135,9 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(classify("multi4", json.dumps(dict(expected, K2=debug["K2"])), records, expected, None),
                          "debug_value")
         self.assertEqual(classify("multi4", json.dumps(dict(expected, K2="V1")), records, expected, None),
-                         "value_not_in_context")
+                         "value_not_in_records")
+        dropped = {k: v[1:] for k, v in expected.items()}
+        self.assertEqual(classify("multi4", json.dumps(dropped), records, expected, None), "prefix_dropped")
 
     def test_fences(self):
         fence = chr(96) * 3
@@ -117,6 +145,62 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(unfence(f'{fence}\n{{"a": "b"}}\n{fence}'), '{"a": "b"}')
         self.assertFalse(fenced('{"key": "UNKNOWN"}'))
         self.assertFalse(fenced(f"{fence}json\nnot json\n{fence}"))
+
+
+class SyntheticRun(unittest.TestCase):
+    """Drive audit_records with a small run: unequal waves at constant power."""
+
+    def build(self, durations=(1.9, 7.4, 31.1), watts=240.0):
+        times, power = trace(500, lambda i: watts)
+        rows = [dict(ns=t, gpu_power_uw=int(w * 1e6), SwapFree=0, MemAvailable=1, mem_info_vram_used=1)
+                for t, w in zip(times, power)]
+        for r in rows[:20] + rows[-20:]:
+            r["gpu_power_uw"] = 10_000_000
+        plan, cases, requests, groups, start = [], [], [], [], times[25] + 3
+        for i, seconds in enumerate(durations):
+            wid = f"w{i:03d}-lookup-8k-d75-s{101 + i}"
+            case = Case("lookup", 101 + i, 75)
+            _, _, _, _, expected = scenario(case, {})
+            end = start + int(seconds * 1e9)
+            plan.append(dict(id=wid, family="lookup", window=8192, depth=75, seed=101 + i, lang="en",
+                             reserve=512, sessions=1))
+            cases.append(dict(vars(case), group=wid, expected=expected, prompt_n=7664))
+            requests.append(dict(group=wid, start_ns=start, end_ns=end, text=json.dumps(expected), status="ok",
+                                 truncated=False, usage=dict(completion_tokens=14), timings={},
+                                 score=dict(strict=True, content=True, f1=1.0)))
+            collector = resources(rows, [], start, end, 0.1)
+            groups.append(dict(id=wid, valid=True, passed=1, resources=collector, sessions=[dict(
+                submitted=True, seconds=seconds, ttft_s=0.5, prefill_tps=4000.0, server_decode_tps=200.0)]))
+            start = end + 50_000_000
+        manifest = dict(run_id="run-x", version="longserve-1", corpus_sha256="0" * 64, plan=plan,
+                        sensors=dict(interval_s=0.1, power_cap_uw=250_000_000, power="power1_average",
+                                     device="0x7551", mem_info_vram_total="1"))
+        summary = dict(groups=groups, plan_sha256="1" * 64, status_counts={"ok": len(plan)})
+        activity = [dict(ns=t + 7, in_flight=0, waiting=0) for t in times[::3]]
+        return manifest, summary, cases, requests, rows, activity
+
+    def test_energy_scales_and_checks_hold(self):
+        waves, record = audit_records(*self.build(), {})
+        for w, seconds in zip(waves, (1.9, 7.4, 31.1)):
+            self.assertAlmostEqual(w["energy_j_independent"], 240.0 * seconds, places=6)
+            self.assertAlmostEqual(w["incremental_j_before"], 230.0 * seconds, places=6)
+            self.assertEqual(w["outcome"], "correct")
+        self.assertEqual(record["idle"]["before_w"], 10.0)
+        self.assertEqual(record["counts"]["passed"], 3)
+
+    def test_disagreements_raise(self):
+        manifest, summary, cases, requests, rows, activity = self.build()
+        requests[1]["score"] = dict(strict=False, content=False, f1=0.0)
+        with self.assertRaisesRegex(ValueError, "taxonomy disagrees"):
+            audit_records(manifest, summary, cases, requests, rows, activity, {})
+        manifest, summary, cases, requests, rows, activity = self.build()
+        summary["groups"][2]["resources"] = dict(summary["groups"][0]["resources"])
+        with self.assertRaisesRegex(ValueError, "energy disagreement"):
+            audit_records(manifest, summary, cases, requests, rows, activity, {})
+        manifest, summary, cases, requests, rows, activity = self.build()
+        del rows[100:104]
+        with self.assertRaisesRegex(ValueError, "coverage disagreement"):
+            audit_records(manifest, summary, cases, requests, rows, activity, {})
 
 
 class Published(unittest.TestCase):
@@ -137,8 +221,11 @@ class Published(unittest.TestCase):
             self.assertAlmostEqual(w["energy_j"], w["energy_j_independent"], delta=1e-9 * w["energy_j"])
             self.assertEqual(w["strict"], w["passed"])
             self.assertEqual(w["strict"], w["outcome"] in ("correct", "abstained") and not w["fenced"])
+        self.assertEqual(audit["provenance"]["receipt"]["recorded_sha256"], manifest["receipt"]["recorded_sha256"])
         text = "\n".join(p.read_text(encoding="utf-8") for p in ROOT.iterdir())
-        for private in (r"V\d{7}", r"T-[0-9A-F]{8}", r"/mnt/|/home/", "chatcmpl", r"\[REF ", '"text"'):
+        for private in (r"V\d{7}", r"T-[0-9A-F]{8}", r"/mnt/|/home/", "chatcmpl", r"\[REF ", '"text"',
+                        r"\b0000:[0-9a-f]{2}:", r"GPU-[0-9a-f]{16}", r"127\.0\.0\.1|localhost|:80\d\d\b",
+                        r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-", r"run-01/", r"\.service\b"):
             self.assertIsNone(re.search(private, text), private)
 
 

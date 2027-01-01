@@ -45,7 +45,7 @@ single-key or multi-value answer from the records in its own context, and writes
 The published tables are rebuilt from those rows alone:
 
 ```sh
-python3 -m benchmancer.sweep_audit audit RUN_DIR --corpus CORPUS --out NEW_DIR
+python3 -m benchmancer.sweep_audit audit RUN_DIR --corpus CORPUS --receipt RECEIPT --out NEW_DIR
 python3 -m benchmancer.sweep_audit analyze NEW_DIR
 ```
 

@@ -30,11 +30,11 @@ Each cell holds three distinct seeds. Wilson 95 % intervals are for the row or c
 Each answer is compared with the records placed in its own context. A fenced answer is classified
 by its content; the exact grade still counts it as a failure. No answer text is published.
 
-| Family | `abstained` | `correct` | `near_match_suffix_archive` | `same_ticket_wrong_environment` | `value_not_in_context` |
+| Family | `abstained` | `correct` | `near_match_suffix_archive` | `prefix_dropped` | `same_ticket_wrong_environment` |
 |---|---:|---:|---:|---:|---:|
-| `lookup` | 0 | 56 | 0 | 19 | 0 |
-| `absent` | 1 | 0 | 10 | 14 | 0 |
-| `multi4` | 0 | 24 | 0 | 0 | 1 |
+| `lookup` | 0 | 56 | 0 | 0 | 19 |
+| `absent` | 1 | 0 | 10 | 0 | 14 |
+| `multi4` | 0 | 24 | 0 | 1 | 0 |
 
 ### Wrong values by target depth
 
@@ -64,42 +64,45 @@ that holds the returned value.
 
 ## GPU energy estimate
 
-Sensor `power1_average` on device `0x7551`, read every 0.1 s in microwatts (15100 samples, median step 100.0 ms, maximum 110.0 ms). Configured power cap 250 W, read from `power1_cap`. These are estimates from the GPU's own telemetry, not externally calibrated electrical measurements. Whole-server consumption was not measured.
+Sensor `power1_average` on device `0x7551`, read every 0.1 s in microwatts (15100 samples, median step 100.0 ms, maximum 110.0 ms). Configured power cap 250 W, read from `power1_cap`. These are estimates from the GPU's own telemetry, not externally calibrated electrical measurements. The sensor's internal averaging window is not recorded. Whole-server consumption was not measured.
 
-Independent recomputation agrees with the collector on 125 waves; maximum relative difference 7.3e-16. Idle reference: median 10.0 W over 84 samples (samples more than 1 s from every request interval).
+A second implementation of the same method (trapezoids, edges interpolated) agrees with the collector on 125 waves; maximum relative difference 7.3e-16. This checks the arithmetic, not the method. Holding each sample until the next one instead changes the total by -0.11 %. Waves follow each other after 13–184 ms (median 44 ms), so an averaging sensor spreads energy across neighbouring waves; per-wave figures for short waves are the least robust.
+
+Idle references: 10.0 W before the sweep (43 samples) and 18.0 W after it (41 samples); samples more than 1 s before the first or after the last request. There is no idle period between waves. Incremental energy is given for both references.
 
 | Quantity | Value |
 |---|---:|
 | Total GPU energy over request intervals | 366963 J · 101.934 Wh |
-| Incremental over idle reference | 352041 J · 97.789 Wh |
+| Incremental over the idle references | 340104–352041 J · 94.473–97.789 Wh |
 | Per valid request (125) | 0.815 Wh |
-| Per correct answer (69), failed attempts included | 1.477 Wh |
+| Per exact correct answer (69), failed attempts included | 1.477 Wh |
+| Per semantic correct answer (81), failed attempts included | 1.258 Wh |
 | Per 1,000 input tokens | 58.50 J |
 | Whole-server energy | not measured |
 
 ### By window
 
-| Window | Waves | Energy J | Mean power W | J / 1,000 input tokens | Exact | Semantic | Wh / correct |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 8K | 25 | 11226 | 234.1 | 58.59 | 15/25 | 19/25 | 0.208 |
-| 16K | 25 | 22776 | 240.2 | 57.51 | 14/25 | 16/25 | 0.452 |
-| 32K | 25 | 45973 | 244.4 | 57.12 | 11/25 | 15/25 | 1.161 |
-| 64K | 25 | 93608 | 246.4 | 57.70 | 12/25 | 14/25 | 2.167 |
-| 128K | 25 | 193380 | 247.5 | 59.36 | 17/25 | 17/25 | 3.160 |
+| Window | Waves | Energy J | Mean power W | J / 1,000 input tokens | Exact | Semantic | Wh / exact | Wh / semantic |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8K | 25 | 11226 | 234.1 | 58.59 | 15/25 | 19/25 | 0.208 | 0.164 |
+| 16K | 25 | 22776 | 240.2 | 57.51 | 14/25 | 16/25 | 0.452 | 0.395 |
+| 32K | 25 | 45973 | 244.4 | 57.12 | 11/25 | 15/25 | 1.161 | 0.851 |
+| 64K | 25 | 93608 | 246.4 | 57.70 | 12/25 | 14/25 | 2.167 | 1.857 |
+| 128K | 25 | 193380 | 247.5 | 59.36 | 17/25 | 17/25 | 3.160 | 3.160 |
 
 ### By family
 
-| Family | Waves | Energy J | Wh | Wh / valid request | Exact | Wh / correct |
-|---|---:|---:|---:|---:|---:|---:|
-| `lookup` | 75 | 219299 | 60.916 | 0.812 | 56/75 | 1.088 |
-| `absent` | 25 | 73271 | 20.353 | 0.814 | 0/25 | not computed: no correct answers |
-| `multi4` | 25 | 74393 | 20.665 | 0.827 | 13/25 | 1.590 |
+| Family | Waves | Energy J | Wh | Wh / valid request | Exact | Semantic | Wh / exact | Wh / semantic |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `lookup` | 75 | 219299 | 60.916 | 0.812 | 56/75 | 56/75 | 1.088 | 1.088 |
+| `absent` | 25 | 73271 | 20.353 | 0.814 | 0/25 | 1/25 | not computed: no correct answers | 20.353 |
+| `multi4` | 25 | 74393 | 20.665 | 0.827 | 13/25 | 24/25 | 1.590 | 0.861 |
 
 ### Samples above the configured cap
 
-5028 of 15100 samples (33.3 %) exceed 250 W; peak 327 W. The longest consecutive run above the cap spans 6 samples (0.5 s); above cap + 10 W, 2 samples (0.1 s). The recording does not establish a cause.
+5028 of 15100 samples (33.3 %) exceed 250 W; peak 327 W. The longest run of consecutive samples above the cap is 6 samples, 0.5–0.7 s; above cap + 10 W, 2 samples, 0.1–0.3 s. The recording does not establish a cause.
 
 ## Host and isolation
 
-- Swap free during the run: 0.0–1.3 MiB. Minimum available RAM 10.8 GB. Peak VRAM used 30.4 of 34.2 GB.
-- Server queue samples: at most 1 request in flight during waves and 0 between waves (34 samples). Sampling at 4 Hz can miss short requests, so this does not establish exclusive use.
+- Swap free during the run: 0.0–1.3 MiB; server process swap at most 0 bytes. Minimum available RAM 10.1 GiB. Peak VRAM used 28.4 of 31.9 GiB.
+- Server queue samples: at most 1 request in flight during waves, 0 in the gaps between waves (30 samples) and 0 before or after the sweep (42 samples). Sampling at 4 Hz can miss short requests, so this does not establish exclusive use.
