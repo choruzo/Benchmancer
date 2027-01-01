@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### Offline exact tokenizer
+
+- Adds `benchmancer.tintero_codec`. It gives the LongServe renderers the exact
+  token ids of a Tintero server without contacting one. It reuses Tintero's own
+  GGUF frontend and `Service.tokenize`/`detokenize` in a guarded worker:
+  - `python -I -B`, with a scratch directory;
+  - an audit hook that refuses network, processes, file writes and ctypes;
+  - a before/after check of the Tintero tree, the GGUF and the config.
+- Adds separate CLI entries for the LS-02 `render`/`drift` and LS-03
+  `ladder render` gates, with no change to pinned modules or freezes.
+- `check-run` re-renders a closed run and certifies it only if all of these
+  hold: full scope, every case matches, the config's model, and an unchanged
+  tree.
+- Reports carry provenance as hashes only, and every error is redacted.
+- Re-rendering the LS-01 sweep gives 125/125 `messages_sha256`, `prompt_n` and
+  `tokens_sha256`.
+
 ### LS-03 evidence-grounded task ladder (offline)
 
 - Adds `benchmancer.ladder` with eight families (`chain`, `impact`, `aggregate`,

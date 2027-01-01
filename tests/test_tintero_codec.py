@@ -17,6 +17,7 @@ import sys
 import tempfile
 import textwrap
 import unittest
+import unittest.mock
 from pathlib import Path
 
 from benchmancer import longcases as lc
@@ -40,7 +41,10 @@ FAKE = {
         class GGUFFile:
             def __init__(self, path):
                 raw = pathlib.Path(path).read_bytes()
-                self.metadata = json.loads(raw)
+                try:
+                    self.metadata = json.loads(raw)
+                except ValueError:
+                    raise ValueError(f"{path}: not a GGUF file") from None
                 self.header_end = len(raw)
     """,
     "tools/strata_tokenizer.py": """
@@ -125,8 +129,10 @@ FAKE = {
             from strata_tokenizer import Tokenizer
             if "connect" in B:
                 import socket
-                socket.create_connection(("192.0.2.1", 9), timeout=0.1)
+                socket.socket()          # creation alone is refused; nothing here ever connects
             md = GGUFFile(path).metadata
+            if "tokenizer.chat_template" not in md:
+                raise ValueError(f"{path}: missing tokenizer.chat_template")
             tok = Tokenizer.from_metadata(md)
             return tok, ChatTemplate(source=md["tokenizer.chat_template"], tokenizer_pre=tok.pre)
 
@@ -160,6 +166,9 @@ FAKE = {
                 return list(req["messages"]), None, kw
 
             def tokenize(self, req):
+                if req.get("content") == "SLOW" and "slow" in B:
+                    import time
+                    time.sleep(30)
                 if "messages" in req:
                     messages, tools, kw = self.chat_prompt(req)
                     prompt = self.template.render(messages, tools=tools, **kw)
@@ -278,6 +287,7 @@ class Wiring(FakeTree):
                      ["drift-ls02", *common, "--corpus", "c", "--plan", "p"],
                      ["render-ladder", *common, "--corpus", "c", "--plan", "p"],
                      ["check-run", *common, "--corpus", "c", "run"],
+                     ["bench", *common, "--corpus", "c", "run"],
                      ["check-tree", *common]):
             with self.subTest(argv[0]), self.assertRaises(SystemExit) as cm:
                 from contextlib import redirect_stderr
@@ -302,6 +312,7 @@ class Wiring(FakeTree):
         self.assertEqual(p["chat_template_sha256"], hashlib.sha256(b"QWEN").hexdigest())
         self.assertEqual(p["gguf_header_sha256"], hashlib.sha256((self.base / "model.gguf").read_bytes()).hexdigest())
         self.assertTrue(p["tokenizer"]["replay_matches"])
+        self.assertEqual(set(p["worker_python"]), {"implementation", "version", "cache_tag"})
         self.assertEqual(len(described["effective_sha256"]), 64)
         text = json.dumps(described)
         self.assertNotIn(self.tmp.name, text)
@@ -320,6 +331,13 @@ class Isolation(FakeTree):
         self.assertEqual(set(sys.modules), modules)
         self.assertNotIn("serve", sys.modules)
         self.assertEqual(codec.describe()["import_side_effects"]["environ_changed"], ["FAKE_TINTERO_IMPORT"])
+
+    def test_the_codecs_own_settings_are_not_attributed_to_tintero(self):
+        root, model = self.tree()
+        with tc.TinteroCodec(root, model, self.config(model, env={"TINTERO_PROMPT_MEMO": "0"})) as codec:
+            fx = codec.describe()["import_side_effects"]
+        self.assertEqual(fx["environ_changed"], [])
+        self.assertEqual(fx["sys_path_added"], ["<tintero>/tools"])      # the fake server's own insert only
 
     def test_import_side_effects_are_reported(self):
         with self.codec(behaviour=dict(thread=1, signal=1, logging=1)) as codec:
@@ -365,31 +383,42 @@ class Isolation(FakeTree):
             import importlib.util, os, subprocess, sys
             spec = importlib.util.spec_from_file_location("g", sys.argv[1])
             g = importlib.util.module_from_spec(spec); spec.loader.exec_module(g)
-            import _socket
+            import _socket, ctypes, importlib
+            dbm_name = next((n for n in ("_gdbm", "_dbm") if importlib.util.find_spec(n)), None)
             g.install_guard()
+            dbm_open = importlib.import_module(dbm_name).open if dbm_name else None
             out = []
+            if dbm_open is None:
+                def dbm_open(*a):
+                    raise g.WriteRefused("no dbm module here")
             for name, f in (("_socket", lambda: _socket.socket()),
-                            ("create_connection", lambda: __import__("socket").create_connection(("192.0.2.1", 9))),
+                            ("socket", lambda: __import__("socket").socket()),
                             ("getaddrinfo", lambda: __import__("socket").getaddrinfo("localhost", 80)),
                             ("subprocess", lambda: subprocess.run(["true"])),
                             ("system", lambda: os.system("true")),
                             ("write", lambda: open(sys.argv[2], "w")),
                             ("os.open", lambda: os.open(sys.argv[2], os.O_WRONLY | os.O_CREAT)),
                             ("mkdir", lambda: os.mkdir(sys.argv[2])),
+                            ("sqlite3", lambda: __import__("sqlite3").connect(sys.argv[2])),
+                            ("dbm", lambda: dbm_open(sys.argv[2], "c")),
+                            ("fork_exec", lambda: __import__("_posixsubprocess").fork_exec()),
+                            ("ctypes", lambda: ctypes.CDLL("libc.so.6")),
                             ("read", lambda: open(sys.argv[1]).read(1))):
                 try:
                     f()
                     out.append(name + ":allowed")
-                except (g.NetworkRefused, g.ProcessRefused, g.WriteRefused) as exc:
+                except (g.NetworkRefused, g.ProcessRefused, g.WriteRefused, g.ForeignCodeRefused) as exc:
                     out.append(name + ":" + type(exc).__name__)
             print(",".join(out))
         """)
         target = self.base / "nope"
         out = subprocess.run([sys.executable, "-I", "-B", "-c", code, tc.__file__, str(target)],
                              capture_output=True, text=True, check=True).stdout.strip().split(",")
-        self.assertEqual(out, ["_socket:NetworkRefused", "create_connection:NetworkRefused",
+        self.assertEqual(out, ["_socket:NetworkRefused", "socket:NetworkRefused",
                                "getaddrinfo:NetworkRefused", "subprocess:ProcessRefused", "system:ProcessRefused",
-                               "write:WriteRefused", "os.open:WriteRefused", "mkdir:WriteRefused", "read:allowed"])
+                               "write:WriteRefused", "os.open:WriteRefused", "mkdir:WriteRefused",
+                               "sqlite3:WriteRefused", "dbm:WriteRefused", "fork_exec:ProcessRefused",
+                               "ctypes:ForeignCodeRefused", "read:allowed"])
         self.assertFalse(target.exists())
 
 
@@ -430,6 +459,114 @@ class Inkling(FakeTree):
             tc.TinteroCodec(root, model, engine_kind="ik2")
 
 
+class Redaction(FakeTree):
+    """No error path may print a private path, a weights file name or a config value."""
+
+    def run_cli(self, argv, env=None):
+        proc = subprocess.run([sys.executable, "-m", "benchmancer.tintero_codec", *argv], capture_output=True,
+                              text=True, cwd=Path(__file__).resolve().parents[1], env=env)
+        return proc.returncode, proc.stdout + proc.stderr
+
+    def secret_tree(self):
+        root, model = self.tree()
+        secret = self.base / "SECRETDIR"
+        secret.mkdir()
+        weights = secret / "SECRET-WEIGHTS-00001-of-00002.gguf"
+        weights.write_bytes(model.read_bytes())
+        return root, weights
+
+    def assertClean(self, text):
+        self.assertNotIn("SECRET", text)
+        self.assertNotIn(self.tmp.name, text)
+
+    def test_frontend_errors(self):
+        root, weights = self.secret_tree()
+        md = json.loads(weights.read_text())
+        for content, expected in ((json.dumps({k: v for k, v in md.items() if k != "tokenizer.chat_template"}),
+                                   "missing tokenizer.chat_template"), ("BADMAGIC", "not a GGUF file")):
+            with self.subTest(expected):
+                weights.write_text(content)
+                env = dict(os.environ, BENCHMANCER_TINTERO_DEBUG="1")
+                code, out = self.run_cli(["check-tree", "--tintero-src", str(root), "--gguf", str(weights)], env)
+                self.assertEqual(code, 2)
+                self.assertIn(expected, out)
+                self.assertIn("Traceback", out)          # the debug traceback is printed, redacted
+                self.assertClean(out)
+                with self.assertRaises(ValueError) as cm:
+                    tc.TinteroCodec(root, weights)
+                self.assertClean(str(cm.exception))
+
+    def test_missing_files_and_interpreter(self):
+        root, weights = self.secret_tree()
+        config = self.base / "SECRETDIR" / "SECRET-config.json"
+        config.write_text(json.dumps(dict(tokenizer_from_model=True, model_name="m",
+                                          args=["--model", str(weights)])))
+        missing = str(self.base / "SECRETDIR" / "SECRET-missing")
+        cases = (["check-tree", "--tintero-src", str(root), "--config", missing + ".json"],
+                 ["check-tree", "--tintero-src", str(root), "--gguf", missing + ".gguf"],
+                 ["check-tree", "--tintero-src", str(root), "--config", str(config), "--python", missing],
+                 ["render-ls02", "--tintero-src", str(root), "--config", str(config), "--corpus", missing,
+                  "--plan", missing],
+                 ["check-run", "--tintero-src", str(root), "--config", str(config), "--corpus", missing, missing],
+                 ["check-tree", "--tintero-src", missing, "--config", str(config)])
+        for argv in cases:
+            with self.subTest(argv=argv[0]):
+                code, out = self.run_cli(argv)
+                self.assertEqual(code, 2, out)
+                self.assertClean(out)
+
+    def test_no_scratch_left_when_the_worker_cannot_start(self):
+        root, model = self.tree()
+        pattern = lambda: set(Path(tempfile.gettempdir()).glob("tintero-codec-*"))
+        before = pattern()
+        with self.assertRaises(OSError):
+            tc.TinteroCodec(root, model, python=str(self.base / "no-such-python"))
+        self.assertEqual(pattern() - before, set())
+
+    def test_no_scratch_left_when_the_protocol_breaks(self):
+        root, model = self.tree()
+        pattern = lambda: set(Path(tempfile.gettempdir()).glob("tintero-codec-*"))
+        before = pattern()
+        with unittest.mock.patch.object(tc, "_send", side_effect=TypeError("broken")):
+            with self.assertRaises(TypeError):
+                tc.TinteroCodec(root, model)
+        codec = tc.TinteroCodec(root, model)
+        with unittest.mock.patch.object(tc, "_send", side_effect=TypeError("broken")):
+            codec.close()
+        self.assertIsNotNone(codec.proc.poll())
+        self.assertEqual(pattern() - before, set())
+
+    def test_check_run_and_bench_require_a_config(self):
+        root, model = self.tree()
+        for argv in (["check-run", "--tintero-src", str(root), "--gguf", str(model), "--corpus", "c", "run"],
+                     ["bench", "--tintero-src", str(root), "--gguf", str(model), "--corpus", "c", "run"],
+                     ["check-run", "--tintero-src", str(root), "--gguf", str(model), "--config", "c",
+                      "--corpus", "c", "run", "--limit", "0"]):
+            with self.subTest(argv=argv[0]):
+                code, out = self.run_cli(argv)
+                self.assertEqual(code, 2)
+                self.assertRegex(out, "required: --config|positive integer")
+
+    def test_redact(self):
+        text = "x /a/B/SECRET.gguf: y; ~/c d NAME.gguf 0/125 and/or"
+        self.assertEqual(tc.redact(text), "x <path>: y; <path> d <gguf> 0/125 and/or")
+        secrets = tc.secrets_of({"a": "rel/secret-value-here", "b": "d/WEIGHTS-NAME.GGUF"})
+        self.assertEqual(tc.redact("k rel/secret-value-here WEIGHTS-NAME.GGUF", secrets), "k <redacted> <redacted>")
+        self.assertEqual(tc.redact("tintero_codec python3.14 ok", secrets), "tintero_codec python3.14 ok")
+
+
+class Timeout(FakeTree):
+    def test_a_silent_worker_is_stopped(self):
+        root, model = self.tree(behaviour=dict(slow=1))
+        codec = tc.TinteroCodec(root, model, timeout=1)
+        t = __import__("time").monotonic()
+        with self.assertRaisesRegex(tc.WorkerError, "did not answer within 1 s"):
+            codec.text("SLOW")
+        self.assertLess(__import__("time").monotonic() - t, 10)
+        codec.close()
+        self.assertIsNotNone(codec.proc.poll())
+
+
 class CheckRun(unittest.TestCase):
     """Plan and record correspondence, partial versus full scope."""
 
@@ -441,6 +578,7 @@ class CheckRun(unittest.TestCase):
         self.codec = Codec()
         self.codec.options = dict(model="m", temperature=0, reasoning_effort="none", loop_guard=False)
         self.codec.suffix = []
+        self.codec.model_matches_config, self.codec.integrity = True, dict(ok=True)
         self.run = base / "run-x"
         self.run.mkdir()
         plan = [dict(id=f"w{i}", window=8192, family="lookup", seed=i, depth=50) for i in range(3)]
@@ -457,7 +595,7 @@ class CheckRun(unittest.TestCase):
                 f.write(json.dumps(row) + "\n")
 
     def check(self, **kw):
-        return tc.check_run(self.corpus, self.run, self.codec, **kw)
+        return tc.certify(tc.check_run(self.corpus, self.run, self.codec, **kw), self.codec)
 
     def test_full_is_certified_and_partial_is_not(self):
         self.write(self.rows)
@@ -465,6 +603,35 @@ class CheckRun(unittest.TestCase):
         self.assertEqual((full["scope"], full["certified"], full["cases"]), ("full", True, 3))
         part = self.check(limit=2)
         self.assertEqual((part["scope"], part["certified"], part["cases"]), ("partial (limit 2 of 3)", False, 2))
+        self.assertFalse(part["certification"]["scope_full"])
+
+    def test_no_certificate_without_the_config_model_or_a_verified_tree(self):
+        self.write(self.rows)
+        for model, integrity, reason in ((None, dict(ok=True), "model_matches_config"),
+                                         (True, dict(ok=None), "integrity_ok"),
+                                         (True, dict(ok=False), "integrity_ok"), (True, None, "integrity_ok")):
+            with self.subTest(model=model, integrity=integrity):
+                self.codec.model_matches_config, self.codec.integrity = model, integrity
+                result = self.check()
+                self.assertTrue(result["all_match"])
+                self.assertFalse(result["certified"])
+                self.assertFalse(result["certification"][reason])
+
+    def test_malformed_records_and_limits(self):
+        line = json.dumps(self.rows[0])
+        forged = line[:-1] + ', "tokens_sha256": "' + self.rows[0]["tokens_sha256"] + '"}'
+        fake_first = '{"tokens_sha256": "0", ' + line[1:]
+        for text, message in ((fake_first, "duplicate key"), (forged, "duplicate key"),
+                              ("[1, 2]", "not a JSON object"), ('"x"', "not a JSON object")):
+            with self.subTest(text=text[:30]):
+                with (self.run / "cases.jsonl").open("w") as f:
+                    f.write(text + "\n" + "\n".join(json.dumps(r) for r in self.rows[1:]) + "\n")
+                with self.assertRaisesRegex(ValueError, message):
+                    self.check()
+        self.write(self.rows)
+        for limit in (0, -1, True, 1.5):
+            with self.subTest(limit=limit), self.assertRaisesRegex(ValueError, "positive integer"):
+                self.check(limit=limit)
 
     def test_duplicate_missing_extra_and_empty(self):
         for rows, message in ((self.rows + self.rows[:1], "duplicate request ids"),
@@ -525,7 +692,8 @@ class RealTintero(unittest.TestCase):
         run = Path(ENV("BENCHMANCER_TINTERO_RUN"))
         with self.codec(model=json.loads((run / "manifest.json").read_text())["request"]["model"]) as codec:
             result = tc.check_run(ENV("BENCHMANCER_TINTERO_CORPUS"), run, codec)
-        self.assertTrue(result["certified"], result["mismatches"])
+        result = tc.certify(result, codec)
+        self.assertTrue(result["certified"], (result["certification"], result["mismatches"]))
         self.assertTrue(codec.integrity["ok"])
 
 

@@ -41,8 +41,11 @@ no pinned module or freeze changes.
   status 2. Paths are compared internally and never printed. Reports carry
   `model_matches_config` and `gguf_header_sha256` (the GGUF header and metadata
   block).
-- Without a config the server's defaults apply: effort `auto`, model name
-  `inkling-2-mini`. LongServe always sends `reasoning_effort`, so the default
+- `check-run` and `bench` require `--config`. The render gates accept a bare
+  `--gguf` for exploratory use. Nothing rendered that way can be certified: the
+  real service cannot start without a config, so this path only mirrors the
+  defaults Tintero's code applies to a missing field (effort `auto`, model name
+  `inkling-2-mini`). LongServe always sends `reasoning_effort`, so the default
   level never applies to its requests.
 
 ## Inkling suffix
@@ -68,12 +71,24 @@ the chat template instead. Offline there is no `/metrics`:
 The request ids implied by the run's plan and the ids in `cases.jsonl` must
 correspond exactly.
 
-- Duplicates, records outside the plan and empty runs are always refused (exit
-  status 2).
+- These are always refused, with exit status 2:
+  - duplicate request ids;
+  - records outside the plan;
+  - empty runs;
+  - records or manifests that are not JSON objects or repeat a key, since a
+    repeated key would hide a recorded value.
 - Missing records are refused for a full check.
-- `--limit N` renders only the first N recorded requests in plan order and
-  reports `scope: "partial (limit N of M)"`. Only `scope: "full"` with every
-  case matching reports `certified: true`.
+- `--limit N` (N ≥ 1) renders only the first N recorded requests in plan order
+  and reports `scope: "partial (limit N of M)"`.
+- `certified: true` requires all four conditions, each reported in
+  `certification`:
+  - `scope_full`;
+  - `all_cases_match`;
+  - `model_matches_config`;
+  - `integrity_ok`, the before/after check of a closed codec.
+
+  `--no-integrity-check` therefore never certifies. The exit status is 0 only
+  for a certified run.
 - Run it with the collector release that produced the run, since its `longcases`
   renders the cases.
 
@@ -90,27 +105,45 @@ Tintero is imported only in the worker, never in the calling process:
   `sys.path` entries created by the import stay in the worker and are reported
   as `import_side_effects`.
 
-Before the import, the worker installs an audit hook that refuses:
+Before the import, the worker installs an audit hook and a few stubs. The
+hook cannot be removed, which is why it lives in a disposable process.
+`GUARDED` in the module lists everything the worker refuses.
 
-- socket creation and name resolution (`NetworkRefused`);
-- process creation: subprocess, `os.system`, exec, spawn, fork (`ProcessRefused`);
-- any file write, creation, rename, deletion or metadata change (`WriteRefused`).
+| Category | Refused | Error |
+|---|---|---|
+| network | every `socket.*` audit event, including `_socket.socket()`, connect, bind, `getaddrinfo` and `gethostbyname` | `NetworkRefused` |
+| processes | `subprocess.Popen`, `os.system`, `os.posix_spawn`, `os.spawn*`, `os.exec*`, `os.fork`, `os.forkpty`, `pty.spawn`; `_posixsubprocess.fork_exec` is replaced by a stub, which covers multiprocessing's spawn | `ProcessRefused` |
+| files | `open`/`os.open` for writing, `os.mkdir`, rename/replace, remove, rmdir, chmod, chown, utime, truncate, link, symlink, xattrs, `shutil` copies, moves and archives, `sqlite3.connect`; `_dbm.open` and `_gdbm.open` are replaced by stubs | `WriteRefused` |
+| foreign code | `ctypes.dlopen`, `ctypes.dlsym`, `ctypes.call_function` | `ForeignCodeRefused` |
 
-Audit hooks cannot be removed, which is why the hook lives in a disposable
-process.
+The worker imports `ctypes` before the hook, because Tintero imports it at
+module level for GPU telemetry that the tokenizer never calls. That import opens
+the interpreter's own symbols. After it, any library load, symbol lookup or
+foreign call is refused.
+
+Not covered:
+
+- C extensions doing their own I/O, such as `mmap`, or the `regex` and
+  `_ctypes` internals;
+- raw system calls;
+- writes to descriptors that were already open: the worker's stdout pipe and
+  stderr;
+- `os.mkfifo` and `os.mknod`, which raise no audit event;
+- threads started by Tintero code, which run under the same hook.
 
 After the worker ends, the codec checks:
 
 - the whole Tintero tree, by `lstat` of every entry: added, removed or changed
   entries, `.pyc` counted apart;
 - the GGUF and the config (size, mtime, ctime);
-- that the scratch directory is still empty.
+- that the scratch directory is still empty. It is removed on every path,
+  including a worker that never started.
 
 Any difference makes `integrity.ok` false and the exit status 3. A service that
 writes into its own tree while the codec runs would show up here too.
 
-This is a **Python-level guard, not OS isolation**. C extensions, raw system
-calls and anything not routed through Python's audit events are not covered.
+This is a **Python-level guard, not OS isolation**. Anything outside the audit
+events and the stubs listed above is not covered.
 For real isolation, run the whole command with the network removed, or the
 tree mounted read-only. Options:
 
@@ -120,13 +153,39 @@ tree mounted read-only. Options:
 - an owner-matched firewall rule that rejects the user's outgoing traffic;
 - a read-only bind mount of the Tintero tree.
 
+## Errors and redaction
+
+Every error text is redacted before it is printed:
+
+- in the worker: messages and the optional `BENCHMANCER_TINTERO_DEBUG`
+  traceback, which goes to local stderr only;
+- in the CLI: missing `--config`, `--corpus`, run directory or `--python`, and
+  refusals.
+
+Redaction removes:
+
+- every absolute path;
+- every `*.gguf` name;
+- the Tintero root, the GGUF, the config and the interpreter as given and as
+  resolved;
+- every path-like string value of the config.
+
+Tintero's own frontend errors, such as "missing tokenizer.chat_template" or
+"not a GGUF file", therefore never show the weights name.
+
+Each answer from the worker has a deadline, `--timeout` (600 s by default). A
+silent worker is stopped and reported as `WorkerError`.
+
 ## Provenance
 
 Every report's `codec` block includes:
 
 - the Tintero `REVISION`;
 - sha256 of every module file loaded from the Tintero tree, with an aggregate
-  digest, and of `jinja2` and `regex` with their versions;
+  digest;
+- for `jinja2`, `markupsafe` and `regex`: a digest over every file of the
+  package, plus its version;
+- the worker interpreter's implementation, version and cache tag;
 - sha256 of all `tokenizer.ggml.*` metadata, plus vocabulary, merge and token-type
   counts, the pre-tokenizer and Tintero's own vocabulary fingerprint, checked
   against a second, independent read;
@@ -154,18 +213,22 @@ on in `text()`.
   timed again piece by piece;
 - the wall time of `Renderer.prepare` for all cases;
 - the codec round trips;
-- the time inside Tintero, split into template rendering and encoding.
+- the time inside Tintero, split into the Jinja template render, the rest of
+  `Service.tokenize` (`chat_prompt`, `mark_literals` and encoding) and
+  `detokenize`.
 
 One host, one run:
 
-| memo | phase | wall s | codec round trip s | inside Tintero s | template render s | encode s | pipe/JSON s | renderer Python s |
-|---|---|---|---|---|---|---|---|---|
-| on | cold | 4.12 | 3.18 | 2.58 | 0.05 | 2.54 | 0.59 | 0.95 |
-| on | warm | 3.85 | 2.90 | 2.29 | 0.04 | 2.25 | 0.60 | 0.95 |
-| off | cold | 3.96 | 3.02 | 2.44 | 0.06 | 2.38 | 0.58 | 0.94 |
-| off | warm | 3.81 | 2.87 | 2.28 | 0.05 | 2.24 | 0.59 | 0.94 |
+| memo | phase | wall s | codec round trip s | inside Tintero s | template render s | tokenize without render s | detokenize s | pipe/JSON s | renderer Python s |
+|---|---|---|---|---|---|---|---|---|---|
+| on | cold | 4.26 | 3.28 | 2.65 | 0.05 | 2.56 | 0.04 | 0.64 | 0.98 |
+| on | warm | 4.00 | 3.02 | 2.38 | 0.06 | 2.29 | 0.03 | 0.64 | 0.98 |
+| off | cold | 4.31 | 3.31 | 2.64 | 0.06 | 2.54 | 0.04 | 0.67 | 1.00 |
+| off | warm | 4.17 | 3.17 | 2.51 | 0.07 | 2.41 | 0.03 | 0.66 | 1.00 |
 
-- **Load**, in a fresh worker: 0.63–0.65 s end to end. That is 0.04 s for the
+Every pass is certified.
+
+- **Load**, in a fresh worker: 0.65–0.68 s end to end. That is 0.04 s for the
   import and 0.23–0.24 s for `gguf_frontend`. Timed again apart: metadata 0.08 s,
   tokenizer 0.12–0.13 s, template 0.015 s.
 - **Calls per pass**: 375 `chat`, 4,754 `text`, 524 `decode`.
@@ -198,7 +261,12 @@ caches fill within the first few cases.
 - the audit guard;
 - the Inkling suffix combinations;
 - strict `check_run` for duplicates, missing, extra and empty runs, partial
-  versus full, and mismatches.
+  versus full, and mismatches;
+- certification conditions, duplicate keys, non-object lines and limits;
+- redaction on every error path, with secret-named files, including the debug
+  traceback;
+- scratch cleanup, including a missing interpreter and a broken protocol;
+- the worker timeout.
 
 With `BENCHMANCER_TINTERO_SRC`, `BENCHMANCER_TINTERO_PYTHON` and
 `BENCHMANCER_TINTERO_CONFIG` or `BENCHMANCER_TINTERO_GGUF` set, it also checks

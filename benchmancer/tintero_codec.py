@@ -16,18 +16,18 @@ process's ``os.environ``, ``sys.path`` and ``sys.modules`` are never touched;
 threads, signal handlers, logging handlers and atexit callbacks created by the
 import stay in the worker and are reported. Before the import the worker
 installs an audit hook (it cannot be removed, which is why it lives in a
-disposable process) that refuses socket creation and name resolution, process
-creation (subprocess, os.system, exec, spawn, fork) and any file write, rename,
-deletion or metadata change. The Tintero tree, the GGUF and the config are
-checked by stat before and after (added, removed or changed entries, including
-``__pycache__``), and the scratch directory must stay empty.
+disposable process) and stubs; see ``GUARDED`` and docs/tintero-codec.md for
+exactly what is refused and what is not. The Tintero tree, the GGUF and the
+config are checked by stat before and after (added, removed or changed entries,
+including ``__pycache__``), and the scratch directory must stay empty.
 
 Scope of the guard: it is a Python-level guard in the worker process. It is not
-OS isolation: C extensions, raw system calls or anything not routed through
-Python's audit events are not covered. For real isolation run the whole command
-in a network namespace without interfaces (for example ``sudo unshare --net --
-sudo -u "$USER" <command>``, or a systemd unit with ``PrivateNetwork=yes``) or
-behind an owner-matched firewall rule, and mount the Tintero tree read-only.
+OS isolation: C extensions doing their own I/O, raw system calls or anything not
+routed through Python's audit events or the stubbed functions are not covered.
+For real isolation run the whole command in a network namespace without
+interfaces (for example ``sudo unshare --net -- sudo -u "$USER" <command>``, or
+a systemd unit with ``PrivateNetwork=yes``) or behind an owner-matched firewall
+rule, and mount the Tintero tree read-only.
 
 Only the standard library is imported here. The worker's interpreter
 (``--python``, default: this one) needs Tintero's dependencies (``jinja2``,
@@ -41,8 +41,10 @@ Only the standard library is imported here. The worker's interpreter
     python -m benchmancer.tintero_codec bench         --tintero-src SRC --config CFG --corpus C RUN_DIR
 
 ``--gguf`` defaults to the config's model (``cwd`` / ``args --model``, as the
-server resolves it); when both are given they must be the same file. Reports
-carry hashes only, never paths or file names.
+server resolves it); when both are given they must be the same file.
+``check-run`` and ``bench`` require ``--config``. Reports carry hashes only, and
+every error message is redacted (paths, GGUF names, config values) before it is
+printed.
 """
 from __future__ import annotations
 
@@ -51,6 +53,9 @@ import hashlib
 import importlib
 import json
 import os
+import platform
+import re
+import select
 import shutil
 import stat
 import struct
@@ -58,9 +63,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections import Counter
 from pathlib import Path
 
-CODEC_VERSION = "tintero-codec-2"
+CODEC_VERSION = "tintero-codec-3"
 INKLING_MARKERS = "<|message_model|><|content_text|>"
 SOURCE_FILES = ("serve/server.py", "serve/frontend.py", "tools/strata_tokenizer.py", "tools/gguf_reader.py",
                 "tools/maya_names.py")
@@ -78,11 +84,17 @@ class WriteRefused(PermissionError):
     """The worker tried to write, create, rename or delete a file."""
 
 
+class ForeignCodeRefused(RuntimeError):
+    """The worker tried to load or call foreign code through ctypes."""
+
+
 class WorkerError(RuntimeError):
-    """The worker failed (Tintero raised, or the worker ended)."""
+    """The worker failed (Tintero raised, the worker ended or did not answer)."""
 
 
-ERRORS = {c.__name__: c for c in (NetworkRefused, ProcessRefused, WriteRefused, ValueError, KeyError, TypeError)}
+ERRORS = {c.__name__: c for c in (NetworkRefused, ProcessRefused, WriteRefused, ForeignCodeRefused, ValueError,
+                                  KeyError, TypeError)}
+DEFAULT_TIMEOUT = 600.0
 
 
 def sha(data):
@@ -93,15 +105,64 @@ def canonical(obj):
     return json.dumps(obj, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False)
 
 
+# --- redaction ---------------------------------------------------------------------------------------
+
+_ABS_PATH = re.compile(r"(?<![\w.>])(?:~|/)(?:[^\s'\"\\:,;()<>\[\]{}|]+/?)*[^\s'\"\\:,;()<>\[\]{}|/.]*")
+_GGUF_NAME = re.compile(r"[^\s'\"/\\]*\.gguf\b", re.I)
+
+
+def secrets_of(*values):
+    """Strings that must never be printed: paths as given and resolved, their names, config strings."""
+    out = set()
+
+    def add(v):
+        if isinstance(v, dict):
+            for x in v.values():
+                add(x)
+        elif isinstance(v, (list, tuple)):
+            for x in v:
+                add(x)
+        elif isinstance(v, (str, os.PathLike)) and str(v):
+            text = str(v)
+            if isinstance(v, os.PathLike) or "/" in text or "\\" in text or text.lower().endswith(".gguf"):
+                out.add(text)
+                path = Path(text)
+                if path.name.lower().endswith(".gguf"):      # a weights name; other names are not secrets
+                    out.add(path.name)
+                try:
+                    out.add(str(path.resolve()))
+                except (OSError, RuntimeError):
+                    pass
+    for v in values:
+        add(v)
+    out.add(str(Path.home()))
+    return sorted((s for s in out if len(s) >= 3), key=len, reverse=True)
+
+
+def redact(text, secrets=(), limit=500):
+    """Replace known secrets, absolute paths and GGUF file names in a message."""
+    text = str(text)
+    for s in secrets:
+        text = text.replace(s, "<redacted>")
+    text = _ABS_PATH.sub("<path>", text)
+    text = _GGUF_NAME.sub("<gguf>", text)
+    return text[:limit] if limit else text
+
+
 # --- the worker's audit guard ------------------------------------------------------------------------
 
 _NETWORK = ("socket.",)
 _PROCESS = ("subprocess.Popen", "os.system", "os.posix_spawn", "os.spawn", "os.exec", "os.fork", "os.forkpty",
             "pty.spawn", "os.startfile")
 _WRITES = ("os.mkdir", "os.rename", "os.remove", "os.rmdir", "os.chmod", "os.chown", "os.chflags", "os.utime",
-           "os.truncate", "os.link", "os.symlink", "os.mkfifo", "os.mknod", "os.setxattr", "os.removexattr",
+           "os.truncate", "os.link", "os.symlink", "os.setxattr", "os.removexattr",
            "shutil.copyfile", "shutil.copymode", "shutil.copystat", "shutil.copytree", "shutil.rmtree",
-           "shutil.move", "shutil.make_archive", "shutil.unpack_archive")
+           "shutil.move", "shutil.make_archive", "shutil.unpack_archive", "sqlite3.connect")
+_FOREIGN = ("ctypes.dlopen", "ctypes.dlsym", "ctypes.call_function")
+# What the worker refuses: audit events, plus functions with no audit event replaced by refusing stubs.
+GUARDED = dict(network=_NETWORK, processes=_PROCESS + ("_posixsubprocess.fork_exec (stub)",),
+               writes=("open/os.open for writing",) + _WRITES + ("_dbm.open (stub)", "_gdbm.open (stub)"),
+               foreign_code=_FOREIGN)
 _WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC | os.O_APPEND
 
 
@@ -115,28 +176,77 @@ def _write_open(args):
 
 
 def install_guard(log=None):
-    """Refuse network, process creation and writes for the rest of this process (audit hooks stay)."""
+    """Refuse network, process creation, writes and ctypes for the rest of this process (audit hooks stay)."""
+    def refuse(kind, event):
+        if log is not None:
+            log.append(event)
+        raise kind(f"refused by the offline Tintero codec: {event}")
+
+    def stub(kind, event):
+        def refused(*_args, **_kwargs):
+            refuse(kind, event)
+        return refused
+
+    # Imported before the hook: ctypes opens the interpreter's own symbols (dlopen(NULL)) at import, and Tintero
+    # imports ctypes at module level (GPU telemetry it never calls here). Any later library, symbol or call is refused.
+    try:
+        import ctypes  # noqa: F401
+    except ImportError:
+        pass
+    # No audit event: _posixsubprocess.fork_exec (multiprocessing's spawn, subprocess internals) and dbm opens.
+    try:
+        import _posixsubprocess
+        _posixsubprocess.fork_exec = stub(ProcessRefused, "_posixsubprocess.fork_exec")
+    except ImportError:
+        pass
+    for name in ("_dbm", "_gdbm"):
+        try:
+            module = importlib.import_module(name)
+            module.open = stub(WriteRefused, f"{name}.open")
+        except ImportError:
+            pass
+
     def hook(event, args):
-        kind = None
         if event.startswith(_NETWORK):
-            kind = NetworkRefused
+            refuse(NetworkRefused, event)
         elif event.startswith(_PROCESS):
-            kind = ProcessRefused
+            refuse(ProcessRefused, event)
         elif event in _WRITES or (event == "open" and _write_open(args)):
-            kind = WriteRefused
-        if kind is not None:
-            if log is not None:
-                log.append(event)
-            raise kind(f"refused by the offline Tintero codec: {event}")
+            refuse(WriteRefused, event)
+        elif event in _FOREIGN:
+            refuse(ForeignCodeRefused, event)
     sys.addaudithook(hook)
 
 
 # --- worker process ----------------------------------------------------------------------------------
 
 def _send(stream, obj):
-    data = json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
-    stream.write(struct.pack(">Q", len(data)) + data)
+    body = json.dumps(obj, ensure_ascii=True, separators=(",", ":"), allow_nan=False).encode()
+    data = memoryview(struct.pack(">Q", len(body)) + body)
+    while data:
+        n = stream.write(data)
+        data = data[n if n is not None else len(data):]
     stream.flush()
+
+
+def _read_fd(fd, size, deadline):
+    chunks, left = [], size
+    while left:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0 or not select.select([fd], [], [], remaining)[0]:
+            raise TimeoutError("no answer in time")
+        chunk = os.read(fd, min(left, 1 << 20))
+        if not chunk:
+            raise EOFError("the other side ended")
+        chunks.append(chunk)
+        left -= len(chunk)
+    return b"".join(chunks)
+
+
+def _receive_fd(fd, timeout):
+    deadline = time.monotonic() + timeout
+    (size,) = struct.unpack(">Q", _read_fd(fd, 8, deadline))
+    return json.loads(_read_fd(fd, size, deadline))
 
 
 def _receive(stream):
@@ -185,7 +295,19 @@ def _side_effects(before, after, root):
         atexit_callbacks=after["atexit"] - before["atexit"],
         environ_changed=sorted(k for k in set(before["environ"]) | set(after["environ"])
                                if before["environ"].get(k) != after["environ"].get(k)),
-        sys_path_added=[where(p) for p in after["path"] if p not in before["path"]])
+        sys_path_added=sorted(where(p) for p in (Counter(after["path"]) - Counter(before["path"])).elements()))
+
+
+def _merge_effects(a, b):
+    out = {}
+    for k in a:
+        if isinstance(a[k], dict):
+            out[k] = {**a[k], **{x: a[k].get(x, 0) + v for x, v in b[k].items()}}
+        elif isinstance(a[k], list):
+            out[k] = sorted(a[k] + b[k])
+        else:
+            out[k] = a[k] + b[k]
+    return out
 
 
 def _worker():
@@ -194,15 +316,14 @@ def _worker():
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.dup2(2, 1)
-    blocked = []
+    blocked, secrets = [], []
     install_guard(blocked)
     try:
-        state = _load(_receive(proto_in), blocked)
+        msg = _receive(proto_in)
+        secrets[:] = msg.get("secrets", [])
+        state = _load(msg, blocked)
     except BaseException as exc:  # noqa: BLE001 - everything is reported to the parent
-        if os.environ.get("BENCHMANCER_TINTERO_DEBUG"):
-            import traceback
-            traceback.print_exc()    # local stderr only, never a report
-        _send(proto_out, dict(error=_error_name(exc), message=_message(exc), blocked=blocked))
+        _report(proto_out, exc, blocked, secrets)
         return
     _send(proto_out, dict(ok=state["ready"]))
     while True:
@@ -216,7 +337,15 @@ def _worker():
         try:
             _send(proto_out, dict(ok=_serve(state, msg)))
         except Exception as exc:  # noqa: BLE001
-            _send(proto_out, dict(error=_error_name(exc), message=_message(exc), blocked=blocked))
+            _report(proto_out, exc, blocked, secrets)
+
+
+def _report(stream, exc, blocked, secrets):
+    """Every error text that leaves the worker is redacted, the debug traceback too."""
+    if os.environ.get("BENCHMANCER_TINTERO_DEBUG"):
+        import traceback
+        print(redact(traceback.format_exc(), secrets, limit=None), file=sys.stderr)   # local stderr only
+    _send(stream, dict(error=_error_name(exc), message=redact(_message(exc), secrets), blocked=blocked))
 
 
 def _error_name(exc):
@@ -226,8 +355,7 @@ def _error_name(exc):
 
 
 def _message(exc):
-    text = str(exc.code if isinstance(exc, SystemExit) else exc)
-    return text.replace(str(Path.home()), "~")[:500]
+    return str(exc.code if isinstance(exc, SystemExit) else exc)
 
 
 def _timed(stats, name):
@@ -244,13 +372,14 @@ def _timed(stats, name):
 
 def _load(msg, blocked):
     root, gguf, cfg = Path(msg["root"]), Path(msg["gguf"]), msg["config"]
-    before = _process_state()
     stats, timings = {}, {}
-    t = time.perf_counter()
     sys.path[:0] = [str(root / "tools"), str(root)]
+    before = _process_state()            # after the codec's own setup: only Tintero's changes are reported
+    t = time.perf_counter()
     server = importlib.import_module("serve.server")
     maya_names = importlib.import_module("maya_names")
     timings["import_s"] = time.perf_counter() - t
+    effects = _side_effects(before, _process_state(), root.resolve())
     # serve.server.main: the config's env names normalised, its MAYA_PROMPT_MEMO/MAYA_TURN_TRACE exported.
     cfg = maya_names.env_in(cfg) if cfg else {}
     env = cfg.get("env") if isinstance(cfg.get("env"), dict) else {}
@@ -260,13 +389,15 @@ def _load(msg, blocked):
     if msg["prompt_memo"] is not None:
         os.environ["MAYA_PROMPT_MEMO"] = "1" if msg["prompt_memo"] else "0"
     server.TURN_TRACE = os.environ.get("MAYA_TURN_TRACE", "") not in ("", "0")
+    before = _process_state()
     t = time.perf_counter()
     try:
         tok, template = server.gguf_frontend(gguf)
-    except (OSError, KeyError, struct.error) as exc:
-        raise ValueError(f"unreadable GGUF metadata ({type(exc).__name__})") from None
+    except (OSError, KeyError, ValueError, struct.error) as exc:
+        raise ValueError(f"the GGUF frontend refused the model ({type(exc).__name__}: {exc})") from None
     timings["frontend_s"] = time.perf_counter() - t
     cfg = server.checked_config_effort(cfg, template, True)
+    effects = _merge_effects(effects, _side_effects(before, _process_state(), root.resolve()))
     svc = object.__new__(server.Service)
     svc.tok, svc.template, svc.vision, svc.mcp = tok, template, None, None
     svc.model = cfg.get("model_name", "inkling-2-mini")
@@ -281,7 +412,6 @@ def _load(msg, blocked):
         with _timed(stats, "template_render"):
             return render(*a, **kw)
     template.render = timed_render           # timing only, on this in-memory object
-    after = _process_state()
     # Provenance: a second, timed read of what gguf_frontend read, hashed (never paths).
     gguf_reader, strata = importlib.import_module("gguf_reader"), importlib.import_module("strata_tokenizer")
     frontend = importlib.import_module("serve.frontend")
@@ -305,10 +435,10 @@ def _load(msg, blocked):
         if (root / name).is_file():
             sources.setdefault(name, sha((root / name).read_bytes()))
     deps = {}
-    for name in ("jinja2", "regex"):
+    for name in ("jinja2", "markupsafe", "regex"):
         mod = sys.modules.get(name)
         if mod is not None and getattr(mod, "__file__", None):
-            deps[name] = dict(version=getattr(mod, "__version__", None), sha256=sha(Path(mod.__file__).read_bytes()))
+            deps[name] = dict(version=getattr(mod, "__version__", None), **_package_digest(mod))
     revision = (root / "REVISION").read_text(encoding="utf-8").strip() if (root / "REVISION").is_file() else None
     try:
         probe = svc.chat_prompt(dict(msg["options"], messages=[dict(role="user", content=".")]))[2]
@@ -316,12 +446,14 @@ def _load(msg, blocked):
         probe = dict(error=str(exc)[:200])
     ready = dict(
         timings={k: round(v, 4) for k, v in timings.items()},
-        side_effects=_side_effects(before, after, root.resolve()),
+        side_effects=effects,
         provenance=dict(
             tintero_revision=revision,
             tintero_sources=sources,
             tintero_sources_sha256=sha(canonical(sources)),
             dependencies=deps,
+            worker_python=dict(implementation=sys.implementation.name, version=platform.python_version(),
+                               cache_tag=sys.implementation.cache_tag),
             gguf_header_sha256=sha(header) if header else None,
             tokenizer=dict(sha256=sha(json.dumps(tok_md, ensure_ascii=True, sort_keys=True, separators=(",", ":"))),
                            vocabulary=len(tok.tokens), merges=len(md.get("tokenizer.ggml.merges") or ()),
@@ -337,6 +469,16 @@ def _load(msg, blocked):
                      prompt_memo=bool(server.prompt_memo_on()), turn_trace=bool(server.TURN_TRACE),
                      chat_template_kwargs=probe))
     return dict(svc=svc, stats=stats, ready=ready)
+
+
+def _package_digest(module):
+    """sha256 over every file of an imported package (or module), __pycache__ excluded."""
+    f = Path(module.__file__)
+    base = f.parent if f.name == "__init__.py" else f
+    files = sorted(p for p in (base.rglob("*") if base.is_dir() else [base])
+                   if p.is_file() and "__pycache__" not in p.parts)
+    digests = {p.relative_to(base).as_posix() if base.is_dir() else p.name: sha(p.read_bytes()) for p in files}
+    return dict(sha256=sha(canonical(digests)), files=len(files))
 
 
 def _serve(state, msg):
@@ -425,7 +567,11 @@ class TinteroCodec:
     """
 
     def __init__(self, tintero_src, gguf=None, config=None, effort="none", model=None, engine_kind=None,
-                 prompt_memo=None, python=None, check_integrity=True):
+                 prompt_memo=None, python=None, check_integrity=True, timeout=DEFAULT_TIMEOUT):
+        self.proc, self.scratch, self._closed, self.integrity = None, None, False, None
+        self.timeout = float(timeout)
+        if not self.timeout > 0:
+            raise ValueError("timeout must be positive")
         root = Path(tintero_src).resolve()
         if not (root / "serve" / "server.py").is_file() or not (root / "tools" / "strata_tokenizer.py").is_file():
             raise ValueError("--tintero-src must be a Tintero source tree (serve/server.py, tools/strata_tokenizer.py)")
@@ -444,23 +590,26 @@ class TinteroCodec:
         if gguf is None or not Path(gguf).is_file():
             raise ValueError("give --gguf or a config whose model exists")
         self.root, self.gguf, self.config = root, Path(gguf), Path(config) if config else None
+        self.secrets = secrets_of(tintero_src, root, self.gguf, self.config, cfg, python)
         self.check_integrity = check_integrity
         self._before = (snapshot(root), file_stat(self.gguf), file_stat(self.config) if config else None) \
             if check_integrity else None
-        self.scratch = Path(tempfile.mkdtemp(prefix="tintero-codec-"))
-        env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
-               **{k: v for k, v in os.environ.items() if k == "BENCHMANCER_TINTERO_DEBUG"}, "HOME": str(self.scratch),
-               "TMPDIR": str(self.scratch), "XDG_CACHE_HOME": str(self.scratch), "LANG": "C.UTF-8",
-               "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
-        self.stats, self.integrity, self._closed = {}, None, False
-        self.proc = subprocess.Popen([python or sys.executable, "-I", "-B", "-c", _BOOT, str(Path(__file__).resolve())],
-                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=self.scratch, env=env)
+        self.stats = {}
         self.options = dict(model=model or cfg.get("model_name", "inkling-2-mini"), temperature=0,
                             reasoning_effort=effort, loop_guard=False)
         try:
+            self.scratch = Path(tempfile.mkdtemp(prefix="tintero-codec-"))
+            env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                   **{k: v for k, v in os.environ.items() if k == "BENCHMANCER_TINTERO_DEBUG"},
+                   "HOME": str(self.scratch), "TMPDIR": str(self.scratch), "XDG_CACHE_HOME": str(self.scratch),
+                   "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
+            self.proc = subprocess.Popen(
+                [str(python or sys.executable), "-I", "-B", "-c", _BOOT, str(Path(__file__).resolve())],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=self.scratch, env=env, bufsize=0)
             t = time.perf_counter()
             self.ready = self._call(None, dict(root=str(root), gguf=str(Path(gguf).resolve()), config=cfg,
-                                               options=self.options, prompt_memo=prompt_memo))
+                                               options=self.options, prompt_memo=prompt_memo,
+                                               secrets=self.secrets))
             self.load_s = round(time.perf_counter() - t, 3)
             template = self.ready["provenance"]["template"]
             self.engine_kind = engine_kind or ("ik2" if template["inkling"] else "qwen4" if template["qwen4"] else None)
@@ -488,7 +637,10 @@ class TinteroCodec:
         msg = body if op is None else dict(op=op, **body)
         try:
             _send(self.proc.stdin, msg)
-            reply = _receive(self.proc.stdout)
+            reply = _receive_fd(self.proc.stdout.fileno(), self.timeout)
+        except TimeoutError:
+            self.proc.kill()
+            raise WorkerError(f"the Tintero worker did not answer within {self.timeout:g} s; it was stopped") from None
         except (EOFError, BrokenPipeError, OSError) as exc:
             raise WorkerError("the Tintero worker ended") from exc
         if op is not None:
@@ -532,26 +684,29 @@ class TinteroCodec:
         if self._closed:
             return self.integrity
         self._closed = True
-        final = None
+        final, scratch = None, []
         try:
-            if self.proc.poll() is None:
-                _send(self.proc.stdin, dict(op="close"))
-                reply = _receive(self.proc.stdout)
-                final = reply.get("ok")
-        except (EOFError, BrokenPipeError, OSError):
-            pass
+            if self.proc is not None:
+                try:
+                    if self.proc.poll() is None:
+                        _send(self.proc.stdin, dict(op="close"))
+                        final = _receive_fd(self.proc.stdout.fileno(), min(self.timeout, 60)).get("ok")
+                except Exception:  # noqa: BLE001 - closing must always end the worker and clean up
+                    final = None
+                finally:
+                    try:
+                        self.proc.stdin.close()
+                        self.proc.wait(timeout=30)
+                    except (OSError, subprocess.TimeoutExpired):
+                        self.proc.kill()
+                        self.proc.wait()
+                    self.proc.stdout.close()
         finally:
-            try:
-                self.proc.stdin.close()
-                self.proc.wait(timeout=30)
-            except (OSError, subprocess.TimeoutExpired):
-                self.proc.kill()
-                self.proc.wait()
-            self.proc.stdout.close()
-        scratch = sorted(p.relative_to(self.scratch).as_posix() for p in self.scratch.rglob("*"))
-        shutil.rmtree(self.scratch, ignore_errors=True)
+            if self.scratch is not None:
+                scratch = sorted(p.relative_to(self.scratch).as_posix() for p in self.scratch.rglob("*"))
+                shutil.rmtree(self.scratch, ignore_errors=True)
         result = dict(scratch_files=len(scratch), blocked=(final or {}).get("blocked", []))
-        if self._before is not None:
+        if self._before is not None and self.proc is not None:
             tree, gguf, config = self._before
             result.update(tintero_tree=tree_diff(tree, snapshot(self.root)),
                           gguf_unchanged=file_stat(self.gguf) == gguf,
@@ -589,13 +744,26 @@ class TinteroCodec:
 
 # --- gates -------------------------------------------------------------------------------------------
 
+def _object(text, what):
+    """A JSON object with unique keys (a repeated key must not hide a recorded value)."""
+    def unique(pairs):
+        keys = [k for k, _ in pairs]
+        if len(keys) != len(set(keys)):
+            raise ValueError(f"duplicate key in {what}")
+        return dict(pairs)
+    obj = json.loads(text, object_pairs_hook=unique)
+    if not isinstance(obj, dict):
+        raise ValueError(f"{what} is not a JSON object")
+    return obj
+
+
 def _read_cases(path):
     rows, seen, dups = {}, set(), []
     with Path(path).open(encoding="utf-8") as f:
         for n, line in enumerate(f, 1):
             if not line.strip():
                 continue
-            row = json.loads(line)
+            row = _object(line, f"cases.jsonl line {n}")
             rid = row.get("rid")
             if not isinstance(rid, str):
                 raise ValueError(f"cases.jsonl line {n} has no request id")
@@ -611,13 +779,16 @@ def check_run(corpus, run_dir, codec, limit=None, progress=None):
 
     The request ids the plan implies and the recorded ones must correspond exactly:
     duplicates, records outside the plan and empty runs are always refused; missing
-    records are refused for a full check. ``limit`` renders only the first N planned
-    requests: such a check is partial and never certified.
+    records are refused for a full check. ``limit`` renders only the first N recorded
+    requests in plan order: such a check is partial and is never certified. The
+    result is certified only by ``certify()``, after the codec is closed.
     """
     from .longcases import Corpus, Renderer
     from .longserve import Wave
+    if limit is not None and (type(limit) is not int or limit < 1):
+        raise ValueError("--limit must be a positive integer")
     run_dir = Path(run_dir)
-    manifest = json.loads((run_dir / "manifest.json").read_text(encoding="utf-8"))
+    manifest = _object((run_dir / "manifest.json").read_text(encoding="utf-8"), "manifest.json")
     corpus = corpus if isinstance(corpus, Corpus) else Corpus(corpus)
     if manifest.get("corpus_sha256") != corpus.digest:
         raise ValueError("the corpus is not the run's corpus")
@@ -666,8 +837,18 @@ def check_run(corpus, run_dir, codec, limit=None, progress=None):
                 prompt_n_matches=sum(r["prompt_n"] for r in rows),
                 tokens_sha256_matches=sum(r["tokens"] for r in rows),
                 mismatches=[{k: r[k] for k in ("rid", "messages", "prompt_n", "tokens", "prompt_delta")} for r in bad],
-                certified=full and not bad and len(rows) == len(ids),
+                all_match=bool(rows) and not bad and (not full or len(rows) == len(ids)),
                 prepare_s=round(sum(r["seconds"] for r in rows), 3), seconds=round(time.perf_counter() - started, 3))
+
+
+def certify(result, codec):
+    """Certify a check_run result: full scope, every case matching, the config's model, and a verified
+    unchanged tree. Call it after the codec is closed (its integrity is known only then)."""
+    integrity = getattr(codec, "integrity", None) or {}
+    reasons = dict(scope_full=result["scope"] == "full", all_cases_match=result["all_match"],
+                   model_matches_config=getattr(codec, "model_matches_config", None) is True,
+                   integrity_ok=integrity.get("ok") is True)
+    return dict(result, certified=all(reasons.values()), certification=reasons)
 
 
 def bench(corpus, run_dir, make_codec):
@@ -690,27 +871,42 @@ def bench(corpus, run_dir, make_codec):
                 worker = {k: delta(after_worker, before_worker, k) for k in after_worker}
                 roundtrip = sum(s for _, s in parent.values())
                 inside = sum(s for k, (_, s) in worker.items() if k != "template_render")
+                template = worker.get("template_render", (0, 0.0))[1]
+                tokenize = sum(worker.get(k, (0, 0.0))[1] for k in ("tokenize_messages", "tokenize_text"))
                 rows.append(dict(
-                    prompt_memo="on" if memo else "off", phase=phase, cases=result["cases"],
-                    certified=result["certified"], load=load if phase == "cold" else None,
-                    wall_s=round(result["seconds"], 3),
+                    prompt_memo="on" if memo else "off", phase=phase, cases=result["cases"], result=result,
+                    load=load if phase == "cold" else None, wall_s=round(result["seconds"], 3),
                     calls={k: n for k, (n, _) in parent.items()},
                     codec_roundtrip_s=round(roundtrip, 3), tintero_s=round(inside, 3),
-                    template_render_s=round(worker.get("template_render", (0, 0.0))[1], 3),
-                    encode_s=round(inside - worker.get("template_render", (0, 0.0))[1], 3),
+                    # Service.tokenize minus the Jinja render: chat_prompt, mark_literals and encoding
+                    template_render_s=round(template, 3), tokenize_without_render_s=round(tokenize - template, 3),
+                    detokenize_s=round(worker.get("detokenize", (0, 0.0))[1], 3),
                     ipc_s=round(roundtrip - inside, 3), renderer_python_s=round(result["seconds"] - roundtrip, 3),
                     by_op={k: round(s, 3) for k, (_, s) in worker.items()}))
         finally:
-            integrity = codec.close()
+            codec.close()
         for row in rows[-2:]:
-            row["integrity_ok"] = integrity["ok"]
+            checked = certify(row.pop("result"), codec)
+            row.update(certified=checked["certified"], certification=checked["certification"])
     return rows
 
 
 def _codec(args, prompt_memo=None):
     memo = {"on": True, "off": False}.get(args.prompt_memo) if prompt_memo is None else prompt_memo
     return TinteroCodec(args.tintero_src, args.gguf, args.config, args.effort, args.model, args.engine_kind,
-                        memo, args.python, not args.no_integrity_check)
+                        memo, args.python, not args.no_integrity_check, args.timeout)
+
+
+def _positive(text):
+    value = int(text)
+    if value < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return value
+
+
+def _fail(parser, exc, args):
+    secrets = secrets_of(*(v for v in vars(args).values() if isinstance(v, (str, os.PathLike))))
+    parser.exit(2, f"error: {type(exc).__name__}: {redact(exc, secrets)}\n")
 
 
 def main(argv=None):
@@ -725,19 +921,23 @@ def main(argv=None):
         cmd = sub.add_parser(name, help=text)
         cmd.add_argument("--tintero-src", type=Path, required=True, help="Tintero source tree (read only)")
         cmd.add_argument("--gguf", type=Path, help="served GGUF (first shard); default: the config's model")
-        cmd.add_argument("--config", type=Path, help="the server's run config")
+        cmd.add_argument("--config", type=Path, required=name in ("check-run", "bench"),
+                         help="the server's run config (required to certify)")
         cmd.add_argument("--effort", default="none", help="the client's reasoning_effort (LongServe: none)")
         cmd.add_argument("--model", help="the client's model name (default: the config's model_name)")
         cmd.add_argument("--engine-kind", help="the engine kind /metrics would report (Inkling suffix rule)")
         cmd.add_argument("--prompt-memo", choices=("config", "on", "off"), default="config")
         cmd.add_argument("--python", help="worker interpreter with Tintero's dependencies (default: this one)")
-        cmd.add_argument("--no-integrity-check", action="store_true", help="skip the before/after tree check")
+        cmd.add_argument("--no-integrity-check", action="store_true",
+                         help="skip the before/after tree check (nothing can then be certified)")
+        cmd.add_argument("--timeout", type=float, default=DEFAULT_TIMEOUT,
+                         help="seconds to wait for each worker answer before stopping it")
         if name != "check-tree":
             cmd.add_argument("--corpus", type=Path, required=True)
         if name in ("check-run", "bench"):
             cmd.add_argument("run", type=Path)
         if name == "check-run":
-            cmd.add_argument("--limit", type=int, help="partial check of the first N requests (never certified)")
+            cmd.add_argument("--limit", type=_positive, help="partial check of the first N requests (never certified)")
             cmd.add_argument("--progress", action="store_true")
         if name in ("render-ls02", "drift-ls02", "render-ladder"):
             cmd.add_argument("--plan", type=Path, required=True)
@@ -747,14 +947,14 @@ def main(argv=None):
     if args.command == "bench":
         try:
             rows = bench(args.corpus, args.run, lambda memo: _codec(args, memo))
-        except (OSError, ValueError, KeyError, WorkerError) as exc:
-            parser.exit(2, f"error: {type(exc).__name__}: {exc}\n")
+        except (OSError, ValueError, KeyError, RuntimeError) as exc:
+            _fail(parser, exc, args)
         print(json.dumps(rows, indent=1, sort_keys=True))
         return 0 if all(r["certified"] for r in rows) and all(r.get("integrity_ok", True) for r in rows) else 1
     try:
         codec = _codec(args)
-    except (OSError, ValueError, KeyError, WorkerError, NetworkRefused, ProcessRefused) as exc:
-        parser.exit(2, f"error: {type(exc).__name__}: {exc}\n")
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
+        _fail(parser, exc, args)
     started = time.perf_counter()
     status = 0
     try:
@@ -778,12 +978,14 @@ def main(argv=None):
         else:
             log = (lambda r: print(json.dumps(r), file=sys.stderr, flush=True)) if args.progress else None
             result = check_run(args.corpus, args.run, codec, args.limit, log)
-            status = 0 if result["certified"] else 1
-    except (OSError, ValueError, KeyError) as exc:
+    except (OSError, ValueError, KeyError, RuntimeError) as exc:
         codec.close()
-        parser.exit(2, f"error: {type(exc).__name__}: {exc}\n")
+        _fail(parser, exc, args)
     finally:
         codec.close()
+    if args.command == "check-run":
+        result = certify(result, codec)
+        status = 0 if result["certified"] else 1
     if codec.integrity.get("ok") is False:
         status = 3
     result = dict(result, codec=codec.describe(), elapsed_s=round(time.perf_counter() - started, 3))
