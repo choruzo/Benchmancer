@@ -71,6 +71,7 @@ effort=none
 "$py" -I -m benchmancer.longserve report "$work/run-01" --out "$work/summary.json"
 ```
 
+Add `--approved-plan SHA256` to refuse a plan file with any other digest before connecting. Without it nothing changes.
 This example disables host sampling. Preserve the workspace in private storage
 before the temporary directory expires. Keep the collector revision, wheel, Python
 version and server configuration with the plan. A new run has new timings.
@@ -101,7 +102,7 @@ This additional observation time is reported separately from the client request 
 | Field | Meaning |
 |---|---|
 | `window`, `reserve` | Total positions including template and the output budget. Reserve defaults to 512. The 8K through 1M design uses powers of two from 8,192 to 1,048,576. |
-| `family` | `lookup`, `absent`, `lookup_distinct`, `absent_distinct`, `lookup_nostaging`, `lookup_mirror`, `absent_nostaging`, `absent_unrelated`, `absent_mirror`, `revision`, `multi2`, `multi4`, `multi8`, `join`, `manual`, `code`, `agents`, `handoff`, `edit` or `diagnose`. |
+| `family` | `lookup`, `absent`, `lookup_distinct`, `absent_distinct`, `lookup_nostaging`, `lookup_unrelated`, `lookup_before`, `lookup_after`, `lookup_alias`, `lookup_lexical`, `lookup_mirror`, `absent_nostaging`, `absent_unrelated`, `absent_keyless`, `absent_before`, `absent_after`, `absent_mirror`, `revision`, `multi2`, `multi4`, `multi8`, `join`, `manual`, `code`, `agents`, `handoff`, `edit` or `diagnose`. |
 | `depth` | First requested anchor as an integer percentage. The standard sweep is 5, 25, 50, 75 and 95. Additional records have independent positions. |
 | `seed`, `lang`, `split` | Integer seed, `en` or `es`, and `pilot` or `eval`. Files split by content hash. The specific code and manual facts are reserved for evaluation. |
 | `sessions`, `shared`, `turn` | 1, 2, 4 or 8 clients. A shared `agents` or `handoff` transcript ends with a distinct private task per role. Vary `turn` to replace the receipt. Transcripts are deterministic replays. |
@@ -112,7 +113,7 @@ This additional observation time is reported separately from the client request 
 The renderer tokenizes each final chat with the active template. It rejects input lengths above `window − reserve`, deficits of 0.5% or more, ambiguous anchors and position errors above one percentage point. An unsupported window is recorded without submission. A submitted request must reconcile the count against both usage and `prompt_n + cache_n`.
 
 The `_distinct` controls change only the first letter of each distracting ticket. The target, task, source order and oracle stay fixed. For a paired analysis verify that the tokenizer preserves the length and anchor offsets. Treat the two versions as one instance.
-The [LS-02 variants](longserve-diagnostics.md#variants) follow the same rule. `_nostaging` renames the same-ticket staging record, `_unrelated` renames every distractor to an identifier unlike the question and `_mirror` moves each distractor from p to 100 − p.
+The [LS-02 variants](longserve-diagnostics.md#variants) follow the same rule. `_nostaging` renames the same-ticket staging record and `_unrelated` renames every distractor to an identifier unlike the question. `_before` and `_after` place the staging record 20 points before or after the target. `_keyless`, `_alias` and `_lexical` change one record's wording. `_mirror` moves each distractor from p to 100 − p.
 
 The grader checks one JSON object with the correct keys and string values. It rejects duplicate keys, extra text and foreign receipts. A receipt from another session or an earlier turn stops collection. The report retains the failed wave as invalid. Content accuracy additionally permits a single Markdown fence and scalar numbers with the correct spelling. Precision, recall and F1 use key–value pairs. A truncated answer never passes even when the visible answer looks correct. Preserve strict, content and truncation results separately.
 

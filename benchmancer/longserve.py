@@ -303,6 +303,8 @@ def main(argv=None):
     collect.add_argument("--bdf", help="AMDGPU PCI address, e.g. 0000:03:00.0")
     collect.add_argument("--server-pid", type=int)
     collect.add_argument("--no-probe", action="store_true")
+    collect.add_argument("--approved-plan", metavar="SHA256",
+                         help="refuse to start unless the plan file has this SHA-256 (optional)")
     args = parser.parse_args(argv)
     if args.cmd == "corpus":
         print(canonical(freeze(args.tintero, args.benchmancer, args.out)))
@@ -319,6 +321,9 @@ def main(argv=None):
             parser.error("padding must be finite and nonnegative")
         if args.server_pid is not None and args.server_pid < 1:
             parser.error("use a positive server PID")
+        # Optional operator gate, checked before any connection. Off by default.
+        if args.approved_plan is not None and sha(args.plan.read_bytes()) != args.approved_plan.lower():
+            parser.error("plan does not match --approved-plan")
         run(args)
 
 

@@ -46,6 +46,11 @@ class CaseTests(unittest.TestCase):
         for family in lc.FAMILIES:
             for depth in lc.DEPTHS:
                 with self.subTest(family=family, depth=depth):
+                    if family.endswith(("_before", "_after")) and not 4 <= depth + (
+                            lc.SIDE_GAP if family.endswith("_after") else -lc.SIDE_GAP) <= 96:
+                        with self.assertRaisesRegex(ValueError, "no room"):
+                            lc.scenario(lc.Case(family, 42, depth), {})
+                        continue
                     en = lc.Case(family, 42, depth)
                     es = lc.Case(family, 42, depth, "es")
                     a = self.render.prepare(en, 16384)
