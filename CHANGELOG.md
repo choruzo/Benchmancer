@@ -62,8 +62,11 @@
   adjustment, McNemar with Newcombe's paired interval, Fisher, and checks of run
   identity and parity. An `UNKNOWN` for an undefined `live` alias is
   `alias_convention`, and a cold wave without per-request cold-cache evidence is
-  `cache_mismatch`; neither is scored. `drift` and `cache-gate` check ES/EN matching and
-  the pilot's cache evidence offline. See the [design](docs/longserve-diagnostics.md). No collection
+  `cache_mismatch`; neither is scored, and a cell with more than 10% `cache_mismatch` is
+  flagged. `drift` and `cache-gate` check ES/EN matching and the cache evidence of the
+  pilot or of a closed block offline. An incomplete pilot fails the cache gate. `render`
+  and `drift` can use a dedicated instance's exact tokenizer (`--url`), without
+  generating, as the required gate before the ES window. See the [design](docs/longserve-diagnostics.md). No collection
   has been run.
 - `longserve run --approved-plan SHA256` optionally refuses any other plan file.
   `longserve run` always refuses port 8086, the production endpoint, and `--deny-url`
