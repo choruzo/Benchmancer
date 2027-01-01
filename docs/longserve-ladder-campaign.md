@@ -34,10 +34,10 @@ The campaign must use a tagged release that contains the integration.
 
 | Block | Cells | Waves (1 request each) | Windows | Estimate | ×1.5 |
 |---|---|---|---|---|---|
-| Pilot | 19 variants at 8K and 32K, depth 50, plus 8 Spanish bases at 8K | 46 | 8K, 32K | 0.15 h | 0.22 h |
-| Primary | 19 variants × depths 5, 50, 95 at 32K, plus 8 Spanish bases at 32K depth 50 | 650 | 32K | 2.69 h | 4.03 h |
-| Extension | 8 bases and their 8 `_plain` controls at 8K depth 50; 8 bases at 128K depth 50 | 240 | 8K, 128K | 1.27 h | 1.90 h |
-| **Evaluation total** | 89 cells × 10 seeds | **890** | | **3.95 h** | **5.93 h** |
+| Pilot | 19 variants at 8K and 32K, depth 50, plus 8 Spanish bases at 8K | 46 | 8K, 32K | 0.09 h | 0.13 h |
+| Primary | 19 variants × depths 5, 50, 95 at 32K, plus 8 Spanish bases at 32K depth 50 | 650 | 32K | 1.79 h | 2.68 h |
+| Extension | 8 bases and their 8 `_plain` controls at 8K depth 50; 8 bases at 128K depth 50 | 240 | 8K, 128K | 0.94 h | 1.41 h |
+| **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.72 h** | **4.08 h** |
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
   `ladder-1/eval` and `ladder-1/pilot` and disjoint from each other. Pilot and evaluation
@@ -45,10 +45,12 @@ The campaign must use a tagged release that contains the integration.
 - The order is shuffled with `ORDER_SEED`. Waves that share a background order (the same
   instance with different controls or languages) are more than 12 waves apart. This
   reduces prefix-cache carry-over in cold waves.
-- The estimate is serial. It uses the sweep's median TTFT (8K 1.8 s, 32K 7.4 s,
-  128K 31.1 s), output at 200 token/s (40–55 tokens, or 220 with an explanation),
-  5 s of padding and a 2 s allowance per wave. 32K waves take 68% of the time and
-  128K waves 22%.
+- The estimate is serial. Each wave costs the sweep's median TTFT (8K 1.8 s, 32K 7.4 s,
+  128K 31.1 s), plus output at 200 token/s (40–55 tokens, or 220 with an explanation)
+  and a 2 s allowance for rendering and server checks. LS-02 measured 0.06 s between
+  waves, so the allowance is conservative. The 5 s sampler padding applies before and
+  after each run, not each wave, as in LS-02 `ls02-diagnostics-2`. 32K waves take 65% of
+  the time and 128K waves 27%.
 - There are 59 preregistered contrasts, listed in the freeze record:
   - distractors: `_plain` vs base at each depth, paired
   - language: `en` vs `es`, paired
@@ -68,17 +70,17 @@ The campaign must use a tagged release that contains the integration.
 - **Host memory and swap.** Follow the LS-02 limits. Start only with swap activity under
   control. Stop if available memory falls below 2 GB or swap use grows by more than
   256 MiB. The collector itself needs a few hundred MB.
-- **Disk.** At the sweep's 37.6 KB per wave, expect about 33 MB for the evaluation
-  (98 MB at three times that rate) and 1.7 MB for the pilot. Add 12.5 MB of corpus and
+- **Disk.** At the sweep's 37.6 KB per wave plus 8.5 MB per hour of host samples,
+  expect about 56 MB for the evaluation (168 MB at three times that) and 2.4 MB for the pilot. Add 12.5 MB of corpus and
   any optional host samples. Reserve at least 1 GB.
 - **Dedicated instance.** The runner needs an idle server with no other traffic. Never
   point it at production (`127.0.0.1:8086`). A second instance does not fit in the
   remaining VRAM, so production must be stopped during each window. Do not change the
   power cap (250 W), memory, swap or services. Record them as found.
 - **Windows.**
-  1. Pilot and gate review: about 15 minutes plus setup.
-  2. Primary: about 2.7 h (4.0 h pessimistic).
-  3. Extension: about 1.3 h (1.9 h pessimistic).
+  1. Pilot and gate review: about 6 minutes of collection plus setup and review.
+  2. Primary: about 1.8 h (2.7 h pessimistic).
+  3. Extension: about 0.9 h (1.4 h pessimistic).
 
   Each window also needs setup and `verify_longserve` time. Record the model and weight
   digests, tokenizer, template, engine version, context, cache slots and power cap with

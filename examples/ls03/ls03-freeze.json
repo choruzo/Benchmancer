@@ -1446,26 +1446,27 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "62f2bb103eaebec25adcb3e63e9de0b15ac4719636c6c3cd36dfbc124fffe266",
-  "longcases.py": "02b41ef327ce06bdc2e7f4a9d34405896f3aac045e833d1266f0449cd55fdd31",
+  "ladder.py": "fd241bfa370a66c4f8644aa856c0c908c6de43e995cf3362cbb4fa981adf1ccf",
+  "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
-  "longdiag.py": "d56a539c83568f8f548d3b3a0ebb5c9ea5c83a42d3489abe858cede9657c1a87",
+  "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
   "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
   "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
   "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
-  "longserve.py": "89a69106665c78ec6c176bdc120577a8a5c51645db65b12562f283fa23ae3a1a"
+  "longserve.py": "b55b89a50a5a5a887aceb8bc910b3abce51e2566e45d2bce1068f0532f7318ca"
  },
  "order_seed": 3220270101,
  "plans": {
   "eval": {
    "blocks": {
-    "extension": 1.27,
-    "primary": 2.69
+    "extension": 0.94,
+    "primary": 1.79
    },
    "cases_sha256": "f5102b14837be0619a14732d23abdd60878fd119c7be5004ac94d7765a6f89b2",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
+     "disk_per_wave_kb": 37.6,
      "output_tokens": {
       "aggregate": 50,
       "chain": 40,
@@ -1477,8 +1478,9 @@
       "regression": 220
      },
      "overhead_s": 2.0,
-     "padding_s": 5.0,
+     "padding_s_per_run_edge": 5.0,
      "prefill_tps": 4300,
+     "samples_mb_per_hour": 8.5,
      "ttft_s": {
       "131072": 31.1,
       "32768": 7.4,
@@ -1487,25 +1489,26 @@
     },
     "by_window": {
      "131072": {
-      "seconds": 3085,
+      "seconds": 2685,
       "waves": 80
      },
      "32768": {
-      "seconds": 9666,
+      "seconds": 6416,
       "waves": 650
      },
      "8192": {
-      "seconds": 1482,
+      "seconds": 682,
       "waves": 160
      }
     },
     "corpus_mb": 12.5,
-    "hours": 3.95,
-    "pessimistic_hours": 5.93,
+    "hours": 2.72,
+    "pessimistic_hours": 4.08,
     "requests": 890,
-    "run_mb": 32.7,
-    "run_mb_upper": 98.0,
-    "seconds": 14233,
+    "run_mb": 55.8,
+    "run_mb_upper": 167.5,
+    "runs": 2,
+    "seconds": 9803,
     "waves": 890
    },
    "file": "ls03-eval.json",
@@ -1515,12 +1518,13 @@
   },
   "pilot": {
    "blocks": {
-    "pilot": 0.15
+    "pilot": 0.09
    },
    "cases_sha256": "bb3b286a3e82ef00c4fa756e0ddf2ae3250e7aefe7df0cee039beec649386a94",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
+     "disk_per_wave_kb": 37.6,
      "output_tokens": {
       "aggregate": 50,
       "chain": 40,
@@ -1532,8 +1536,9 @@
       "regression": 220
      },
      "overhead_s": 2.0,
-     "padding_s": 5.0,
+     "padding_s_per_run_edge": 5.0,
      "prefill_tps": 4300,
+     "samples_mb_per_hour": 8.5,
      "ttft_s": {
       "131072": 31.1,
       "32768": 7.4,
@@ -1542,21 +1547,22 @@
     },
     "by_window": {
      "32768": {
-      "seconds": 283,
+      "seconds": 188,
       "waves": 19
      },
      "8192": {
-      "seconds": 250,
+      "seconds": 115,
       "waves": 27
      }
     },
     "corpus_mb": 12.5,
-    "hours": 0.15,
-    "pessimistic_hours": 0.22,
+    "hours": 0.09,
+    "pessimistic_hours": 0.13,
     "requests": 46,
-    "run_mb": 1.7,
-    "run_mb_upper": 5.1,
-    "seconds": 533,
+    "run_mb": 2.4,
+    "run_mb_upper": 7.3,
+    "runs": 1,
+    "seconds": 313,
     "waves": 46
    },
    "file": "ls03-pilot.json",

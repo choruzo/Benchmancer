@@ -754,23 +754,34 @@ def contrasts():
     return out
 
 
-def estimate(waves):
-    from .longdiag import CORPUS_MB, DECODE_TPS, DISK_PER_WAVE_KB, OVERHEAD_S, PADDING_S, PREFILL_TPS, TTFT_S
+# Operator-supplied sweep medians (#30). Other windows use the measured prefill rate.
+TTFT_S = {8 * K: 1.8, 32 * K: 7.4, 128 * K: 31.1}
+PREFILL_TPS, DECODE_TPS = 4300, 200
+OVERHEAD_S = 2.0           # per wave: rendering, idle and counter checks (LS-02 measured 0.06 s gaps)
+PADDING_S = 5.0            # sampler padding before and after each run
+DISK_PER_WAVE_KB, SAMPLES_MB_PER_HOUR, CORPUS_MB = 37.6, 8.5, 12.5
+
+
+def estimate(waves, runs=1):
+    """Serial duration. Each wave costs TTFT, decode and an allowance. Padding is per run."""
     by_window = defaultdict(lambda: dict(waves=0, seconds=0.0))
     for w in waves:
         ttft = TTFT_S.get(w["window"], (w["window"] - RESERVE) / PREFILL_TPS)
         row = by_window[w["window"]]
         row["waves"] += 1
-        row["seconds"] += ttft + OUTPUT_TOKENS[Task(w["family"], 1, 50).base] / DECODE_TPS + PADDING_S + OVERHEAD_S
-    total = sum(r["seconds"] for r in by_window.values())
-    return dict(requests=sum(w["sessions"] for w in waves), waves=len(waves),
+        row["seconds"] += ttft + OUTPUT_TOKENS[Task(w["family"], 1, 50).base] / DECODE_TPS + OVERHEAD_S
+    total = sum(r["seconds"] for r in by_window.values()) + runs * 2 * PADDING_S
+    hours = total / 3600
+    return dict(requests=sum(w["sessions"] for w in waves), waves=len(waves), runs=runs,
                 by_window={str(k): dict(v, seconds=round(v["seconds"])) for k, v in sorted(by_window.items())},
-                seconds=round(total), hours=round(total / 3600, 2), pessimistic_hours=round(1.5 * total / 3600, 2),
-                run_mb=round(len(waves) * DISK_PER_WAVE_KB / 1024, 1),
-                run_mb_upper=round(3 * len(waves) * DISK_PER_WAVE_KB / 1024, 1), corpus_mb=CORPUS_MB,
+                seconds=round(total), hours=round(hours, 2), pessimistic_hours=round(1.5 * hours, 2),
+                run_mb=round(len(waves) * DISK_PER_WAVE_KB / 1024 + hours * SAMPLES_MB_PER_HOUR, 1),
+                run_mb_upper=round(3 * (len(waves) * DISK_PER_WAVE_KB / 1024 + hours * SAMPLES_MB_PER_HOUR), 1),
+                corpus_mb=CORPUS_MB,
                 assumptions=dict(ttft_s={str(k): v for k, v in TTFT_S.items()}, prefill_tps=PREFILL_TPS,
-                                 decode_tps=DECODE_TPS, padding_s=PADDING_S, overhead_s=OVERHEAD_S,
-                                 output_tokens=OUTPUT_TOKENS))
+                                 decode_tps=DECODE_TPS, overhead_s=OVERHEAD_S, padding_s_per_run_edge=PADDING_S,
+                                 output_tokens=OUTPUT_TOKENS, disk_per_wave_kb=DISK_PER_WAVE_KB,
+                                 samples_mb_per_hour=SAMPLES_MB_PER_HOUR))
 
 
 def fingerprint(waves):
@@ -792,7 +803,7 @@ def freeze_record(files):
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),
                            requests=sum(w["sessions"] for w in waves), cases_sha256=fingerprint(waves),
-                           estimate=estimate(waves),
+                           estimate=estimate(waves, len({w["block"] for w in waves})),
                            blocks={b: estimate([w for w in waves if w["block"] == b])["hours"]
                                    for b in sorted({w["block"] for w in waves})})
     chosen = dict(eval=seeds("eval", SEEDS_PER_CELL), pilot=seeds("pilot", 1))

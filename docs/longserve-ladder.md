@@ -27,35 +27,36 @@ M11 ([#14](https://github.com/choruzo/Benchmancer/issues/14)), M12
 
 ## Coverage review
 
-The review covers the 20 families on the PR base, the 15 of LongServe v1 and the 5 LS-02
-variants ([#35](https://github.com/choruzo/Benchmancer/pull/35)).
-Line numbers refer to `benchmancer/longcases.py` at the PR base (`fb1fc6c`).
+The review covers all 28 families on the PR base: the 15 of LongServe v1 and the 13 LS-02
+variants of `lookup` and `absent` ([#35](https://github.com/choruzo/Benchmancer/pull/35),
+protocol `ls02-diagnostics-2`). Line numbers refer to `benchmancer/longcases.py` at
+LS-02 commit `3d091c9`.
 A capability counts as **covered** if an existing family's oracle *scores* it.
 Prose that is only checked for presence, as in `diagnose`, does not count.
 
 | Level | Capability | Existing families | Status | Evidence in code | LS-03 |
 |---|---|---|---|---|---|
-| N1 | Exact retrieval | `lookup`, `lookup_distinct`, `lookup_nostaging`, `lookup_mirror` | covered | `scenario` L267–274; `_variant` L403–429 | — |
-| N1 | Multiple independent values | `multi2`, `multi4`, `multi8` | covered | L285–291 (release vs debug per key) | — |
-| N2 | Join across documents | `join` | covered (one hop, two records) | L292–301 (`cluster` in ticket and inventory) | `chain` extends it to three hops |
-| N2 | Aggregation and calculation | `join` (one subtraction) | partial | L301 `free = total − reserved`. No sum, count or argmax over a set | **`aggregate`** |
+| N1 | Exact retrieval | `lookup` and its LS-02 variants `_distinct`, `_nostaging`, `_unrelated`, `_mirror`, `_before`, `_after`, `_alias`, `_lexical` | covered | `scenario` L272–279; `_variant` L408–453 | — |
+| N1 | Multiple independent values | `multi2`, `multi4`, `multi8` | covered | L290–296 (release vs debug per key) | — |
+| N2 | Join across documents | `join` | covered (one hop, two records) | L297–306 (`cluster` in ticket and inventory) | `chain` extends it to three hops |
+| N2 | Aggregation and calculation | `join` (one subtraction) | partial | L306 `free = total − reserved`. No sum, count or argmax over a set | **`aggregate`** |
 | N2 | Dependencies between components | — | not covered | No family has a dependency graph | **`impact`** |
-| N2 | Indirect references | `join`; `manual`/`code` (label → variable) | partial | L296–301, L302–318. One hop at most, no competing path | **`chain`** |
-| N3 | Incompatible configuration versions | `revision`; `manual`/`code` (stale vs approved exception) | covered | L275–284 (cancel of rev 4 only), L311–312 | — |
-| N3 | Obsolete documentation vs current evidence | `manual`/`code` | partial | L311 `stale settings` is a record, not documentation disagreeing with runtime evidence | **`conflict`** |
+| N2 | Indirect references | `join`; `manual`/`code` (label → variable) | partial | L301–306, L307–323. One hop at most, no competing path | **`chain`** |
+| N3 | Incompatible configuration versions | `revision`; `manual`/`code` (stale vs approved exception) | covered | L280–289 (cancel of rev 4 only), L316–317 | — |
+| N3 | Obsolete documentation vs current evidence | `manual`/`code` | partial | L316 `stale settings` is a record, not documentation disagreeing with runtime evidence | **`conflict`** |
 | N3 | Contradictory reports | — | not covered | No family has two reports with incompatible claims | **`conflict`**, **`consolidate`** |
 | N3 | Unsupported claims | — | not covered | No oracle labels a claim as unsupported | **`claims`** |
-| N3 | Abstention with insufficient evidence | `absent`, `absent_distinct`, `absent_nostaging`, `absent_unrelated`, `absent_mirror` | partial (retrieval only) | L267–274 (`UNKNOWN`); no abstention in reasoning tasks | `_gap` controls of `chain`, `conflict`, `consolidate`; `UNSUPPORTED` in `claims` |
-| N4 | Logs, code and docs together | `diagnose` | partial | L319–355. Manual and parser lines plus an incident description, no logs | **`regression`** |
-| N4 | Incorrect configuration | `diagnose` | covered | L348–355 (variable, default, minimum value, both REFs) | — |
+| N3 | Abstention with insufficient evidence | `absent` and its LS-02 variants, including `absent_keyless` | partial (retrieval only) | L272–279 (`UNKNOWN`); no abstention in reasoning tasks | `_gap` controls of `chain`, `conflict`, `consolidate`; `UNSUPPORTED` in `claims` |
+| N4 | Logs, code and docs together | `diagnose` | partial | L324–360. Manual and parser lines plus an incident description, no logs | **`regression`** |
+| N4 | Incorrect configuration | `diagnose` | covered | L353–360 (variable, default, minimum value, both REFs) | — |
 | N4 | Cause of a functional regression | — | not covered | — | **`regression`** |
 | N4 | Selecting supporting evidence | `diagnose`, `manual`, `code`, `revision` | partial | A fixed pair of REFs, scored by exact equality only | Every LS-03 family scores an evidence *set* with precision, recall, wrong and fabricated REFs |
-| N4 | Discarding contradicted hypotheses | `diagnose` | partial | L329 and L336 (reviewer idea). Only in unscored prose (`grade(explain=True)`, L451–453) | `regression` `rejected` field and a versioned rubric |
-| N5 | Handoff | `handoff` | covered | L356–374 (own build, peer `next_build`, private receipt) | — |
-| N5 | Consolidating specialist reports | `agents`, `handoff` | not covered | Each role reads only its own record (L375–383) | **`consolidate`** |
+| N4 | Discarding contradicted hypotheses | `diagnose` | partial | L333 and L341 (reviewer idea). Only in unscored prose (`grade(explain=True)`, L473–477) | `regression` `rejected` field and a versioned rubric |
+| N5 | Handoff | `handoff` | covered | L361–379 (own build, peer `next_build`, private receipt) | — |
+| N5 | Consolidating specialist reports | `agents`, `handoff` | not covered | Each role reads only its own record (L380–388) | **`consolidate`** |
 | N5 | Contradictions between reports | — | not covered | — | **`consolidate`** |
-| N5 | Recovering earlier decisions | `handoff` (`next_build`), `edit` | partial | L373 retrieves a peer value; L260–266 replaces a value. No decision is recovered | **`continuity`** |
-| N5 | Adapting to new evidence | `edit` | partial | L263: the second turn changes one record. Nothing earlier has to be revised | **`continuity`** |
+| N5 | Recovering earlier decisions | `handoff` (`next_build`), `edit` | partial | L378 retrieves a peer value; L265–271 replaces a value. No decision is recovered | **`continuity`** |
+| N5 | Adapting to new evidence | `edit` | partial | L268: the second turn changes one record. Nothing earlier has to be revised | **`continuity`** |
 | N5 | Keeping constraints across turns | — | not covered | — | **`continuity`** (as an in-context transcript, see [limitations](#limitations)) |
 
 Every N1 capability is already covered. The ladder adds no retrieval family.
@@ -221,9 +222,11 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   never a fixture rewrite.
 - The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
   pins `ladder.py`, all `long*.py`, the rubric, the corpus, seeds, cells, contrasts and a
-  fingerprint of every planned scenario. `ladder check` fails if any of these changes. After
-  LS-02 ([#35](https://github.com/choruzo/Benchmancer/pull/35)) changes its modules,
-  refreeze this record in the same merge, because it pins the module set it was reviewed with.
+  fingerprint of every planned scenario. `ladder check` fails if any of these changes. Whenever a
+  `long*.py` file changes, refreeze this record in the same change, because it pins the module
+  set it was reviewed with. The current record was refrozen after merging LS-02 `3d091c9`
+  ([#35](https://github.com/choruzo/Benchmancer/pull/35)). Only the `modules` entry changed.
+  The plans and scenario fingerprints stayed the same.
 - Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
   verified with the module set in the LS-02 freeze record. This PR does not change either.
 - The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only
