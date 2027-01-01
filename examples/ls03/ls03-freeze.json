@@ -1447,10 +1447,11 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "7b9ff72ad74c1f5b5f7048f71045262eb6ac543ea3a8965211f934edc29cb49e",
-  "longcases.py": "e033bd9aa7248c561e28f51de8ce955ab61f52ee1cdecaca70cdf4559bdd4c02",
+  "ladder.py": "ec1739b63d6531b59c41eb78bfe1631a7e3d23abf5692c97bbbba696de28e7d5",
+  "ladder_review.py": "6c0a81b4a391528b88c51d58e1d1451d9390fcda331fca67815872e4e363db9a",
+  "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
-  "longdiag.py": "10a14bdc846b6899c30b605d3bbb878af92be4bcf58cc3a16b936451695396e7",
+  "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
   "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
   "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
   "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
@@ -1575,6 +1576,10 @@
  },
  "protocol": "ladder-3",
  "reserve": 512,
+ "review": {
+  "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
+  "ladder-review-v1.json": "da1d94e13717cb0dbd979e06fe40feaab22c3d3ba0f88a6ce6a814520a410cab"
+ },
  "rubric": {
   "id": "ladder-rubric-3",
   "sha256": "6217352ff5d4098890f762847fc335b1897e059f94c2a59b849291ffb1717a52"

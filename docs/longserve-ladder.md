@@ -1,6 +1,6 @@
 # LS-03: evidence-grounded task ladder (offline)
 
-[LongServe](longserve.md) · [Cases](longserve-cases.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Proposed campaign](longserve-ladder-campaign.md) · [Module](../benchmancer/ladder.py) · [Rubric](../benchmancer/ladder-rubric-v3.json)
+[LongServe](longserve.md) · [Cases](longserve-cases.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Proposed campaign](longserve-ladder-campaign.md) · [Module](../benchmancer/ladder.py) · [Rubric](../benchmancer/ladder-rubric-v3.json) · [Explanation evaluation and certification](longserve-ladder-evaluation.md)
 
 LS-03 ([#32](https://github.com/choruzo/Benchmancer/issues/32)) adds harder LongServe
 tasks that matter for software engineering and multi-agent work. Each one needs
@@ -30,7 +30,10 @@ M11 ([#14](https://github.com/choruzo/Benchmancer/issues/14)), M12
 The review covers all 29 families on the PR base: the 15 of LongServe v1 and the 14 LS-02
 variants of `lookup` and `absent` ([#35](https://github.com/choruzo/Benchmancer/pull/35),
 protocol `ls02-diagnostics-3`). Line numbers refer to `benchmancer/longcases.py` at
-LS-02 commit `2aecec9` (unchanged from `6461885` for `longcases.py`).
+LS-02 commit `2aecec9` (unchanged from `6461885` for `longcases.py`). LS-02 protocol
+`ls02-diagnostics-4` (`715c233`, merged here) adds `lookup_aliasdef` and its control
+`lookup_glossary`, where the system text defines `live` as production. They are N1 retrieval
+variants and do not change any status below.
 A capability counts as **covered** if an existing family's oracle *scores* it.
 Prose that is only checked for presence, as in `diagnose`, does not count.
 
@@ -176,7 +179,18 @@ The primary category is the first that applies, in this order:
 
 `strict` means exactly the expected JSON object with string values, a nonblank
 explanation where required and no leak. It matches `longcases.grade(..., explain=...)`
-on the same fields, and tests check the two agree. `correct` ignores recoverable format issues.
+on the same fields, and tests check the two agree.
+
+`correct` depends **only on the decision and factual fields**: every decision label and
+every fact, computed value and name list equals the oracle (abstention is a decision, or an
+`UNKNOWN` fact). Evidence, explanation, judge or human scores never raise it. So a correct
+justification or a good explanation can never compensate a wrong critical decision.
+`grounded` is `correct` plus a clean justification (no missing, wrong or fabricated REF),
+no leak, no unsupported context and an explanation where one is asked for. A leak
+therefore leaves `correct` unchanged but makes the answer not `grounded`, and its primary
+category is `leak`. `ladder score` reports `strict`, `correct`, `grounded` and leaks separately.
+Both ignore recoverable format issues. How explanations are judged beyond `auto` is
+described in [explanation evaluation](longserve-ladder-evaluation.md).
 
 Scripted agents in the tests cover both directions. A perfect answer passes every
 dimension, including the automatic rubric items. Each family is tested with answers
@@ -258,7 +272,9 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 
 ## Compatibility and versioning
 
-- The ladder lives in `benchmancer/ladder.py` and `benchmancer/ladder-rubric-v3.json`. The
+- The ladder lives in `benchmancer/ladder.py`, `benchmancer/ladder-rubric-v3.json` and, for the
+  [explanation review](longserve-ladder-evaluation.md), `benchmancer/ladder_review.py`,
+  `ladder-review-v1.json` and `ladder-judge-prompt-v1.txt`. The
   name deliberately does not match `long*.py`. `verify_longserve` and the LS-02 freeze
   record pin the digest of every `long*.py`, so earlier receipts and the LS-02 plan are
   unaffected. No existing file changes apart from documentation, the CHANGELOG and the
@@ -275,12 +291,13 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   `ladder-rubric-v2.json` are kept unchanged. Any later change to a generator needs
   `ladder-4`, never a fixture rewrite.
 - The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
-  pins `ladder.py`, all `long*.py`, the rubric, the corpus, seeds, cells, contrasts and a
+  pins `ladder.py`, `ladder_review.py`, all `long*.py`, the rubric, the review spec, the judge prompt, the corpus, seeds, cells, contrasts and a
   fingerprint of every planned scenario. `ladder check` fails if any of these changes. Whenever a
   `long*.py` file changes, refreeze this record in the same change, because it pins the module
   set it was reviewed with. The current record is `ladder-3`, frozen after merging LS-02
-  `2aecec9` ([#35](https://github.com/choruzo/Benchmancer/pull/35), `ls02-diagnostics-3`).
-  That LS-02 commit only changed documentation.
+  `715c233` ([#35](https://github.com/choruzo/Benchmancer/pull/35), `ls02-diagnostics-4`).
+  That change updated the `longcases.py` and `longdiag.py` digests, but not
+  `Renderer._render` or the helpers the ladder reuses, so no ladder prompt changed.
 - Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
   verified with the module set in the LS-02 freeze record. This PR does not change either.
 - The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only
@@ -290,7 +307,7 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 ## Commands (offline)
 
 ```sh
-python3 -m unittest discover -s tests -p test_ladder.py
+python3 -m unittest discover -s tests -p 'test_ladder*.py'
 python3 -m benchmancer.ladder check examples/ls03
 python3 -m benchmancer.ladder show conflict --seed 3 --depth 50 --lang es   # pilot split by default
 python3 -m benchmancer.ladder render --corpus "$work/sources.json" --plan examples/ls03/ls03-eval.json

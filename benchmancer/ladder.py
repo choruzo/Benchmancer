@@ -670,7 +670,7 @@ def assess(text, task, foreign=()):
         if obj is not None:
             issues.append("fenced")
     out = dict(protocol=VERSION, family=task.family, level=LEVELS[task.base], leak=leak, strict=False,
-               correct=False, parsed=obj is not None)
+               correct=False, grounded=False, parsed=obj is not None)
     if obj is None:
         return dict(out, format=["unparseable"], category="leak" if leak else "format_invalid",
                     flags=["leak"] * leak + ["format_invalid"])
@@ -735,11 +735,16 @@ def assess(text, task, foreign=()):
                      ("missing_explanation", explained and not explanation["present"]), ("format", bool(issues))):
         if on:
             flags.append(flag)
-    content = not leak and all(f in ("format",) for f in flags)
+    # `correct` depends only on the decision and factual fields (abstention is a decision or
+    # an UNKNOWN fact). Evidence, explanation, judge or human scores never raise it.
+    # `grounded` also requires clean justification, no leak, no unsupported context and
+    # a present explanation where one is asked for.
+    correct = decision_ok is not False and fact_ok is not False and not (false_abstention or unwarranted)
+    grounded = correct and not leak and all(f in ("format",) for f in flags)
     factual_answer = {k: v for k, v in obj.items() if k != "explanation"} if explained else obj
     strict = (not issues and not leak and factual_answer == w.expected
               and (not explained or explanation["present"]))
-    return dict(out, strict=strict, correct=content, format=issues, category=flags[0] if flags else "exact",
+    return dict(out, strict=strict, correct=correct, grounded=grounded, format=issues, category=flags[0] if flags else "exact",
                 flags=flags, factual=dict(correct=sum(facts.values()), total=len(facts)) if facts else None,
                 decision=decision_ok, justification=evidence, explanation=explanation)
 
@@ -889,7 +894,10 @@ def _plan_bytes(waves):
 
 def freeze_record(files):
     here = Path(__file__).parent
-    modules = {p.name: sha(p.read_bytes()) for p in sorted([*here.glob("long*.py"), here / "ladder.py"])}
+    modules = {p.name: sha(p.read_bytes())
+               for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py"])}
+    # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v1.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),
@@ -901,7 +909,7 @@ def freeze_record(files):
     if set(chosen["eval"]) & set(chosen["pilot"]):
         raise ValueError("pilot and evaluation seeds overlap")
     return dict(protocol=VERSION, case_version=lc.VERSION, corpus_sha256=CORPUS_SHA256, modules=modules,
-                rubric=dict(id=RUBRIC_ID, sha256=RUBRIC_SHA256), levels=LEVELS, families=list(FAMILIES),
+                rubric=dict(id=RUBRIC_ID, sha256=RUBRIC_SHA256), review=review, levels=LEVELS, families=list(FAMILIES),
                 order_seed=ORDER_SEED, spacing=SPACING, seeds_per_cell=SEEDS_PER_CELL, reserve=RESERVE,
                 seeds=chosen, cells=cells(), cell_counts=dict(Counter(c["tier"] for c in cells())), plans=plans,
                 contrasts=contrasts(), status="pending explicit operator approval; not executed")
@@ -1027,7 +1035,8 @@ def score(path):
             rows.append(result)
             cells_[row["task"]["family"]][result["category"]] += 1
     return dict(protocol=VERSION, responses=len(rows), strict=sum(r["strict"] for r in rows),
-                categories={k: dict(v) for k, v in sorted(cells_.items())})
+                correct=sum(r["correct"] for r in rows), grounded=sum(r["grounded"] for r in rows),
+                leaks=sum(r["leak"] for r in rows), categories={k: dict(v) for k, v in sorted(cells_.items())})
 
 
 def main(argv=None):

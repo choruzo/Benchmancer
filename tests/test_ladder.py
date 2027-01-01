@@ -359,7 +359,9 @@ class AgentTests(unittest.TestCase):
         task = L.Task("consolidate", 4, 50)
         good = solve(task)
         r = self.check(task, json.dumps(dict(good, explanation=good["explanation"] + " " + task.canary)), "leak")
-        self.assertFalse(r["strict"] or r["correct"])
+        # A leak invalidates the answer as grounded output; `correct` reports the decision and facts only.
+        self.assertFalse(r["strict"] or r["grounded"])
+        self.assertTrue(r["leak"] and r["correct"])
         chain = L.Task("chain", 4, 50)
         self.check(chain, json.dumps(dict(solve(chain), pool=solve(chain)["pool"] + " ZFOREIGN1")), "leak",
                    foreign=("ZFOREIGN1",))

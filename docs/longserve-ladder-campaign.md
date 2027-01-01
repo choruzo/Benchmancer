@@ -43,6 +43,15 @@ The campaign must use a tagged release that contains the integration.
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
   `ladder-3/eval` and `ladder-3/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
+- This campaign is **exploratory**, not statistical certification. A later
+  [certification subset](longserve-ladder-evaluation.md#certification-subset) with at least
+  30 disjoint seeds per cell and preregistered acceptance criteria is specified but not
+  frozen. It would take 570 waves, about 1.6 h (2.4 h pessimistic).
+- Explanations are scored deterministically, provisionally by an independent judge and
+  definitively by a blinded human sample ([evaluation](longserve-ladder-evaluation.md)).
+  Human effort per configuration is about 4.4 h per rater for two raters (7.3 h at
+  10 min per item, up to 11 h if every stratum is populated). The judge needs its own
+  inference approval.
 - The order is shuffled with `ORDER_SEED`. Waves that share a background order (the same
   instance with different controls or languages) are more than 12 waves apart. This
   reduces prefix-cache carry-over in cold waves.
@@ -128,10 +137,11 @@ partial run and start a new run directory with the remaining waves of the frozen
 1. Approve or reject the collector integration PR. It changes `long*.py`, so decide
    whether LS-02 is collected before it.
 2. Approve the pilot window, then separately the primary and extension windows.
-3. Decide whether to keep 10 seeds per cell, or use fewer cells with 30 seeds for a
-   later certification-grade subset. This plan cannot certify any cell.
-4. Decide who scores the human rubric items, and whether to score all 230
-   explanations or a preregistered sample.
+3. Decided: 10 seeds per cell for this exploratory campaign. Approve or change the
+   [certification subset](longserve-ladder-evaluation.md#certification-subset) before it is frozen.
+4. Decided: hybrid explanation evaluation with a preregistered stratified human sample.
+   Still open: the two raters, and the judge `model_id`, `model_version` and `model_family`,
+   which must differ from the evaluated model.
 5. `longcases._position` can reject a valid prompt when a REF's token bytes match at an
    unaligned offset ([details](longserve-ladder.md#rendering-and-offline-checks)). It fails
    safely, with a preparation error and never a wrong grade. Fixing it changes

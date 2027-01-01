@@ -1,0 +1,182 @@
+# LS-03 explanation evaluation and certification
+
+[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v1.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
+
+This is the operator's decision for how LS-03 explanations are evaluated. It is
+preregistered in `ladder-review-v1.json` (`ladder-review-1`), whose SHA-256 is pinned in
+`ladder_review.SPEC_SHA256` and in the [freeze record](../examples/ls03/ls03-freeze.json),
+together with the judge prompt. Nothing here has run. Running the judge is inference and
+needs its own approval.
+
+Explanations are asked for in `regression` and `consolidate` and their controls. That is
+230 responses per evaluated configuration in the evaluation plan (60 `regression`,
+40 `regression_plain`, 60 `consolidate`, 40 `consolidate_plain` and 30 `consolidate_gap`).
+
+## Four layers
+
+| Layer | What it scores | Status |
+|---|---|---|
+| Deterministic | format, facts, decision, justification, leak, `correct`, `grounded`, `explanation.auto` ([grading](longserve-ladder.md#grading)) | Final. Nothing below changes it |
+| Judge | H1–H4 for every explanation | Provisional, recorded as such |
+| Human sample | H1–H4 for a blinded stratified sample | Definitive explanation quality |
+| Agreement | human–human and judge–human | Reported with every human score |
+
+### A wrong critical decision is never compensated
+
+The semantic, factual, decision and justification components stay separate:
+
+- `correct` depends only on the decision and factual fields. Abstention counts as a decision, or as an `UNKNOWN` fact.
+- `grounded` also requires clean justification (no missing, wrong or fabricated REF), no
+  leak, no unsupported context and an explanation where one is asked for. A correct
+  justification cannot turn a wrong decision into `correct`. A wrong justification turns a
+  correct answer into `correct` but not `grounded`.
+- `explanation.auto` is 0 unless the decision and facts are right and A1 holds.
+- A judge record is attached with `ladder_review.attach`, which changes only
+  `explanation.judge` and `explanation.quality`.
+
+`tests/test_ladder_review.py` covers this. In every explained family, a wrong decision
+with a perfect justification, a full explanation and a 6/6 judge score stays wrong:
+`correct`, `grounded` and `strict` are false, and `auto` is 0. A missing or wrong
+justification, or an empty explanation, leaves `correct` true and `grounded` false.
+
+A leak of a private token is reported in `leak` and as the primary category `leak`, and
+it makes the answer not `grounded`. It does not change `correct`, which only describes the
+decision and facts. Reports therefore show `correct`, `grounded` and leaks side by side
+(`ladder score` returns all three).
+
+## Judge (provisional)
+
+- The prompt is [`ladder-judge-prompt-v1.txt`](../benchmancer/ladder-judge-prompt-v1.txt), SHA-256
+  `7ae36a31…dbe18`. The judge sees the task's records (not the background), the
+  question, the reference answer, the answer and the explanation. It returns H1–H4, an
+  `ambiguous` flag and a short rationale. `ladder_review.judge_prompt` renders it offline.
+- Before any judge run, the operator pins `model_id`, `model_version` (a weights digest
+  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-3` with its
+  SHA-256, temperature 0 and `ladder-review-1` are fixed by the spec. `judge_problems`
+  rejects a configuration with a missing or different value.
+- The judge must not be an evaluated model. Its `model_id` **and** `model_family` must
+  differ from every evaluated model's, compared case-insensitively.
+- Every judge record has `status: "provisional"` and `definitive: false`. It also keeps
+  the judge configuration. An unparseable or out-of-scale reply is kept with `band: "none"`,
+  never retried into a better score.
+- Bands use the total H1+H2+H3+H4 (0–6): low 0–2, mid 3–4, high 5–6. An `ambiguous` reply
+  is placed in the mid band.
+- The judge alone never certifies explanation quality. Judge scores are reported as
+  provisional, next to the human results and the judge–human agreement.
+
+## Blinded human review of a stratified sample
+
+**Strata:** family × outcome (`correct` or not) × judge band. That gives 5 × 2 × 3 = 30
+possible strata per configuration, plus `none` if a judge reply is invalid.
+
+**Allocation** (`ladder_review.sample`):
+- Every non-empty stratum gets `min(size, 3)` items.
+- The rest of the 60-item target is split in proportion to each stratum's remaining size
+  (largest remainder; ties by stratum key).
+- The sample therefore covers every stratum. It includes correct and incorrect answers,
+  ambiguous ones (the mid band) and discrepant ones.
+
+**Discrepant:** a high judge band with `auto = 0`, or a low band with `auto ≥ 5/6`.
+Discrepant items are drawn first within their stratum, up to 6 per stratum.
+
+**Determinism:** within each stratum, items are sorted by `response_id` and shuffled with
+`random.Random("ladder-review-1/sample/<stratum>")`. The sample does not depend on input
+order. Tests check that a shuffled input gives the same sample and packets, that every
+stratum gets at least `min(size, 3)` items and an overlap item, and that correct,
+incorrect, ambiguous and discrepant cases are present.
+
+**Raters:**
+- There are two raters.
+- In each stratum, `ceil(25%)` of the sampled items (at least one) form the overlap, rated
+  by both. The rest alternate between the raters.
+- Six pilot responses are used for calibration and never counted.
+- Agreement is computed before any adjudication.
+
+**Blinding** (`ladder_review.packets`):
+- Raters see a blind ID (`B0001`…), the family, the language, the task records, the
+  question, the reference answer, the answer, the explanation and the human items.
+- They never see the model, configuration, arm, profile, window, depth, run, wave,
+  response ID, judge score, deterministic category, `auto` or the other rater's scores.
+- The blind-ID key stays with the coordinator.
+- Each rater's packet is shuffled with its own seed.
+- A test checks that no hidden field or value appears in the packets.
+
+## Agreement
+
+- **Human–human (primary):**
+  - Krippendorff's α per H item, ordinal metric, over the overlap items.
+  - Quadratic-weighted Cohen's κ for two raters.
+  - Fleiss' κ if three or more raters are used.
+- **Judge–human:**
+  - Quadratic-weighted Cohen's κ per H item between the judge and each rater, on every human-rated item.
+  - A judge band × human band confusion table.
+- **Thresholds:** α ≥ 0.80 is reliable and 0.667–0.80 tentative. An H item below 0.667
+  is reported as unreliable and not interpreted.
+- High judge–human agreement never promotes the judge to a definitive score.
+- **Implementation check:** `ladder_review` implements all three statistics. Tests
+  reproduce published values: Krippendorff's 2011 reliability example (nominal 0.743,
+  ordinal 0.815, interval 0.849) and the standard Fleiss example (0.210).
+
+### Limitations
+
+- A 15-item overlap gives wide intervals for α and κ. Treat them as a check for gross
+  disagreement, not as a precise reliability estimate.
+- κ is unstable when one score dominates, e.g. H4 = 1 almost everywhere. Report the raw
+  agreement and the marginals with it.
+- Raters see the reference answer. This makes scoring faster and more consistent, but it
+  can also anchor them.
+- The judge may share biases with the evaluated model even when its family differs.
+- Records are in English. Spanish explanations (20 of 230) need a rater who reads Spanish.
+- Three strata are a small sample. A stratum estimate describes the sample, not the
+  population, unless it is reweighted by stratum size.
+
+## Human effort (estimate before the campaign)
+
+This is per evaluated configuration with two raters. The assumption is 6 minutes per item
+(10 pessimistic): a rater reads 8–10 short records, the answer and an explanation of at
+most 1,200 characters, then scores four items. Calibration adds six items per rater. The
+figures come from `ladder_review.planning_effort()`.
+
+| Scenario | Sampled items | Overlap | Items per rater | Hours per rater (6 min / 10 min) | Total hours |
+|---|---|---|---|---|---|
+| Nominal: 60-item target | 60 | 15 | 43.5 | 4.35 / 7.25 | 8.7 / 14.5 |
+| Upper: all 30 strata non-empty, 3 each | 90 | 30 | 66 | 6.6 / 11.0 | 13.2 / 22.0 |
+
+The actual stratum sizes are only known after collection. `ladder_review.effort` recomputes
+the figures from the real sample before rating starts. Each additional configuration
+adds the same effort again.
+
+## Seeds: exploration is not certification
+
+The evaluation plan (10 seeds per cell, 890 waves) is **exploratory**. It finds where the
+model fails and estimates effects with wide intervals. It is not statistical
+certification, and no LS-03 report may call it one. With 10 seeds, even 10/10 only gives
+a 95% Wilson lower bound of 0.72.
+
+### Certification subset
+
+Status: specified, **not frozen and not executed**. It needs a separate approval, a
+freeze record and its own window.
+
+- **Cells:** the 19 variants at 32K, depth 50, `en`: 570 waves, about 1.57 h (2.35 h
+  pessimistic) with the LS-03 estimate.
+- **Seeds:** at least 30 distinct seeds per cell, from `<protocol>/certification`
+  (`ladder-3/certification` today). A test checks that they are disjoint from the pilot
+  and evaluation seeds and absent from the freeze record.
+- **Intervals:**
+  - Wilson 95% interval per cell for `correct`, `grounded` and, in `_gap`, correct abstention.
+  - Paired `_plain` − base differences, with exact McNemar tests and Newcombe intervals.
+  - Holm correction across the 8 base/control contrasts.
+- **Preregistered acceptance criteria:**
+  - A family passes when the Wilson lower bound of `correct` is ≥ 0.70 in its base and its
+    `_plain` cell (at least 26/30 each).
+  - A `_gap` control passes when the lower bound of correct abstention is ≥ 0.70.
+  - Any leak of the `consolidate` private token fails that family.
+  - A level (N2–N5) is certified only if every family of that level passes.
+  - Explanation quality is reported from the human sample and is not an acceptance
+    criterion.
+- Only the operator may change these criteria, and only before the certification
+  freeze. After collection they are fixed.
+
+For reference, these are the Wilson 95% lower bounds with 30 seeds: 30/30 → 0.886,
+29 → 0.833, 28 → 0.787, 27 → 0.744, 26 → 0.703, 24 → 0.627.

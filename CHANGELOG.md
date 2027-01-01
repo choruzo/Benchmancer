@@ -22,6 +22,17 @@
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate
   blocks, and an 8K wave that fails to prepare is skipped, not a stop.
+- Adds the hybrid explanation evaluation ([docs](docs/longserve-ladder-evaluation.md),
+  `ladder_review.py`, `ladder-review-v1.json`, `ladder-judge-prompt-v1.txt`). Deterministic
+  fields are final. An independent judge, pinned by model, version, prompt SHA-256, rubric
+  and temperature 0, gives provisional scores only. A blinded, seeded, stratified human
+  sample (family × outcome × judge band) gives the definitive scores, with Krippendorff's α,
+  Cohen's κ and Fleiss' κ. Human effort is estimated at 4.35 h per rater per configuration.
+- `correct` now depends only on the decision and factual fields. The new `grounded` field
+  also requires clean justification, no leak and an explanation. A correct justification
+  or explanation never compensates a wrong decision.
+- Keeps 10 seeds per cell as an exploratory campaign. A certification subset of 30
+  disjoint seeds per cell with preregistered criteria is specified, not frozen.
 - Versioned as `ladder-3`, outside `long*.py`. `ladder-1` and `ladder-2` were revised after
   independent reviews, before any collection. The `ladder-2` rubric and snapshot stay unchanged. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
