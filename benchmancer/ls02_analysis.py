@@ -19,9 +19,17 @@ from .longdiag import (CACHE_CHECK, CACHE_REUSE_BLOCK, PARITY, _plan_bytes, _sel
                        pairs)
 from .longserve import read_plan
 
-ANALYSIS_VERSION = "ls02-analysis-2"
+ANALYSIS_VERSION = "ls02-analysis-3"
 TERMINAL = ("ok", "truncated", "empty", "unexpected_tool")
 INSTANCE_FILE = "ls02-instance.json"
+# A cell whose cold waves fail the cache gate more often than this is flagged as
+# invalid for quality (analysis-side limit, like PARITY["flag_excluded_fraction"]).
+CELL_CACHE_MISMATCH_FRACTION = 0.10
+# Contrast groups whose members are unrelated cells: no heterogeneity summary.
+NO_HETEROGENEITY = ("language",)
+# Non-answers. In a cell whose `live` alias is undefined they are a naming convention.
+NON_ANSWERS = ("UNKNOWN", "N/A", "NA", "NONE", "NULL", "", "-", "NOTFOUND", "NOTAVAILABLE", "ABSENT", "MISSING")
+NO_FREEZE_CLAIM = "exploratory (freeze not supplied)"
 
 
 # --- matched rendering -------------------------------------------------------------------------------
@@ -79,6 +87,19 @@ class ByteCodec:
         return self.text("\n".join(f"{r['role']}\n{r['content']}" for r in messages))
 
 
+def server_codec(url, model, deny=()):
+    """The exact tokenizer of a dedicated instance, for rendering only (/tokenize,
+    /detokenize, /apply-template and /metrics). Nothing is generated. Refuses the
+    production port and --deny-url endpoints like `longserve run`."""
+    from .longhttp import Client
+    from .longserve import denied
+    if denied(url, deny):
+        raise ValueError("refusing a denied endpoint (production port 8086 or --deny-url)")
+    client = Client(url, model, "none", 600)
+    client.configure(client.json("/metrics").get("engine") or {})
+    return client
+
+
 def _metas(corpus, plan, codec=None, windows=None):
     renderer = Renderer(corpus, codec or ByteCodec())
     metas = []
@@ -94,7 +115,7 @@ def render(corpus, plan, codec=None, windows=None):
     return parity(_metas(corpus, plan, codec, windows))
 
 
-def language_drift(metas):
+def language_drift(metas, limits=PARITY):
     """Per cell, how far the ES rendering of an instance moves from its EN twin.
 
     Reports the target anchor shift in tokens and in points of the window, the
@@ -105,9 +126,11 @@ def language_drift(metas):
     twins = defaultdict(dict)
     for m in metas:
         twins[(m["family"], m["window"], m["depth"], m["seed"], m["split"])][m["lang"]] = m
-    cells_out = defaultdict(list)
-    for (family, window, depth, _, _), pair in sorted(twins.items()):
-        if {"en", "es"} <= set(pair):
+    cells_out, orphans = defaultdict(list), []
+    for (family, window, depth, seed, split), pair in sorted(twins.items()):
+        if not {"en", "es"} <= set(pair):
+            orphans.append(dict(family=family, window=window, depth=depth, seed=seed, split=split, langs=sorted(pair)))
+        else:
             en, es = pair["en"], pair["es"]
             target = lambda m: next(x["token"] for x in m["evidence"] if x["target"] == m["depth"])
             anchors = {x["ref"]: x["token"] for x in en["evidence"]}
@@ -116,6 +139,7 @@ def language_drift(metas):
                 anchor_shift_max=max((abs(x["token"] - anchors[x["ref"]]) for x in es["evidence"] if x["ref"] in anchors),
                                      default=None),
                 prompt_delta=es["prompt_n"] - en["prompt_n"], same_expected=es["expected"] == en["expected"],
+                within=pair_parity(en, es, limits)["within"],
                 same_sources=[s for s, _ in es["sources"]] == [s for s, _ in en["sources"]],
                 filler_delta=sum(n for _, n in es["sources"]) - sum(n for _, n in en["sources"])))
     rows = []
@@ -130,8 +154,10 @@ def language_drift(metas):
                          filler_delta_min=min(i["filler_delta"] for i in items),
                          filler_delta_max=max(i["filler_delta"] for i in items),
                          oracle_mismatches=sum(not i["same_expected"] for i in items),
+                         outside_limits=sum(not i["within"] for i in items),
                          source_mismatches=sum(not i["same_sources"] for i in items)))
-    return dict(cells=rows, pairs=sum(r["pairs"] for r in rows),
+    return dict(cells=rows, pairs=sum(r["pairs"] for r in rows), orphans=orphans, limits=limits,
+                outside_limits=sum(r["outside_limits"] for r in rows),
                 oracle_mismatches=sum(r["oracle_mismatches"] for r in rows),
                 source_mismatches=sum(r["source_mismatches"] for r in rows),
                 target_shift_abs_max_pp=max((r["target_shift_abs_max_pp"] for r in rows), default=None),
@@ -264,8 +290,9 @@ def classify(family, seed, depth, lang, split, expected, row):
         return dict(category="wrong_keys", fields={}, positions={})
     case = Case(family, seed, depth, lang, split=split)
     known = {_loose(v): role for v, role in roles(case).items()}
-    # The target record says `live` and nothing defines it: answering UNKNOWN follows
-    # a naming convention, not a retrieval error. Kept apart from every rate.
+    # The target record says `live` and nothing defines it: a non-answer (UNKNOWN, N/A,
+    # empty, null...) follows a naming convention, not a retrieval error. Kept apart
+    # from every rate and from the false_abstention field label.
     undefined_alias = any(f"registry / {_records(case)[0]} / live /" in b for _, _, b in _records(case)[1]) \
         and not alias_defined(case)
     labels = {}
@@ -273,7 +300,9 @@ def classify(family, seed, depth, lang, split, expected, row):
         got = answer[key]
         value = got if isinstance(got, str) else str(got)
         loose = _loose(value)
-        if value == want:
+        if undefined_alias and loose in NON_ANSWERS:
+            labels[key] = "alias_convention"
+        elif value == want:
             labels[key] = "exact"
         elif loose == _loose(want):
             labels[key] = "value_format"
@@ -289,7 +318,7 @@ def classify(family, seed, depth, lang, split, expected, row):
             labels[key] = "fabricated"
     kinds = {v.split(":")[0] for v in labels.values()}
     positions = field_positions(case)
-    if undefined_alias and kinds == {"false_abstention"}:
+    if undefined_alias and kinds == {"alias_convention"}:
         return dict(category="alias_convention", fields=labels, positions=positions)
     for category in ("fabricated", "false_positive", "distractor", "calculation", "false_abstention", "value_format"):
         if category in kinds:
@@ -465,24 +494,30 @@ def cache_evidence(wave, attempt, check=CACHE_CHECK):
     return reasons
 
 
-def cache_gate(plan, runs, check=CACHE_CHECK):
-    """The pilot's cache check: every cold wave must pass, probes are only reported."""
+def cache_gate(plan, runs, check=CACHE_CHECK, block=None):
+    """The cache check of a closed pilot or block: every planned cold wave must be
+    submitted and pass. A missing or unsubmitted cold wave is a failure. Probes are
+    only reported."""
     waves, attempts, _ = collect(plan, runs)
-    cold, failures, probes = 0, [], []
+    cold, failures, probes, planned = 0, [], [], 0
     for wid, w in waves.items():
+        if block is not None and w["block"] != block:
+            continue
         if w.get("cache", "cold") != "cold":
             row = (attempts.get(wid) or {}).get("request") or {}
             probes.append(dict(id=wid, block=w["block"], cache_n=(row.get("timings") or {}).get("cache_n"),
                                prompt_per_second=(row.get("timings") or {}).get("prompt_per_second")))
             continue
+        planned += 1
         reasons = cache_evidence(w, attempts.get(wid), check)
         if reasons is None:
+            failures.append(dict(id=wid, reasons=["unsent"]))
             continue
         cold += 1
         if reasons:
             failures.append(dict(id=wid, reasons=reasons))
-    return dict(cold_checked=cold, failures=failures, probes=probes, thresholds=check,
-                passed=bool(cold) and len(failures) <= check["pilot_max_failures"],
+    return dict(cold_planned=planned, cold_checked=cold, failures=failures, probes=probes, thresholds=check,
+                block=block, passed=bool(planned) and cold == planned and len(failures) <= check["pilot_max_failures"],
                 on_failure=check["on_failure"])
 
 
@@ -525,8 +560,13 @@ def summarize_cell(items):
                 by_position[pos][1] += 1
     submitted = [o for o in items if o["category"] not in NOT_SCORED]
     f1 = [o["f1"] for o in submitted if o["f1"] is not None]
-    return dict(planned=len(items), unsent=counts["unsent"], alias_convention=counts["alias_convention"],
+    sent = len(items) - counts["unsent"]
+    mismatch = counts["cache_mismatch"] / sent if sent else None
+    return dict(planned=len(items), unsent=counts["unsent"], sent=sent, alias_convention=counts["alias_convention"],
                 submitted=len(submitted),
+                denominator="submitted = sent − alias_convention − cache_mismatch; every rate uses it",
+                cache_mismatch_fraction=mismatch,
+                cache_flag=mismatch is not None and mismatch > CELL_CACHE_MISMATCH_FRACTION,
                 categories=dict(sorted(counts.items())), field_labels=dict(sorted(fields.items())),
                 field_exact_by_position={str(p): dict(exact=v[0], fields=v[1]) for p, v in sorted(by_position.items())},
                 exact=_rate(len(submitted), sum(o["strict"] for o in submitted)),
@@ -563,6 +603,12 @@ def _paired(spec, waves, outcomes, metric, limits, use_parity):
 
 def _contrast(spec, waves, outcomes, limits):
     out = dict(spec)
+    touched = [o for i, o in outcomes.items()
+               if any(_select(waves[i], side) for side in ((spec["a"], spec["b"]) if spec.get("b") else (spec["a"],)))
+               and o["category"] != "unsent"]
+    out["cache_mismatch_fraction"] = (sum(o["category"] == "cache_mismatch" for o in touched) / len(touched)
+                                      if touched else None)
+    out["cache_flag"] = bool(touched) and out["cache_mismatch_fraction"] > CELL_CACHE_MISMATCH_FRACTION
     metrics = [spec["metric"]] + [m for m in ("strict", "content", "lenient") if m != spec["metric"]]
 
     def side(selector):
@@ -601,9 +647,9 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
     outcomes = {wid: _outcome(w, attempts.get(wid), check) for wid, w in waves.items()}
     cells_out, pooled = defaultdict(list), defaultdict(list)
     for wid, w in waves.items():
-        cells_out[(w["block"], w["split"], w["family"], w["window"], w["depth"])].append(outcomes[wid])
-        # Depths are distinct instances. Windows repeat an instance and are never pooled.
-        pooled[(w["block"], w["split"], w["family"], w["window"])].append(outcomes[wid])
+        cells_out[(w["block"], w["split"], w["lang"], w["family"], w["window"], w["depth"])].append(outcomes[wid])
+        # Depths are distinct instances. Windows and languages repeat an instance and are never pooled.
+        pooled[(w["block"], w["split"], w["lang"], w["family"], w["window"])].append(outcomes[wid])
     specs = contrast_list if contrast_list is not None else (record["contrasts"] if record else contrasts())
     present = [s for s in specs if any(_select(w, s["a"]) for w in waves.values())]
     results = [_contrast(s, waves, outcomes, limits) for s in present]
@@ -615,7 +661,7 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
             r["adjustment"] = "holm" if tier == "primary" else "benjamini-hochberg"
     groups = defaultdict(list)
     for r in results:
-        if r.get("group") and r["kind"] == "paired":
+        if r.get("group") and r["kind"] == "paired" and r["group"] not in NO_HETEROGENEITY:
             m = r[r["metric"]]
             groups[r["group"]].append(dict(name=r["name"], reading=r.get("reading"), pairs=m["pairs"],
                                            difference=m["difference"], difference_ci95=m["difference_ci95"]))
@@ -628,19 +674,22 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
     return dict(protocol=record["protocol"] if record else None, analysis_version=ANALYSIS_VERSION,
                 analysis_sha256=sha(Path(__file__).read_bytes()), runs=[Path(r).name for r in runs],
                 repeats_ignored=dict(repeats),
-                cells=[dict(block=k[0], split=k[1], family=k[2], window=k[3], depth=k[4], **summarize_cell(v))
+                cells=[dict(block=k[0], split=k[1], lang=k[2], family=k[3], window=k[4], depth=k[5], **summarize_cell(v))
                        for k, v in sorted(cells_out.items())],
-                pooled_over_depth=[dict(block=k[0], split=k[1], family=k[2], window=k[3], **summarize_cell(v))
+                pooled_over_depth=[dict(block=k[0], split=k[1], lang=k[2], family=k[3], window=k[4], **summarize_cell(v))
                                    for k, v in sorted(pooled.items())],
                 contrasts=results, heterogeneity=heterogeneity,
                 parity={k: v for k, v in parity(metas, limits).items() if k != "details"},
                 cache=dict(cold_failures=sorted((wid, o["cache_reasons"]) for wid, o in outcomes.items()
                                                 if o.get("cache_reasons")),
+                           cell_limit=CELL_CACHE_MISMATCH_FRACTION,
+                           flagged_cells=[dict(block=k[0], lang=k[2], family=k[3], window=k[4], depth=k[5])
+                                          for k, v in sorted(cells_out.items()) if summarize_cell(v)["cache_flag"]],
                            reuse_probes=[dict(id=wid, block=w["block"], cache=w.get("cache"),
                                               cache_n=(((attempts.get(wid) or {}).get("request") or {})
                                                        .get("timings") or {}).get("cache_n"))
                                          for wid, w in reuse.items()]),
-                statistical_claim=record.get("statistical_claim") if record else None)
+                statistical_claim=(record.get("statistical_claim") if record else None) or NO_FREEZE_CLAIM)
 
 
 def tail(plan, runs, block=None):
@@ -660,9 +709,14 @@ def main(argv=None):
     drift = sub.add_parser("drift", help="render an ES/EN plan with a byte tokenizer and compare the twins")
     drift.add_argument("--corpus", type=Path, required=True)
     drift.add_argument("--plan", type=Path, required=True)
+    for cmd in (rend, drift):
+        cmd.add_argument("--url", help="dedicated instance whose exact tokenizer to use (no generation)")
+        cmd.add_argument("--model", help="model name for --url")
+        cmd.add_argument("--deny-url", action="append", default=[])
     gate = sub.add_parser("cache-gate", help="check the cold-cache evidence of closed pilot runs")
     gate.add_argument("--plan", type=Path, required=True)
     gate.add_argument("runs", type=Path, nargs="+")
+    gate.add_argument("--block", help="check one closed block, e.g. core, before starting the next")
     for name, text in (("tail", "write unsent waves of a frozen plan to a new file"),
                        ("analyze", "grade closed runs against a frozen plan")):
         cmd = sub.add_parser(name, help=text)
@@ -674,12 +728,22 @@ def main(argv=None):
         else:
             cmd.add_argument("--freeze", type=Path, help="freeze record: check run identity, use its contrasts")
     args = parser.parse_args(argv)
-    if args.cmd == "render":
-        print(canonical(render(Corpus(args.corpus), args.plan, windows=args.window)))
-    elif args.cmd == "drift":
-        print(canonical(language_drift(_metas(Corpus(args.corpus), args.plan))))
+    if args.cmd in ("render", "drift"):
+        if args.url and not args.model:
+            parser.error("--url needs --model")
+        try:
+            codec = server_codec(args.url, args.model, args.deny_url) if args.url else None
+        except ValueError as exc:
+            parser.error(str(exc))
+        if args.cmd == "render":
+            print(canonical(render(Corpus(args.corpus), args.plan, codec, windows=args.window)))
+        else:
+            result = language_drift(_metas(Corpus(args.corpus), args.plan, codec))
+            print(canonical(result))
+            if result["orphans"] or result["oracle_mismatches"] or result["outside_limits"]:
+                parser.exit(1, "ES/EN gate failed: orphan twins, oracle mismatches or pairs outside the limits\n")
     elif args.cmd == "cache-gate":
-        result = cache_gate(args.plan, args.runs)
+        result = cache_gate(args.plan, args.runs, block=args.block)
         print(canonical(result))
         if not result["passed"]:
             parser.exit(1, "cache gate failed: stop before the evaluation\n")

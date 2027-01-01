@@ -337,8 +337,17 @@ class PlanTests(unittest.TestCase):
                      for i, (f, d, lang) in enumerate((f, d, lang) for f in ("lookup", "absent_keyless", "multi8")
                                                       for d in (25, 75) for lang in ("en", "es"))]
             plan.write_bytes(ld._plan_bytes(waves))
-            result = la.language_drift(la._metas(corpus, plan, Codec()))
-        self.assertEqual((result["pairs"], result["oracle_mismatches"]), (6, 0))
+            metas = la._metas(corpus, plan, Codec())
+            result = la.language_drift(metas)
+        self.assertEqual((result["pairs"], result["oracle_mismatches"], result["outside_limits"], result["orphans"]),
+                         (6, 0, 0, []))
+        orphaned = la.language_drift(metas[:-1])
+        self.assertEqual((orphaned["pairs"], [o["langs"] for o in orphaned["orphans"]]), (5, [["en"]]))
+        with redirect_stderr(io.StringIO()), patch.object(la, "_metas", side_effect=AssertionError("must not render")):
+            for url in ("http://127.0.0.1:8086", "http://localhost:18763"):
+                with self.assertRaises(SystemExit):
+                    la.main(["drift", "--corpus", "x", "--plan", "y", "--url", url, "--model", "m",
+                             "--deny-url", "http://localhost:18763"])
         self.assertEqual(len(result["cells"]), 6)
         for cell in result["cells"]:
             self.assertLessEqual(cell["target_shift_abs_max"], 16)
@@ -414,7 +423,14 @@ class OutcomeTests(unittest.TestCase):
             self.assertEqual(self.classify(family, json.dumps({"key": values["target"]}))["category"], "exact")
             self.assertEqual(self.classify(family, json.dumps({"key": values["staging"]}))["category"], "distractor")
         # Undefined alias: UNKNOWN follows a convention and is not scored.
-        self.assertEqual(self.classify("lookup_alias", '{"key":"UNKNOWN"}')["category"], "alias_convention")
+        for text in ('{"key":"UNKNOWN"}', '{"key":"N/A"}', '{"key":""}', '{"key":null}', '{"key":" none "}',
+                     '{"key":"not found"}'):
+            result = self.classify("lookup_alias", text)
+            self.assertEqual((result["category"], result["fields"]), ("alias_convention", {"key": "alias_convention"}),
+                             text)
+            self.assertEqual(self.classify("lookup_aliasdef", text)["category"],
+                             "false_abstention" if "UNKNOWN" in text else "fabricated", text)
+        self.assertEqual(self.classify("lookup_alias", '{"key":"V1"}')["category"], "fabricated")
         self.assertEqual(self.classify("lookup_aliasdef", '{"key":"UNKNOWN"}')["category"], "false_abstention")
         self.assertEqual(self.classify("lookup_glossary", '{"key":"UNKNOWN"}')["category"], "false_abstention")
         self.assertTrue(la.alias_defined(lc.Case("lookup_aliasdef", 1, 75, "es")))
@@ -423,7 +439,9 @@ class OutcomeTests(unittest.TestCase):
         meta = dict(prompt_n=32000, expected=lc.scenario(lc.Case("lookup_alias", 11, 75, split="eval"), {})[-1])
         outcome = la._outcome(wave, dict(case=meta, request=row('{"key":"UNKNOWN"}', **cold(meta))))
         summary = la.summarize_cell([outcome])
-        self.assertEqual((summary["alias_convention"], summary["submitted"], summary["content"]["rate"]), (1, 0, None))
+        self.assertEqual((summary["alias_convention"], summary["sent"], summary["submitted"], summary["content"]["rate"]),
+                         (1, 1, 0, None))
+        self.assertNotIn("false_abstention", summary["field_labels"])
         semantic = next(c for c in ld.contrasts() if c["name"] == "semantic_alias/lookup/32k")
         self.assertEqual((semantic["a"]["family"], semantic["b"]["family"]), ("lookup_glossary", "lookup_aliasdef"))
         self.assertFalse(any("lookup_alias" in (c["a"]["family"], (c["b"] or {}).get("family")) for c in ld.contrasts()))
@@ -686,6 +704,12 @@ class AnalysisTests(unittest.TestCase):
         path = self.run_dir("run-gate", frozen, answer)
         self.assertTrue(la.cache_gate(plan, [path])["passed"])
         self.assertEqual(la.cache_gate(plan, [path])["cold_checked"], 6)
+        # An incomplete pilot fails: every planned cold wave must be submitted.
+        partial = self.run_dir("run-partial", frozen[:1], answer)
+        gate = la.cache_gate(plan, [partial])
+        self.assertEqual((gate["cold_planned"], gate["cold_checked"], gate["passed"]), (6, 1, False))
+        self.assertEqual(sorted(f["reasons"] for f in gate["failures"]), [["unsent"]] * 5)
+        self.assertEqual(la.cache_gate(plan, [partial], block="other")["passed"], False)
         rows = [json.loads(line) for line in (path / "requests.jsonl").read_text().splitlines()]
         rows[-1]["timings"]["cache_n"] = 4096          # the probe may reuse: reported, not a failure
         rows[0]["timings"]["cache_n"] = 4096           # a cold quality wave may not
@@ -700,7 +724,20 @@ class AnalysisTests(unittest.TestCase):
                     a=dict(block="es", family="lookup", lang="en"), b=dict(block="es", family="lookup", lang="es"))
         result = la.analyze(plan, [path], [spec])
         self.assertEqual({c["block"] for c in result["cells"]}, {"es"})
-        self.assertEqual(sum(c["planned"] for c in result["cells"]), 6)
+        cells = {c["lang"]: c for c in result["cells"]}
+        self.assertEqual((cells["en"]["planned"], cells["es"]["planned"]), (3, 3))
+        # EN: one cold wave lacks cold-cache evidence; it is not scored and flags the cell.
+        self.assertEqual((cells["en"]["submitted"], cells["en"]["content"]["rate"]), (2, 1.0))
+        self.assertTrue(cells["en"]["cache_flag"])
+        self.assertEqual(cells["es"]["categories"], {"false_abstention": 3})
+        self.assertEqual(cells["es"]["content"]["rate"], 0.0)
+        self.assertFalse(cells["es"]["cache_flag"])
+        self.assertEqual({c["lang"] for c in result["pooled_over_depth"]}, {"en", "es"})
+        self.assertEqual(result["cache"]["flagged_cells"],
+                         [dict(block="es", lang="en", family="lookup", window=16384, depth=75)])
+        self.assertTrue(result["contrasts"][0]["cache_flag"])
+        self.assertEqual(result["statistical_claim"], la.NO_FREEZE_CLAIM)
+        self.assertNotIn("language", result["heterogeneity"])
         self.assertEqual([p["id"] for p in result["cache"]["reuse_probes"]], ["g9999-probe"])
         self.assertEqual(result["cache"]["cold_failures"], [(frozen[0]["id"], ["cache_n"])])
         language = result["contrasts"][0]
