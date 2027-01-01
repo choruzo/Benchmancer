@@ -183,9 +183,17 @@ Redaction removes:
 - the config's model value;
 - every path-like string value of the config.
 
-Known secrets are also removed in their JSON-escaped, `repr` and
-`unicode_escape` forms. They are replaced as whole tokens, so a short name never
-mangles the words around it.
+Known secrets are also removed in their JSON-escaped, `repr`, `unicode_escape`
+and UTF-8 bytes-`repr` forms. Matching ignores case.
+
+How a secret is replaced depends on its shape:
+
+- Paths, and names that contain `.`, `-`, `_` or a digit or are 8 or more
+  characters long, are replaced wherever they occur, including next to `-tmp`,
+  `_x` or a leading `.`.
+- Only short, word-like names such as `model` are matched as whole tokens, so
+  `model_matches_config` survives. An escaped `\n`, `\t` or `\r` before such a
+  name still counts as a boundary.
 
 With that, Tintero's own frontend errors, such as "missing
 tokenizer.chat_template" or "not a GGUF file", do not show the weights name.
@@ -197,6 +205,18 @@ escapes or a path broken by wrapping. The known forms above are covered.
 A model name (`model_name`, `--model`) that looks like a path or a file name is
 shown in `effective` as `<redacted sha256:…>`. The real value is still sent in
 the requests.
+
+If a caller interrupts a call between its request and its reply (a
+`KeyboardInterrupt` caught by library code), the codec is marked `poisoned`:
+
+- every further call raises `WorkerError`;
+- `close()` kills the worker without a handshake, because a stale reply may
+  still be in the pipe;
+- the integrity check reports `poisoned: true` and `ok: null` (unknown, since
+  the worker's refusal log was not collected), so nothing is certified.
+
+The tree, the GGUF and the config are still compared and reported. The CLI
+turns Ctrl-C into exit status 130 after closing.
 
 Each answer from the worker has a deadline, `--timeout` (600 s by default). A
 silent worker is stopped and reported as `WorkerError`.

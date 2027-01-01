@@ -107,7 +107,7 @@ FAKE = {
         B = json.loads((ROOT / "behaviour.json").read_text()) if (ROOT / "behaviour.json").is_file() else {}
         if "print" in B:
             print("hello from the import", ROOT)
-            print("and on stderr", ROOT, file=sys.stderr)
+            print("and on stderr", ROOT, f"{ROOT}-tmp", f"{ROOT}_old", file=sys.stderr)
         if "environ" in B:
             os.environ["FAKE_TINTERO_IMPORT"] = "1"
         if "thread" in B:
@@ -545,6 +545,50 @@ class Redaction(FakeTree):
                 self.assertEqual(code, 2, out)
                 self.assertNotIn("Traceback", out)
 
+    def test_secrets_next_to_word_characters(self):
+        root = "/srv/PRIVROOT/tree"
+        path = "/srv/PRIVDIR/WEIGHTSNAME-00001-of-00002.gguf"
+        name = "WEIGHTSNAME-00001-of-00002.gguf"
+        bare = "PRIVWEIGHTS"                         # a distinctive name with no extension
+        secrets = tc.secrets_of(root, path, names={bare, "model"})
+        forms = [f"{path}-tmp", f"{path}_x", f"{root}-old", f"shard-{bare}", f".{bare}", f"x_{bare}",
+                 f"{bare}-00001-of-00002", f"{bare}_backup", f"{bare}-tmp", repr(f"a\n{path}"),
+                 json.dumps(f"a\t{root}"), f"{name.upper()}", f"see {name.lower()} here", f"a\\n{bare}"]
+        for form in forms:
+            with self.subTest(form=form):
+                out = tc.redact(form, secrets)
+                for piece in ("PRIV", "WEIGHTSNAME", "weightsname"):
+                    self.assertNotIn(piece, out)
+        # short word-like names stay whole-token only, so the words around them survive
+        self.assertEqual(tc.redact("model_matches_config is false", secrets), "model_matches_config is false")
+        self.assertEqual(tc.redact("a model here", secrets), "a <redacted> here")
+        self.assertEqual(tc.redact("a\\nmodel", secrets), "a\\n<redacted>")
+
+    def test_worker_stderr_next_to_word_characters(self):
+        root, model = self.tree(behaviour=dict(print=1))
+        script = textwrap.dedent("""
+            import sys
+            from benchmancer import tintero_codec as tc
+            codec = tc.TinteroCodec(sys.argv[1], sys.argv[2])
+            codec.close()
+        """)
+        # the fake server prints ROOT, ROOT-tmp and ROOT_old on stderr at import
+        proc = subprocess.run([sys.executable, "-c", script, str(root), str(model)], capture_output=True, text=True,
+                              cwd=Path(__file__).resolve().parents[1])
+        self.assertIn("and on stderr <redacted> <redacted>-tmp <redacted>_old", proc.stderr)
+        self.assertNotIn(str(root), proc.stdout + proc.stderr)
+        self.assertNotIn(self.tmp.name, proc.stdout + proc.stderr)
+
+    def test_bytes_repr_of_non_ascii_secrets(self):
+        secret = "/srv/PRIVDIR/año-pesos.gguf"
+        secrets = tc.secrets_of(secret)
+        for form in (repr(secret.encode()), repr(secret.encode())[2:-1], json.dumps(secret),
+                     secret.encode("unicode_escape").decode()):
+            with self.subTest(form=form):
+                out = tc.redact(form, secrets)
+                self.assertNotIn("PRIVDIR", out)
+                self.assertNotIn("pesos", out)
+
     def test_escaped_forms_are_redacted(self):
         secrets = tc.secrets_of(names={"SECRET-é-name"})
         for form in (json.dumps("x/SECRET-é-name"), repr("SECRET-é-name"),
@@ -683,6 +727,26 @@ class Interrupts(FakeTree):
             self.assertIsNone(codec.proc.poll())
             self.assertEqual(codec.text("ok"), list(b"ok"))
         self.assertTrue(codec.integrity["ok"])
+
+
+class Poisoned(FakeTree):
+    def test_an_interrupted_call_poisons_the_codec(self):
+        root, model = self.tree()
+        codec = tc.TinteroCodec(root, model)
+        scratch = codec.scratch
+        with unittest.mock.patch.object(tc, "_receive_fd", side_effect=KeyboardInterrupt):
+            with self.assertRaises(KeyboardInterrupt):
+                codec.text("x")
+        self.assertTrue(codec.poisoned)
+        with self.assertRaisesRegex(tc.WorkerError, "interrupted mid-call"):
+            codec.text("y")
+        integrity = codec.close()
+        self.assertIsNotNone(codec.proc.poll())
+        self.assertTrue(integrity["poisoned"])
+        self.assertIsNone(integrity["ok"])                      # unknown, never certified
+        self.assertTrue(integrity["tintero_tree"]["unchanged"])
+        self.assertFalse(scratch.exists())
+        self.assertFalse(tc.certify(dict(scope="full", all_match=True), codec)["certified"])
 
 
 class Timeout(FakeTree):

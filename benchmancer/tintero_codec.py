@@ -143,16 +143,31 @@ def secrets_of(*values, names=()):
     out.add(str(Path.home()))
     escaped = set()
     for s in out:
-        escaped.update((json.dumps(s)[1:-1], repr(s)[1:-1], s.encode("unicode_escape").decode("ascii")))
+        escaped.update((json.dumps(s)[1:-1], repr(s)[1:-1], s.encode("unicode_escape").decode("ascii"),
+                        repr(s.encode("utf-8"))[2:-1]))
     return sorted((s for s in out | escaped if len(s) >= 3), key=len, reverse=True)
 
 
+def _distinctive(secret):
+    """Paths and names unlikely to be ordinary words are replaced wherever they occur."""
+    return ("/" in secret or "\\" in secret or len(secret) >= 8 or any(c in secret for c in ".-_")
+            or any(c.isdigit() for c in secret))
+
+
 def redact(text, secrets=(), limit=500):
-    """Replace known secrets, absolute paths and GGUF file names in a message."""
+    """Replace known secrets, absolute paths and GGUF file names in a message.
+
+    Paths and distinctive names are replaced as substrings (case-insensitively), wherever they occur. Only
+    short word-like names (e.g. ``model``) are matched as whole tokens, so the words around them survive;
+    an escaped ``\\n``, ``\\t`` or ``\\r`` before such a name still counts as a boundary.
+    """
     text = str(text)
     for s in secrets:
-        # whole tokens only, so a short name cannot mangle the words around it
-        text = re.sub(r"(?<![\w.-])" + re.escape(s) + r"(?![\w-])", "<redacted>", text)
+        if _distinctive(s):
+            text = re.sub(re.escape(s), "<redacted>", text, flags=re.I)
+        else:
+            text = re.sub(r"(?:(?<![\w.-])|(?<=\\[ntr]))" + re.escape(s) + r"(?![\w-])", "<redacted>", text,
+                          flags=re.I)
     text = _ABS_PATH.sub("<path>", text)
     text = _GGUF_NAME.sub("<gguf>", text)
     return text[:limit] if limit else text
@@ -597,7 +612,7 @@ class TinteroCodec:
 
     def __init__(self, tintero_src, gguf=None, config=None, effort="none", model=None, engine_kind=None,
                  prompt_memo=None, python=None, check_integrity=True, timeout=DEFAULT_TIMEOUT):
-        self.proc, self.scratch, self._closed, self.integrity = None, None, False, None
+        self.proc, self.scratch, self._closed, self.integrity, self.poisoned = None, None, False, None, False
         self.timeout = float(timeout)
         if not self.timeout > 0:
             raise ValueError("timeout must be positive")
@@ -633,8 +648,7 @@ class TinteroCodec:
         self.options = dict(model=model or cfg.get("model_name", "inkling-2-mini"), temperature=0,
                             reasoning_effort=effort, loop_guard=False)
         try:
-            self.scratch = tempfile.mkdtemp(prefix="tintero-codec-")   # assigned at once: close() removes it
-            self.scratch = Path(self.scratch)
+            self.scratch = Path(tempfile.mkdtemp(prefix="tintero-codec-"))
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                    **{k: v for k, v in os.environ.items() if k == "BENCHMANCER_TINTERO_DEBUG"},
                    "HOME": str(self.scratch), "TMPDIR": str(self.scratch), "XDG_CACHE_HOME": str(self.scratch),
@@ -682,11 +696,18 @@ class TinteroCodec:
     def _call(self, op, body):
         if self._closed:
             raise WorkerError("the codec is closed")
+        if self.poisoned:
+            raise WorkerError("the codec was interrupted mid-call; close it and start a new one")
         t = time.perf_counter()
         msg = body if op is None else dict(op=op, **body)
         try:
             _send(self.proc.stdin, msg)
             reply = _receive_fd(self.proc.stdout.fileno(), self.timeout)
+        except (KeyboardInterrupt, SystemExit, GeneratorExit):
+            # Interrupted between request and reply: the pipe may still hold a stale answer. The codec is
+            # poisoned: no further call, and close() kills the worker and reports integrity as unknown.
+            self.poisoned = True
+            raise
         except TimeoutError:
             self.proc.kill()
             raise WorkerError(f"the Tintero worker did not answer within {self.timeout:g} s; it was stopped") from None
@@ -737,6 +758,8 @@ class TinteroCodec:
         try:
             if self.proc is not None:
                 try:
+                    if self.poisoned and self.proc.poll() is None:
+                        self.proc.kill()           # a stale reply may be in flight: no handshake
                     if self.proc.poll() is None:
                         _send(self.proc.stdin, dict(op="close"))
                         final = _receive_fd(self.proc.stdout.fileno(), min(self.timeout, 60)).get("ok")
@@ -758,6 +781,8 @@ class TinteroCodec:
                 scratch = sorted(p.relative_to(self.scratch).as_posix() for p in self.scratch.rglob("*"))
                 shutil.rmtree(self.scratch, ignore_errors=True)
         result = dict(scratch_files=len(scratch), blocked=(final or {}).get("blocked", []))
+        if self.poisoned:
+            result["poisoned"] = True      # the worker's refusal log was not collected
         if self._before is not None and self.proc is not None:
             tree, gguf, config = self._before
             result.update(tintero_tree=tree_diff(tree, snapshot(self.root)),
@@ -765,6 +790,8 @@ class TinteroCodec:
                           config_unchanged=config is None or file_stat(self.config) == config)
             result["ok"] = (result["tintero_tree"]["unchanged"] and result["gguf_unchanged"]
                             and result["config_unchanged"] and not scratch and not result["blocked"])
+            if self.poisoned and result["ok"]:
+                result["ok"] = None        # unknown: a clean tree, but without the worker's own report
         else:
             result["ok"] = None
         self.integrity = result
