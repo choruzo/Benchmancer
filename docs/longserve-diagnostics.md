@@ -173,7 +173,7 @@ precedence: `fabricated`, `false_positive`, `distractor`, `calculation`,
 | `wrong_keys`, `unparseable` | instruction failures without a usable object |
 | `truncated`, `invalid` | submitted but not a valid response |
 | `cache_mismatch` | a cold wave without cold-cache evidence (see the [cache gate](#cache-gate)). **Not scored** |
-| `alias_convention` | `UNKNOWN` where the target says `live` and nothing defines it (`lookup_alias`). **Not scored** |
+| `alias_convention` | a non-answer (`UNKNOWN`, `N/A`, empty, `null`, `none`, `not found`…) where the target says `live` and nothing defines it (`lookup_alias`). **Not scored** |
 | `unsent` | planned but never written to the server. **Not scored** |
 
 Three rates are reported. *Exact* counts `exact`. *Content* counts `exact` and `format`.
@@ -183,7 +183,9 @@ formatting errors have their own categories. **Abstention contrasts use lenient*
 with the table below. This applies to every contrast on an absent family. Invalid and
 truncated responses count as failures. `unsent`, `cache_mismatch` and
 `alias_convention` are neither passes nor failures: they are left out of every rate and
-pair (`not_scored` in paired results) and listed separately per cell.
+pair (`not_scored` in paired results) and listed separately per cell. Each cell
+reports `planned`, `sent` (planned − unsent) and `submitted`, the denominator of every
+rate: sent − `alias_convention` − `cache_mismatch`.
 
 **Preregistered reading of false-positive labels** (absent families):
 
@@ -205,10 +207,13 @@ is a `false_abstention` and the staging key a `distractor`. The contrast
 `semantic_alias/lookup/32k` compares it with `lookup_glossary`, which carries the same
 sentence with `production`, so only the label differs. `alias_definition_text/lookup/32k`
 checks that the sentence alone changes nothing (`lookup` vs `lookup_glossary`). In
-`lookup_alias` nothing defines `live`. An `UNKNOWN` there follows a naming convention
-and is classified `alias_convention`: excluded from every rate and contrast, and
-reported per cell. No contrast uses `lookup_alias`; a value from another record is still
-a `distractor`. `ls02_analysis.alias_defined()` decides from the rendered instructions,
+`lookup_alias` nothing defines `live`. A non-answer there (`UNKNOWN`, `N/A`, empty,
+`null`, `none`, `not found` and similar, `NON_ANSWERS`) follows a naming convention. Its
+field label and category are `alias_convention`, never `false_abstention`: excluded from
+every rate and contrast, and reported per cell. The exact rate of that cell is therefore
+**conditional on answering**; read it with its `sent` and `alias_convention` counts. No
+contrast uses `lookup_alias`; a value from another record is still a `distractor`, and an
+invented value `fabricated`. `ls02_analysis.alias_defined()` decides from the rendered instructions,
 not from the family name.
 
 For multi-value and join cases, `field_exact_by_position` counts correct fields by the
@@ -408,16 +413,46 @@ and oracle equality. With the pinned corpus (280 twin pairs):
 | filler removed to absorb the longer Spanish instructions | 31 bytes (30 in multi2/multi8) |
 | identical ordered list of repository excerpts | 275/280; 5 pairs end one or two excerpts earlier |
 
+`drift` also lists twins without a partner (`orphans`) and counts twins outside the
+parity limits, and it exits non-zero on any orphan, oracle mismatch or exceedance.
+
 A real tokenizer encodes Spanish differently, so the renderer absorbs a different
 number of tokens. At collection time every request records its anchor tokens. The ES/EN
 contrasts then apply the same parity limits as any matched pair, with the same
 exclusion and all-pairs sensitivity.
+
+**Offline gate before the ES window (required).** The ES subset is not piloted. Before
+its window, the operator renders all 560 waves with the **exact tokenizer of the
+dedicated instance**. `render` and `drift` accept `--url` and `--model`, which use only
+the instance's tokenizer endpoints (`/metrics`, `/tokenize`, `/detokenize`,
+`/apply-template`). They generate nothing and refuse port 8086 and `--deny-url` like
+`longserve run`:
+
+```sh
+"$py" -I -m benchmancer.ls02_analysis render --corpus "$work/sources.json" \
+  --plan "$plans/ls02-es.json" --url "$url" --model "$model"
+"$py" -I -m benchmancer.ls02_analysis drift --corpus "$work/sources.json" \
+  --plan "$plans/ls02-es.json" --url "$url" --model "$model"
+```
+
+Both must succeed: every wave fits its window with the 512-token reserve, no
+same-language pair and no ES/EN twin exceeds the parity limits, no oracle mismatch and no
+orphan. Otherwise the ES window does not start. The pilot was deliberately not changed
+to include ES twins. That would change `longdiag.py` and the pilot digest, forcing
+another refreeze here and in the stacked LS-03 branch, for little gain. The only new
+input in ES is about 30 tokens of translated instructions and question, which this gate
+checks with the real tokenizer. The output is the same JSON, so the truncation risk
+equals EN's. The ES window also keeps every stopping criterion of the evaluation.
 
 **Analysis (exploratory).** Per mechanism, a paired exact McNemar ES vs EN on the
 same instances (`language/<family>/<window>`, nine contrasts, group `language`), with
 the Newcombe method-10 interval. For each language, the mechanism contrasts are
 repeated inside the subset (`language_en/...`, `language_es/...`), so that an
 interaction can be read descriptively. All 21 are in the `exploratory` tier.
+`language_<lang>/abstention/absent_keyless/32k` uses the subset's depths (50/75/95%,
+30 instances), not all five depths of the primary abstention contrast, so it is not
+directly comparable with it. The `language` group has no `heterogeneity` entry: its
+members are different cells, and their intervals are not expected to overlap.
 
 ## Pilot
 
@@ -427,8 +462,12 @@ block `pilot`). Siblings that share a salt are at least 4 positions apart. Two o
 cache probes close the pilot, in their own block **`cache-reuse`** with `cache:
 observe`:
 
-- an immediate repeat of the last cold wave
-- a repeat of the first cold wave, which measures how long prompts are kept
+- an immediate repeat of the last cold wave. It shows whether the server reuses the KV
+  of the slot that just served the same prompt (slot reuse, `cache_n` > 0). With
+  retention disabled it must show `cache_n = 0`.
+- a repeat of the first cold wave, about 66 waves later. It shows whether prompts survive
+  in longer-lived storage (a host, parked-slot or disk cache). With retention disabled it
+  must also show `cache_n = 0`.
 
 Cache-reuse probes are a separate experiment. `analyze` removes every wave of that
 block, or with a cache mode other than `cold`, from cells, pooled cells and contrasts,
@@ -467,20 +506,42 @@ Every request of a cold wave must show, **from its own recorded data**:
 | `timings.prompt_per_second` | ≤ 5,500 tokens/s |
 | rendered `prompt_n` / time to first token (`first_ns − start_ns`) | ≤ 5,500 tokens/s |
 
-The rate ceiling is 21% above the fastest cold prefill of the sweep; hidden reuse of
-roughly 20% of the prompt or more exceeds it. `python3 -m benchmancer.ls02_analysis
-cache-gate --plan ls02-pilot.json <run>` checks every cold pilot wave, lists the probe
-observations and exits non-zero on failure. In the evaluation, `analyze` applies the same
-check to every cold wave and classifies a failure as `cache_mismatch` (not scored,
-listed under `cache.cold_failures`).
+**Primary evidence.** The primary evidence is `cache_n = 0` together with the counter
+coherence that `longhttp.validate()` already enforces on every request:
+`prompt_tokens` equal to the rendered prompt, `prompt_n = prompt_tokens − cache_n` and
+`cached_tokens = cache_n`. Incoherent counters (`bad_counters`, `prompt_mismatch`) stop
+the runner at once. The rate checks are only a backup against a server that reports
+`cache_n = 0` while reusing. The ceiling is 21% above the fastest cold prefill of the
+sweep. An apparent rate r / (1 − f) with hidden reuse f exceeds it only when f > 1 − r /
+5,500. That is about 18% at the fastest cold rate (4,536 tokens/s), but up to about 28%
+at the slowest (3,962 tokens/s). Smaller hidden reuse is not detectable from timings.
+
+`python3 -m benchmancer.ls02_analysis cache-gate --plan ls02-pilot.json <run>` checks the
+cold waves and lists the probe observations. **Every planned cold wave must be submitted
+and pass.** A missing or unsubmitted cold wave counts as a failure (`unsent`), so an
+incomplete pilot never passes. It exits non-zero on failure. In the evaluation,
+`analyze` applies the same check to every cold wave and classifies a failure as
+`cache_mismatch` (not scored, listed under `cache.cold_failures`). A cell whose
+`cache_mismatch` fraction of sent waves exceeds 10% (`CELL_CACHE_MISMATCH_FRACTION`)
+sets `cache_flag`, appears under `cache.flagged_cells` and is invalid for quality
+claims. Every contrast also reports `cache_mismatch_fraction` and `cache_flag` over the
+waves it touches.
 
 **Stop and adjust rule.** The pilot allows **zero** failures. On any failure: stop; do
 not start the evaluation; disable prompt retention **on the dedicated instance only**
 (never on production); repeat the whole pilot in a new run directory and require zero
 failures and probe observations consistent with the change (for example `cache_n = 0`
-on the immediate-repeat probe). Spacing between waves is never accepted as a
-substitute for this evidence. During the evaluation, a `cache_mismatch` on a cold wave
-stops the run as well.
+on both probes). Spacing between waves is never accepted as a
+substitute for this evidence.
+
+**What can stop in real time.** The runner does not stop on its own for `cache_n > 0`.
+It marks the wave `cache_mismatch` in `groups.jsonl` and prints `cache_n` as the fourth
+value of each request on the wave's status line. The operator stops the run on the first
+cold wave showing `cache_mismatch` or a non-zero `cache_n`. Counter incoherence stops
+the runner by itself (see above). The rate and TTFT backup can only be applied **after a
+block closes**. Run `cache-gate --block <block>` on the closed block before starting the
+next block or window (`core` before `length`, `length` before `es`). A failure there
+stops the campaign under the same rule as the pilot.
 
 ## Resources and requirements
 
@@ -547,9 +608,9 @@ figures, and the freeze record stores them by window.
 The runner stops by itself on interference, capacity changes, foreign receipts,
 contaminated history and transport failures. The operator also stops between waves on:
 
-- any preparation failure, a cold wave failing the cache gate (the runner's own
-  `cache_mismatch` on `cache_n`, or the rate and token checks), or truncation of a
-  single-value answer
+- any preparation failure, a cold wave with `cache_mismatch` or non-zero `cache_n` on
+  its status line (the rate and TTFT backup is checked with `cache-gate --block` when the
+  block closes), or truncation of a single-value answer
 - VRAM, memory or `VmSwap` beyond the limits above, a cap other than 250 W, or GPU
   temperature beyond the operator's limit
 - three consecutive waves above twice the calibrated time for their window
@@ -588,6 +649,8 @@ plans="$bench/examples/ls02"
   --bdf "$bdf" --server-pid "$pid" --out "$work/ls02-p1"
 # write "$work/ls02-p1/ls02-instance.json", then:
 "$py" -I -m benchmancer.ls02_analysis cache-gate --plan "$plans/ls02-pilot.json" "$work/ls02-p1"
+# after each closed evaluation block, before the next one:
+# "$py" -I -m benchmancer.ls02_analysis cache-gate --plan "$plans/ls02-eval.json" --block core "$work/ls02-e1"
 "$py" -I -m benchmancer.ls02_analysis analyze --freeze "$plans/ls02-freeze.json" \
   --plan "$plans/ls02-pilot.json" "$work/ls02-p1" --out "$work/ls02-pilot-analysis.json"
 ```
@@ -686,6 +749,17 @@ Exploratory results never count toward certification.
   - `Case`, `Corpus`, `Renderer` (including `_render`), `scenario`, `VERSION`,
     `CORPUS_SHA256`, `canonical` and `sha` are unchanged. The digests of `longcases.py`
     and `longdiag.py` change again; `longserve.py` does not.
+  - Analysis `ls02-analysis-3` (same protocol and freeze, no `long*.py` change):
+    - Cells and pooled cells are keyed and labelled by `lang`.
+    - `cache_gate()` requires every planned cold wave (`cold_planned`) and gains `block=`.
+    - Non-answers to an undefined alias are all `alias_convention`.
+    - Cells gain `sent`, `denominator`, `cache_mismatch_fraction` and `cache_flag`;
+      contrasts gain `cache_mismatch_fraction` and `cache_flag`, and `analyze` gains
+      `cache.flagged_cells`.
+    - The `language` group has no heterogeneity entry.
+    - `language_drift()` reports `orphans` and `outside_limits`.
+    - `render` and `drift` accept `--url`/`--model`/`--deny-url` (`server_codec()`).
+    - Without `--freeze`, `statistical_claim` reads "exploratory (freeze not supplied)".
 - Results in `results/` and the M11–M13 identifiers are unchanged.
 
 ## Limitations
