@@ -19,12 +19,15 @@ from .longdiag import (CACHE_CHECK, CACHE_REUSE_BLOCK, PARITY, _plan_bytes, _sel
                        pairs)
 from .longserve import read_plan
 
-ANALYSIS_VERSION = "ls02-analysis-3"
+ANALYSIS_VERSION = "ls02-analysis-4"
 TERMINAL = ("ok", "truncated", "empty", "unexpected_tool")
 INSTANCE_FILE = "ls02-instance.json"
 # A cell whose cold waves fail the cache gate more often than this is flagged as
 # invalid for quality (analysis-side limit, like PARITY["flag_excluded_fraction"]).
 CELL_CACHE_MISMATCH_FRACTION = 0.10
+# The same limit for requests whose group the collector did not close as "complete"
+# (history_contaminated, history_unavailable, guard...), as longreport.group_metrics.
+CELL_GROUP_INVALID_FRACTION = 0.10
 # Contrast groups whose members are unrelated cells: no heterogeneity summary.
 NO_HETEROGENEITY = ("language",)
 # Non-answers. In a cell whose `live` alias is undefined they are a naming convention.
@@ -172,7 +175,7 @@ SELECTED = re.compile(r"selected cluster=(V\d+) / reserved=(\d+)")
 INVENTORY = re.compile(r"inventory / cluster=(V\d+) / total=(\d+)")
 CATEGORIES = ("exact", "format", "value_format", "false_abstention", "calculation", "distractor",
               "false_positive", "fabricated", "wrong_keys", "unparseable", "truncated", "invalid",
-              "cache_mismatch", "alias_convention", "unsent")
+              "cache_mismatch", "group_invalid", "alias_convention", "unsent")
 # Neither a pass nor a failure: left out of every rate and pair, and counted apart.
 # A cold wave without cold-cache evidence measured something else (cache_mismatch).
 NOT_SCORED = ("unsent", "alias_convention", "cache_mismatch")
@@ -494,6 +497,12 @@ def cache_evidence(wave, attempt, check=CACHE_CHECK):
     return reasons
 
 
+def group_status(attempt):
+    """The collector's status of the wave's group, or "missing" when none was written."""
+    group = (attempt or {}).get("group")
+    return group.get("status", "missing") if isinstance(group, dict) else "missing"
+
+
 def cache_gate(plan, runs, check=CACHE_CHECK, block=None):
     """The cache check of a closed pilot or block: every planned cold wave must be
     submitted and pass. A missing or unsubmitted cold wave is a failure. Probes are
@@ -514,6 +523,9 @@ def cache_gate(plan, runs, check=CACHE_CHECK, block=None):
             failures.append(dict(id=wid, reasons=["unsent"]))
             continue
         cold += 1
+        status = group_status(attempts.get(wid))
+        if status != "complete":
+            reasons = reasons + [f"group:{status}"]
         if reasons:
             failures.append(dict(id=wid, reasons=reasons))
     return dict(cold_planned=planned, cold_checked=cold, failures=failures, probes=probes, thresholds=check,
@@ -535,6 +547,12 @@ def _outcome(wave, attempt, check=CACHE_CHECK):
     reasons = cache_evidence(wave, attempt, check)
     if reasons and result["category"] not in ("unsent", "truncated", "invalid"):
         result = dict(category="cache_mismatch", fields={}, positions={}, cache_reasons=reasons)
+    status = group_status(attempt)
+    if status != "complete" and result["category"] not in ("unsent", "cache_mismatch"):
+        # Submitted, but its group was not closed cleanly: a failed attempt, kept in
+        # the denominator. The answer's own category is kept for inspection.
+        result = dict(category="group_invalid", fields={}, positions={}, group_status=status,
+                      answer_category=result["category"])
     score = ((attempt or {}).get("request") or {}).get("score", {})
     category = result["category"]
     result.update(strict=category == "exact", content=category in ("exact", "format"),
@@ -562,11 +580,14 @@ def summarize_cell(items):
     f1 = [o["f1"] for o in submitted if o["f1"] is not None]
     sent = len(items) - counts["unsent"]
     mismatch = counts["cache_mismatch"] / sent if sent else None
+    group_invalid = counts["group_invalid"] / sent if sent else None
     return dict(planned=len(items), unsent=counts["unsent"], sent=sent, alias_convention=counts["alias_convention"],
                 submitted=len(submitted),
                 denominator="submitted = sent − alias_convention − cache_mismatch; every rate uses it",
                 cache_mismatch_fraction=mismatch,
                 cache_flag=mismatch is not None and mismatch > CELL_CACHE_MISMATCH_FRACTION,
+                group_invalid=counts["group_invalid"], group_invalid_fraction=group_invalid,
+                group_flag=group_invalid is not None and group_invalid > CELL_GROUP_INVALID_FRACTION,
                 categories=dict(sorted(counts.items())), field_labels=dict(sorted(fields.items())),
                 field_exact_by_position={str(p): dict(exact=v[0], fields=v[1]) for p, v in sorted(by_position.items())},
                 exact=_rate(len(submitted), sum(o["strict"] for o in submitted)),
@@ -579,7 +600,7 @@ def summarize_cell(items):
 
 
 def _paired(spec, waves, outcomes, metric, limits, use_parity):
-    table, missing, excluded, not_scored = Counter(), 0, 0, 0
+    table, missing, excluded, not_scored, group_a, group_b = Counter(), 0, 0, 0, 0, 0
     for i, j in pairs(spec, list(waves.values())):
         x, y = outcomes[i], outcomes[j]
         if "unsent" in (x["category"], y["category"]):
@@ -592,9 +613,12 @@ def _paired(spec, waves, outcomes, metric, limits, use_parity):
             excluded += 1
             continue
         table[_metric(x, metric), _metric(y, metric)] += 1
+        group_a += x["category"] == "group_invalid"
+        group_b += y["category"] == "group_invalid"
     n = sum(table.values())
     both, only_a, only_b, neither = table[True, True], table[True, False], table[False, True], table[False, False]
-    return dict(pairs=n, missing=missing, excluded_parity=excluded, not_scored=not_scored, both_pass=both, only_a=only_a, only_b=only_b,
+    return dict(pairs=n, missing=missing, excluded_parity=excluded, not_scored=not_scored,
+                group_invalid_a=group_a, group_invalid_b=group_b, both_pass=both, only_a=only_a, only_b=only_b,
                 both_fail=neither, a=_rate(n, both + only_a), b=_rate(n, both + only_b),
                 difference=(only_b - only_a) / n if n else None,
                 difference_ci95=newcombe_paired(both, only_a, only_b, neither),
@@ -609,6 +633,17 @@ def _contrast(spec, waves, outcomes, limits):
     out["cache_mismatch_fraction"] = (sum(o["category"] == "cache_mismatch" for o in touched) / len(touched)
                                       if touched else None)
     out["cache_flag"] = bool(touched) and out["cache_mismatch_fraction"] > CELL_CACHE_MISMATCH_FRACTION
+    # Group-invalid attempts count as failures; report them per arm so that an
+    # imbalance between the arms is visible rather than silent.
+    arms = {}
+    for name in ("a", "b"):
+        if spec.get(name):
+            sent = [o for i, o in outcomes.items() if _select(waves[i], spec[name]) and o["category"] != "unsent"]
+            bad = sum(o["category"] == "group_invalid" for o in sent)
+            arms[name] = dict(sent=len(sent), group_invalid=bad, fraction=bad / len(sent) if sent else None)
+    out["group_invalid"] = arms
+    out["group_flag"] = any(a["fraction"] is not None and a["fraction"] > CELL_GROUP_INVALID_FRACTION
+                            for a in arms.values())
     metrics = [spec["metric"]] + [m for m in ("strict", "content", "lenient") if m != spec["metric"]]
 
     def side(selector):
@@ -683,6 +718,9 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
                 cache=dict(cold_failures=sorted((wid, o["cache_reasons"]) for wid, o in outcomes.items()
                                                 if o.get("cache_reasons")),
                            cell_limit=CELL_CACHE_MISMATCH_FRACTION,
+                           group_cell_limit=CELL_GROUP_INVALID_FRACTION,
+                           group_flagged_cells=[dict(block=k[0], lang=k[2], family=k[3], window=k[4], depth=k[5])
+                                                for k, v in sorted(cells_out.items()) if summarize_cell(v)["group_flag"]],
                            flagged_cells=[dict(block=k[0], lang=k[2], family=k[3], window=k[4], depth=k[5])
                                           for k, v in sorted(cells_out.items()) if summarize_cell(v)["cache_flag"]],
                            reuse_probes=[dict(id=wid, block=w["block"], cache=w.get("cache"),
