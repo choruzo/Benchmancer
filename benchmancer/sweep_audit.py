@@ -92,9 +92,17 @@ def _runs(flags, times):
     return best
 
 
+def _unique(pairs):
+    """Reject duplicate keys, as longcases.grade does."""
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
 def _json(text):
     try:
-        answer = json.loads(text)
+        answer = json.loads(text, object_pairs_hook=_unique)
     except ValueError:
         return None
     return answer if isinstance(answer, dict) else None
@@ -367,18 +375,20 @@ def analyze(directory):
           f"{sum(w['fenced'] for w in rows)} | {sum(w['truncated'] for w in rows)} |")
 
     p("\n## Lookup by depth and window\n")
-    p("Each cell holds three distinct seeds. Wilson 95 % intervals are for the row or column total.\n")
-    p("| Depth | " + " | ".join(_k(x) for x in windows) + " | Total | Wilson 95 % |")
-    p("|---|" + "---:|" * (len(windows) + 2))
+    p("Each cell holds three distinct seeds. A depth row repeats its three instances at every window,")
+    p("so its 15 observations are not independent and no interval is given for it. Each window column")
+    p("holds 15 distinct instances; its Wilson 95 % interval is in the last row.\n")
+    p("| Depth | " + " | ".join(_k(x) for x in windows) + " | Total |")
+    p("|---|" + "---:|" * (len(windows) + 1))
     look = [w for w in waves if w["family"] == "lookup"]
     for d in sorted({w["depth"] for w in look}):
         cells = [[w for w in look if w["depth"] == d and w["window"] == x] for x in windows]
         k, n = sum(w["passed"] for w in look if w["depth"] == d), sum(w["depth"] == d for w in look)
         p(f"| {d} % | " + " | ".join(_pct(sum(w["passed"] for w in cell), len(cell)) for cell in cells)
-          + f" | {_pct(k, n)} | {_interval(k, n)} |")
+          + f" | {_pct(k, n)} |")
     totals = [(sum(w["passed"] for w in look if w["window"] == x), sum(w["window"] == x for w in look)) for x in windows]
-    p("| Total | " + " | ".join(_pct(k, n) for k, n in totals) + f" | {_pct(sum(w['passed'] for w in look), len(look))} | |")
-    p("| Wilson 95 % | " + " | ".join(_interval(k, n) for k, n in totals) + " | | |")
+    p("| Total | " + " | ".join(_pct(k, n) for k, n in totals) + f" | {_pct(sum(w['passed'] for w in look), len(look))} |")
+    p("| Wilson 95 % | " + " | ".join(_interval(k, n) for k, n in totals) + " | |")
 
     p("\n## Outcomes from recorded evidence\n")
     p("Each answer is compared with the records placed in its own context. A fenced answer is classified")

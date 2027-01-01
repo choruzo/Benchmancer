@@ -6,7 +6,7 @@ import re
 import unittest
 from pathlib import Path
 
-from benchmancer.longcases import Case, scenario
+from benchmancer.longcases import Case, grade, scenario
 from benchmancer.longprobe import resources
 from benchmancer.sweep_audit import analyze, audit_records, classify, fenced, integrate, integrate_hold, unfence
 
@@ -128,6 +128,9 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(label(json.dumps({"key": expected["key"][1:]})), "prefix_dropped")
         self.assertEqual(label('{"value": "x"}'), "wrong_keys")
         self.assertEqual(label("key: x"), "unparseable")
+        duplicate = '{"key": "V0000000", "key": %s}' % json.dumps(expected["key"])
+        self.assertEqual(label(duplicate), "unparseable")
+        self.assertFalse(grade(duplicate, expected)["strict"])
 
         records, expected, asked, values = self.case("absent", 75)
         label = lambda text: classify("absent", text, records, expected, asked)
@@ -151,6 +154,7 @@ class Taxonomy(unittest.TestCase):
         self.assertEqual(unfence(f'{fence}\n{{"a": "b"}}\n{fence}'), '{"a": "b"}')
         self.assertFalse(fenced('{"key": "UNKNOWN"}'))
         self.assertFalse(fenced(f"{fence}json\nnot json\n{fence}"))
+        self.assertFalse(fenced(f'{fence}json\n{{"key": "a", "key": "b"}}\n{fence}'))
 
 
 class SyntheticRun(unittest.TestCase):

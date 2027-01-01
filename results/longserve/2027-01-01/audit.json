@@ -89,7 +89,7 @@
     },
     "receipt_sha256": "dd7b51839a8b4ce5075deaed5763abbf9d669728d210e0dcec346dfe6226bf49",
     "tool": "benchmancer.sweep_audit",
-    "tool_sha256": "41a1e63df7ff3ba010fabf364f4a920f5fe831b82014af28ba11b3f630524bf3"
+    "tool_sha256": "7e3d55404dd3e100677faa29bd854fab8339231fa7971da74f1b15bf957c9a11"
   },
   "run_id": "run-01",
   "schema": "longserve-sweep-audit-1",

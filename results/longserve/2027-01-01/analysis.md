@@ -13,17 +13,19 @@ rendered at every window, so windows are repeated measurements of one instance, 
 
 ## Lookup by depth and window
 
-Each cell holds three distinct seeds. Wilson 95 % intervals are for the row or column total.
+Each cell holds three distinct seeds. A depth row repeats its three instances at every window,
+so its 15 observations are not independent and no interval is given for it. Each window column
+holds 15 distinct instances; its Wilson 95 % interval is in the last row.
 
-| Depth | 8K | 16K | 32K | 64K | 128K | Total | Wilson 95 % |
-|---|---:|---:|---:|---:|---:|---:|---:|
-| 5 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 | [79.6 %, 100.0 %] |
-| 25 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 | [79.6 %, 100.0 %] |
-| 50 % | 3/3 | 2/3 | 1/3 | 2/3 | 3/3 | 11/15 | [48.0 %, 89.2 %] |
-| 75 % | 2/3 | 1/3 | 2/3 | 0/3 | 1/3 | 6/15 | [19.8 %, 64.3 %] |
-| 95 % | 2/3 | 2/3 | 1/3 | 2/3 | 2/3 | 9/15 | [35.7 %, 80.2 %] |
-| Total | 13/15 | 11/15 | 10/15 | 10/15 | 12/15 | 56/75 | |
-| Wilson 95 % | [62.1 %, 96.3 %] | [48.0 %, 89.2 %] | [41.7 %, 84.9 %] | [41.7 %, 84.9 %] | [54.8 %, 93.0 %] | | |
+| Depth | 8K | 16K | 32K | 64K | 128K | Total |
+|---|---:|---:|---:|---:|---:|---:|
+| 5 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 |
+| 25 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 |
+| 50 % | 3/3 | 2/3 | 1/3 | 2/3 | 3/3 | 11/15 |
+| 75 % | 2/3 | 1/3 | 2/3 | 0/3 | 1/3 | 6/15 |
+| 95 % | 2/3 | 2/3 | 1/3 | 2/3 | 2/3 | 9/15 |
+| Total | 13/15 | 11/15 | 10/15 | 10/15 | 12/15 | 56/75 |
+| Wilson 95 % | [62.1 %, 96.3 %] | [48.0 %, 89.2 %] | [41.7 %, 84.9 %] | [41.7 %, 84.9 %] | [54.8 %, 93.0 %] | |
 
 ## Outcomes from recorded evidence
 
