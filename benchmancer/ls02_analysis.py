@@ -1,0 +1,539 @@
+"""Offline LS-02 analysis of closed LongServe runs against the frozen plan.
+
+This module is versioned apart from the frozen plan (ANALYSIS_VERSION). It is not
+a collector module, so editing it changes neither run manifests nor the freeze
+record. It reads files only and never contacts a server.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import re
+from collections import Counter, defaultdict
+from pathlib import Path
+
+from .configs import mcnemar, wilson
+from .longcases import VERSION, Case, Corpus, Renderer, canonical, scenario, sha
+from .longdiag import PARITY, _plan_bytes, _select, base, contrasts, pairs
+from .longserve import read_plan
+
+ANALYSIS_VERSION = "ls02-analysis-1"
+TERMINAL = ("ok", "truncated", "empty", "unexpected_tool")
+INSTANCE_FILE = "ls02-instance.json"
+
+
+# --- matched rendering -------------------------------------------------------------------------------
+
+def pair_parity(a, b, limits=PARITY):
+    """Length and target-anchor differences of two rendered variants of one instance."""
+    target = a["window"] - a["reserve"]
+    anchor = abs(next(x["token"] for x in b["evidence"] if x["target"] == b["depth"])
+                 - next(x["token"] for x in a["evidence"] if x["target"] == a["depth"]))
+    prompt = b["prompt_n"] - a["prompt_n"]
+    within = (a["window"] != b["window"] or (
+        abs(prompt) <= limits["prompt_delta_fraction"] * target
+        and anchor <= max(limits["target_anchor_delta_min"], limits["target_anchor_delta_fraction"] * target)))
+    return dict(prompt_delta=prompt, target_anchor_delta=anchor, within=within)
+
+
+def parity(metas, limits=PARITY):
+    """Compare every variant with its base at the same instance and window."""
+    groups = defaultdict(dict)
+    for m in metas:
+        key = (base(m["family"]), m["seed"], m["depth"], m["lang"], m["split"], m["window"])
+        groups[key].setdefault(m["family"], m)
+    details = []
+    for key, members in sorted(groups.items()):
+        ref = members.get(key[0])
+        for family, other in sorted(members.items()):
+            if ref is None or family == key[0]:
+                continue
+            anchors = {x["ref"]: x for x in ref["evidence"]}
+            moved = [abs(x["token"] - anchors[x["ref"]]["token"]) for x in other["evidence"]
+                     if x["ref"] in anchors and x["target"] == anchors[x["ref"]]["target"]]
+            details.append(dict(pair_parity(ref, other, limits), a=key[0], b=family, seed=key[1], depth=key[2],
+                                window=key[5], anchor_delta_max=max(moved, default=None),
+                                same_expected=other["expected"] == ref["expected"],
+                                same_sources=other["sources"] == ref["sources"],
+                                source_token_delta=sum(n for _, n in other["sources"])
+                                - sum(n for _, n in ref["sources"])))
+    return dict(pairs=len(details), limits=limits, outside_limits=sum(not d["within"] for d in details),
+                max_abs_prompt_delta=max((abs(d["prompt_delta"]) for d in details), default=None),
+                max_target_anchor_delta=max((d["target_anchor_delta"] for d in details), default=None),
+                identical_sources=sum(d["same_sources"] for d in details),
+                oracle_mismatches=sum(not d["same_expected"] for d in details), details=details)
+
+
+class ByteCodec:
+    """One ID per UTF-8 byte. Checks layout and matching, never a model's token counts."""
+
+    def text(self, text):
+        return list(text.encode("utf-8"))
+
+    def decode(self, tokens):
+        return bytes(tokens).decode("utf-8", errors="replace")
+
+    def chat(self, messages):
+        return self.text("\n".join(f"{r['role']}\n{r['content']}" for r in messages))
+
+
+def render(corpus, plan, codec=None, windows=None):
+    renderer = Renderer(corpus, codec or ByteCodec())
+    metas = []
+    for w in read_plan(plan):
+        if windows and w.window not in windows:
+            continue
+        for case in w.cases():
+            metas.append(renderer.prepare(case, w.window, w.reserve).meta)
+    return parity(metas)
+
+
+# --- outcome categories ------------------------------------------------------------------------------
+
+RECORD = re.compile(r"registry / (\S+) / (\w+) / key=(V\d+)")
+MULTI = re.compile(r"/ (release|debug) / (K\d+)=(V\d+)")
+SELECTED = re.compile(r"selected cluster=(V\d+) / reserved=(\d+)")
+INVENTORY = re.compile(r"inventory / cluster=(V\d+) / total=(\d+)")
+CATEGORIES = ("exact", "format", "value_format", "false_abstention", "calculation", "distractor",
+              "false_positive", "fabricated", "wrong_keys", "unparseable", "truncated", "invalid",
+              "cache_mismatch", "unsent")
+
+
+def _records(case):
+    prefix, records, _, _, _ = scenario(case, {})
+    return prefix.split("\n", 1)[0], records
+
+
+def roles(case):
+    """Map every value in the rendered records to the role of its record."""
+    ticket, records = _records(case)
+    out = {}
+    for _, _, block in records:
+        for ident, env, value in RECORD.findall(block):
+            if ident == ticket and env in ("production", "live"):
+                kind = "target"
+            else:
+                kind = ("staging" if env == "staging" else "lexical" if env == "products"
+                        else "archive" if ident.endswith("-archive") else "B" if ident.endswith("-B") else "other")
+                kind += "" if ident.startswith(ticket) else "_renamed"
+            out[value] = kind
+        for kind, key, value in MULTI.findall(block):
+            out[value] = f"{kind}:{key}"
+        for value, _ in SELECTED.findall(block):
+            out[value] = "target"
+        for value, _ in INVENTORY.findall(block):
+            out.setdefault(value, "inventory_other")
+    return out
+
+
+def field_positions(case):
+    """Requested position of the record that holds each expected field (multi and join)."""
+    _, records = _records(case)
+    out = {}
+    for pos, _, block in records:
+        for kind, key, _ in MULTI.findall(block):
+            if kind == "release":
+                out[key] = pos
+        if SELECTED.search(block):
+            out["cluster"] = pos
+    return out
+
+
+def _join_numbers(case):
+    _, records = _records(case)
+    text = "".join(b for _, _, b in records)
+    (cluster, reserved), = SELECTED.findall(text)
+    totals = dict(INVENTORY.findall(text))
+    other = next(v for k, v in totals.items() if k != cluster)
+    return int(reserved), int(totals[cluster]), int(other)
+
+
+def _loose(value):
+    value = re.sub(r"\s+", "", value).upper()
+    return value[1:] if re.fullmatch(r"V\d+", value) else value
+
+
+def _calculation(value, case):
+    """Label a wrong but numeric `free` value of a join."""
+    if not re.fullmatch(r"-?\d+", value.strip()):
+        return None
+    got = int(value)
+    reserved, total, other = _join_numbers(case)
+    return "calculation:" + {total: "total_only", reserved: "reserved_only", other - reserved: "other_cluster",
+                             total + reserved: "added", reserved - total: "reversed"}.get(got, "arithmetic")
+
+
+def _parse(text):
+    def unique(items):
+        if len(dict(items)) != len(items):
+            raise ValueError("duplicate key")
+        return dict(items)
+
+    for fenced in (False, True):
+        candidate = text
+        if fenced:
+            fence = chr(96) * 3
+            body = text.strip()
+            if not (body.startswith(fence) and body.endswith(fence) and len(body) >= 6):
+                return None, False
+            candidate = body[3:-3].removeprefix("json").strip()
+        try:
+            answer = json.loads(candidate, object_pairs_hook=unique)
+        except (ValueError, RecursionError):
+            continue
+        return (answer, fenced) if isinstance(answer, dict) else (None, fenced)
+    return None, False
+
+
+def classify(family, seed, depth, lang, split, expected, row):
+    """One category per request plus field labels and positions.
+
+    Format errors (`format`: fence or non-string scalar, `value_format`: right value
+    with a dropped `V` prefix, other letter case or spaces) stay apart from content errors.
+    """
+    if row is None or not row.get("submitted", row["status"] in TERMINAL):
+        return dict(category="unsent", fields={}, positions={})
+    if row["status"] == "truncated" or row.get("truncated"):
+        return dict(category="truncated", fields={}, positions={})
+    if row["status"] != "ok":
+        return dict(category="invalid", fields={}, positions={})
+    if not row.get("cache_expected", True):
+        return dict(category="cache_mismatch", fields={}, positions={})
+    answer, fenced = _parse(row["text"])
+    if answer is None:
+        return dict(category="unparseable", fields={}, positions={})
+    if set(answer) != set(expected):
+        return dict(category="wrong_keys", fields={}, positions={})
+    case = Case(family, seed, depth, lang, split=split)
+    known = {_loose(v): role for v, role in roles(case).items()}
+    labels = {}
+    for key, want in expected.items():
+        got = answer[key]
+        value = got if isinstance(got, str) else str(got)
+        loose = _loose(value)
+        if value == want:
+            labels[key] = "exact"
+        elif loose == _loose(want):
+            labels[key] = "value_format"
+        elif want == "UNKNOWN":
+            labels[key] = "false_positive:" + known[loose] if loose in known else "fabricated"
+        elif loose == "UNKNOWN":
+            labels[key] = "false_abstention"
+        elif key == "free" and base(family) == "join" and _calculation(value, case):
+            labels[key] = _calculation(value, case)
+        elif loose in known:
+            labels[key] = "distractor:" + known[loose]
+        else:
+            labels[key] = "fabricated"
+    kinds = {v.split(":")[0] for v in labels.values()}
+    positions = field_positions(case)
+    for category in ("fabricated", "false_positive", "distractor", "calculation", "false_abstention", "value_format"):
+        if category in kinds:
+            return dict(category=category, fields=labels, positions=positions)
+    plain = all(isinstance(v, str) for v in answer.values())
+    return dict(category="exact" if not fenced and plain else "format", fields=labels, positions=positions)
+
+
+# --- statistics --------------------------------------------------------------------------------------
+
+def binomial_less(k, n, p0):
+    """One-sided exact p-value of observing at most K successes in N under P0."""
+    return sum(math.comb(n, i) * p0 ** i * (1 - p0) ** (n - i) for i in range(k + 1)) if n else None
+
+
+def fisher(a_pass, a_n, b_pass, b_n):
+    """Two-sided Fisher exact test on a 2×2 table."""
+    if not a_n or not b_n:
+        return None
+    total, passes = a_n + b_n, a_pass + b_pass
+
+    def prob(x):
+        return math.comb(a_n, x) * math.comb(b_n, passes - x) / math.comb(total, passes)
+
+    observed = prob(a_pass)
+    lo, hi = max(0, passes - b_n), min(a_n, passes)
+    return min(1.0, sum(p for p in map(prob, range(lo, hi + 1)) if p <= observed * (1 + 1e-7)))
+
+
+def _rate(n, k):
+    bounds = wilson(k, n)
+    return dict(n=n, passed=k, rate=k / n if n else None, wilson95=list(bounds) if bounds else None)
+
+
+def newcombe_unpaired(a, b):
+    """Hybrid score interval for the unpaired difference b − a."""
+    if not a["n"] or not b["n"]:
+        return None
+    (la, ua), (lb, ub) = a["wilson95"], b["wilson95"]
+    pa, pb = a["rate"], b["rate"]
+    d = pb - pa
+    return [d - math.sqrt((pb - lb) ** 2 + (ua - pa) ** 2), d + math.sqrt((ub - pb) ** 2 + (pa - la) ** 2)]
+
+
+def newcombe_paired(both, only_a, only_b, neither):
+    """Newcombe's method 10 interval for the paired difference rate_b − rate_a."""
+    n = both + only_a + only_b + neither
+    if not n:
+        return None
+    pa, pb = (both + only_a) / n, (both + only_b) / n
+    (la, ua), (lb, ub) = wilson(both + only_a, n), wilson(both + only_b, n)
+    num = both * neither - only_a * only_b
+    den = math.sqrt((both + only_a) * (only_b + neither) * (both + only_b) * (only_a + neither))
+    phi = 0.0 if not den else (max(num - n / 2, 0) if num > 0 else num) / den
+    d = pb - pa
+    lower = math.sqrt(max(0.0, (pb - lb) ** 2 - 2 * phi * (pb - lb) * (ua - pa) + (ua - pa) ** 2))
+    upper = math.sqrt(max(0.0, (ub - pb) ** 2 - 2 * phi * (ub - pb) * (pa - la) + (pa - la) ** 2))
+    return [max(-1.0, d - lower), min(1.0, d + upper)]
+
+
+def holm(values):
+    order = sorted((p, i) for i, p in enumerate(values) if p is not None)
+    out, running = [None] * len(values), 0.0
+    for rank, (p, i) in enumerate(order):
+        running = max(running, min(1.0, (len(order) - rank) * p))
+        out[i] = running
+    return out
+
+
+def benjamini_hochberg(values):
+    order = sorted((p, i) for i, p in enumerate(values) if p is not None)
+    out, running = [None] * len(values), 1.0
+    for rank in range(len(order) - 1, -1, -1):
+        p, i = order[rank]
+        running = min(running, len(order) * p / (rank + 1))
+        out[i] = min(1.0, running)
+    return out
+
+
+# --- collection --------------------------------------------------------------------------------------
+
+def _rows(directory):
+    directory = Path(directory)
+    manifest = json.loads((directory / "manifest.json").read_text(encoding="utf-8"))
+
+    def read(name):
+        with (directory / (name + ".jsonl")).open(encoding="utf-8") as f:
+            return [json.loads(line) for line in f]
+
+    return manifest, {g["id"]: g for g in read("groups")}, {c["group"]: c for c in read("cases")}, \
+        {r["group"]: r for r in read("requests")}
+
+
+def check_run(directory, manifest, expected, agreed):
+    """Reject a run whose identity differs from the freeze record or from earlier runs."""
+    name = Path(directory).name
+    for key in ("version", "corpus_sha256", "modules"):
+        if canonical(manifest.get(key)) != canonical(expected[key]):
+            raise ValueError(f"run {name}: mismatched {key}")
+    for section in ("request", "health", "engine", "sensors"):
+        recorded = manifest.get(section) or {}
+        for key, value in expected[section].items():
+            if value is not None and recorded.get(key) != value:
+                raise ValueError(f"run {name}: mismatched {section}.{key}")
+    path = Path(directory) / INSTANCE_FILE
+    if not path.is_file():
+        raise ValueError(f"run {name}: missing {INSTANCE_FILE}")
+    instance = json.loads(path.read_text(encoding="utf-8"))
+    for key, value in expected["instance"].items():
+        got = instance.get(key)
+        if value is None and not (isinstance(got, str) and got.strip()):
+            raise ValueError(f"run {name}: {INSTANCE_FILE} lacks {key}")
+        if value is not None and got != value:
+            raise ValueError(f"run {name}: mismatched instance.{key}")
+    shared = {key: manifest.get(key) for key in expected["agree"]}
+    shared["instance"] = {k: instance.get(k) for k in expected["instance"]}
+    if agreed and canonical(agreed[0]) != canonical(shared):
+        raise ValueError(f"run {name}: differs from the first run in {', '.join(sorted(k for k in shared if canonical(shared[k]) != canonical(agreed[0][k])))}")
+    agreed.append(shared)
+
+
+def collect(plan, runs, expected=None):
+    """Join frozen waves with the first submitted attempt across ordered run directories."""
+    waves = {vars(w)["id"]: vars(w) for w in read_plan(plan)}
+    seen, repeats, agreed = {}, Counter(), []
+    for directory in runs:
+        manifest, groups, cases, requests = _rows(directory)
+        if manifest.get("version") != VERSION:
+            raise ValueError("wrong protocol")
+        if expected is not None:
+            check_run(directory, manifest, expected, agreed)
+        for spec in manifest["plan"]:
+            if canonical(waves.get(spec["id"])) != canonical(spec):
+                raise ValueError(f"wave {spec['id']} is not in the frozen plan")
+            row = requests.get(spec["id"])
+            earlier = seen.get(spec["id"])
+            if earlier and earlier["request"] is not None and earlier["request"].get("submitted", True):
+                repeats[spec["id"]] += row is not None
+                continue
+            seen[spec["id"]] = dict(group=groups.get(spec["id"]), case=cases.get(spec["id"]), request=row)
+    return waves, seen, repeats
+
+
+def _outcome(wave, attempt):
+    expected = scenario(Case(wave["family"], wave["seed"], wave["depth"], wave["lang"], split=wave["split"]), {})[-1]
+    case = (attempt or {}).get("case")
+    if case and case["expected"] != expected:
+        raise ValueError(f"recorded answer key differs for {wave['id']}")
+    result = classify(wave["family"], wave["seed"], wave["depth"], wave["lang"], wave["split"], expected,
+                      (attempt or {}).get("request"))
+    score = ((attempt or {}).get("request") or {}).get("score", {})
+    category = result["category"]
+    result.update(strict=category == "exact", content=category in ("exact", "format"),
+                  lenient=category in ("exact", "format", "value_format"),
+                  f1=score.get("f1") if category != "unsent" else None, meta=case)
+    return result
+
+
+def _metric(outcome, metric):
+    if metric.startswith("field:"):
+        return outcome["fields"].get(metric[6:]) == "exact"
+    return outcome[metric]
+
+
+def summarize_cell(items):
+    counts = Counter(o["category"] for o in items)
+    fields = Counter(label for o in items for label in o["fields"].values())
+    by_position = defaultdict(lambda: [0, 0])
+    for o in items:
+        for key, pos in o.get("positions", {}).items():
+            if key in o["fields"]:
+                by_position[pos][0] += o["fields"][key] == "exact"
+                by_position[pos][1] += 1
+    submitted = [o for o in items if o["category"] != "unsent"]
+    f1 = [o["f1"] for o in submitted if o["f1"] is not None]
+    return dict(planned=len(items), unsent=counts["unsent"], submitted=len(submitted),
+                categories=dict(sorted(counts.items())), field_labels=dict(sorted(fields.items())),
+                field_exact_by_position={str(p): dict(exact=v[0], fields=v[1]) for p, v in sorted(by_position.items())},
+                exact=_rate(len(submitted), sum(o["strict"] for o in submitted)),
+                content=_rate(len(submitted), sum(o["content"] for o in submitted)),
+                lenient=_rate(len(submitted), sum(o["lenient"] for o in submitted)),
+                format_only=counts["format"], value_format=counts["value_format"],
+                false_positive=counts["false_positive"], fabricated=counts["fabricated"],
+                calculation=counts["calculation"], truncated=counts["truncated"],
+                invalid=counts["invalid"] + counts["cache_mismatch"], mean_f1=sum(f1) / len(f1) if f1 else None)
+
+
+def _paired(spec, waves, outcomes, metric, limits, use_parity):
+    table, missing, excluded = Counter(), 0, 0
+    for i, j in pairs(spec, list(waves.values())):
+        x, y = outcomes[i], outcomes[j]
+        if "unsent" in (x["category"], y["category"]):
+            missing += 1
+            continue
+        if use_parity and x["meta"] and y["meta"] and not pair_parity(x["meta"], y["meta"], limits)["within"]:
+            excluded += 1
+            continue
+        table[_metric(x, metric), _metric(y, metric)] += 1
+    n = sum(table.values())
+    both, only_a, only_b, neither = table[True, True], table[True, False], table[False, True], table[False, False]
+    return dict(pairs=n, missing=missing, excluded_parity=excluded, both_pass=both, only_a=only_a, only_b=only_b,
+                both_fail=neither, a=_rate(n, both + only_a), b=_rate(n, both + only_b),
+                difference=(only_b - only_a) / n if n else None,
+                difference_ci95=newcombe_paired(both, only_a, only_b, neither),
+                p=mcnemar(only_a, only_b) if n else None)
+
+
+def _contrast(spec, waves, outcomes, limits):
+    out = dict(spec)
+    metrics = [spec["metric"]] + [m for m in ("strict", "content", "lenient") if m != spec["metric"]]
+
+    def side(selector):
+        return [o for i, o in outcomes.items() if _select(waves[i], selector) and o["category"] != "unsent"]
+
+    for metric in metrics:
+        if spec["kind"] == "binomial":
+            items = side(spec["a"])
+            rate = _rate(len(items), sum(_metric(o, metric) for o in items))
+            out[metric] = dict(a=rate, p=binomial_less(rate["passed"], rate["n"], spec["p0"]))
+        elif spec["kind"] == "unpaired":
+            ra, rb = side(spec["a"]), side(spec["b"])
+            sa, sb = _rate(len(ra), sum(_metric(o, metric) for o in ra)), _rate(len(rb), sum(_metric(o, metric) for o in rb))
+            out[metric] = dict(a=sa, b=sb, difference_ci95=newcombe_unpaired(sa, sb),
+                               p=fisher(sa["passed"], sa["n"], sb["passed"], sb["n"]))
+        else:
+            main = _paired(spec, waves, outcomes, metric, limits, True)
+            main["sensitivity_all_pairs"] = _paired(spec, waves, outcomes, metric, limits, False)
+            total = main["pairs"] + main["excluded_parity"]
+            main["parity_flag"] = bool(total and main["excluded_parity"] > limits["flag_excluded_fraction"] * total)
+            out[metric] = main
+    return out
+
+
+def analyze(plan, runs, contrast_list=None, freeze=None):
+    """Grade closed runs. With a freeze record, check run identity and use its contrasts and limits."""
+    record = json.loads(Path(freeze).read_text(encoding="utf-8")) if freeze else None
+    if record and sha(Path(plan).read_bytes()) not in {p["sha256"] for p in record["plans"].values()}:
+        raise ValueError("plan is not part of this freeze record")
+    limits = record["parity"] if record else PARITY
+    waves, attempts, repeats = collect(plan, runs, record["expected_run"] if record else None)
+    outcomes = {wid: _outcome(w, attempts.get(wid)) for wid, w in waves.items()}
+    cells_out, pooled = defaultdict(list), defaultdict(list)
+    for wid, w in waves.items():
+        cells_out[(w["block"], w["split"], w["family"], w["window"], w["depth"])].append(outcomes[wid])
+        # Depths are distinct instances. Windows repeat an instance and are never pooled.
+        pooled[(w["block"], w["split"], w["family"], w["window"])].append(outcomes[wid])
+    specs = contrast_list if contrast_list is not None else (record["contrasts"] if record else contrasts())
+    present = [s for s in specs if any(_select(w, s["a"]) for w in waves.values())]
+    results = [_contrast(s, waves, outcomes, limits) for s in present]
+    for tier, adjust in (("primary", holm), ("secondary", benjamini_hochberg)):
+        chosen = [r for r in results if r.get("tier", "secondary") == tier]
+        for r, p in zip(chosen, adjust([r[r["metric"]]["p"] for r in chosen])):
+            r["p_adjusted"] = p
+            r["adjustment"] = "holm" if tier == "primary" else "benjamini-hochberg"
+    metas = [o["meta"] for o in outcomes.values() if o["meta"]]
+    return dict(protocol=record["protocol"] if record else None, analysis_version=ANALYSIS_VERSION,
+                analysis_sha256=sha(Path(__file__).read_bytes()), runs=[Path(r).name for r in runs],
+                repeats_ignored=dict(repeats),
+                cells=[dict(block=k[0], split=k[1], family=k[2], window=k[3], depth=k[4], **summarize_cell(v))
+                       for k, v in sorted(cells_out.items())],
+                pooled_over_depth=[dict(block=k[0], split=k[1], family=k[2], window=k[3], **summarize_cell(v))
+                                   for k, v in sorted(pooled.items())],
+                contrasts=results, parity={k: v for k, v in parity(metas, limits).items() if k != "details"})
+
+
+def tail(plan, runs, block=None):
+    """Frozen waves without a submitted attempt, in their original order."""
+    waves, attempts, _ = collect(plan, runs)
+    done = {wid for wid, a in attempts.items() if a["request"] is not None and a["request"].get("submitted", True)}
+    return [w for wid, w in waves.items() if wid not in done and block in (None, w["block"])]
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="cmd", required=True)
+    rend = sub.add_parser("render", help="render a plan with a byte tokenizer and compare matched variants")
+    rend.add_argument("--corpus", type=Path, required=True)
+    rend.add_argument("--plan", type=Path, required=True)
+    rend.add_argument("--window", type=int, action="append")
+    for name, text in (("tail", "write unsent waves of a frozen plan to a new file"),
+                       ("analyze", "grade closed runs against a frozen plan")):
+        cmd = sub.add_parser(name, help=text)
+        cmd.add_argument("--plan", type=Path, required=True)
+        cmd.add_argument("runs", type=Path, nargs="*")
+        cmd.add_argument("--out", type=Path, required=name == "tail")
+        if name == "tail":
+            cmd.add_argument("--block", help="keep only one block, e.g. core")
+        else:
+            cmd.add_argument("--freeze", type=Path, help="freeze record: check run identity, use its contrasts")
+    args = parser.parse_args(argv)
+    if args.cmd == "render":
+        print(canonical(render(Corpus(args.corpus), args.plan, windows=args.window)))
+    elif args.cmd == "tail":
+        rest = tail(args.plan, args.runs, args.block)
+        if not rest:
+            parser.exit(0, "no unsent waves\n")
+        with args.out.open("xb") as f:
+            f.write(_plan_bytes(rest))
+        print(canonical(dict(waves=len(rest))))
+    else:
+        result = canonical(analyze(args.plan, args.runs, freeze=args.freeze))
+        if args.out:
+            with args.out.open("x", encoding="utf-8") as f:
+                f.write(result + "\n")
+        else:
+            print(result)
+
+
+if __name__ == "__main__":
+    main()

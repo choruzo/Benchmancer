@@ -24,9 +24,14 @@ DEPTHS = (5, 25, 50, 75, 95)
 FAMILIES = ("lookup", "revision", "multi2", "multi4", "multi8", "join", "absent",
             "manual", "code", "agents", "handoff", "edit", "diagnose", "lookup_distinct", "absent_distinct",
             # LS-02 diagnostics. Each one rewrites only distractor records of its base family.
-            "lookup_nostaging", "lookup_mirror", "absent_nostaging", "absent_unrelated", "absent_mirror")
+            "lookup_nostaging", "lookup_mirror", "absent_nostaging", "absent_unrelated", "absent_mirror",
+            "lookup_unrelated", "lookup_before", "lookup_after", "absent_before", "absent_after",
+            "absent_keyless", "lookup_alias", "lookup_lexical")
 # Matched transforms of lookup and absent. They share the base salt, values and oracle.
-VARIANTS = ("_distinct", "_nostaging", "_unrelated", "_mirror")
+VARIANTS = ("_distinct", "_nostaging", "_unrelated", "_mirror", "_before", "_after", "_keyless",
+            "_alias", "_lexical")
+# Fixed distance, in percentage points, between the target and the competitor of _before/_after.
+SIDE_GAP = 20
 ROLES = ("coordinator", "reviewer", "developer", "tester", "operator", "analyst", "owner", "auditor")
 
 
@@ -405,23 +410,42 @@ def _variant(case, facts):
 
     ``_nostaging`` renames the same-ticket staging record to an unrelated ticket.
     ``_unrelated`` renames every distractor, leaving no identifier similar to the
-    question. ``_mirror`` moves each distractor from position p to 100 − p, placing
-    the competitor on the other side of the target at targets from 25 to 75%.
+    question. ``_mirror`` moves each distractor from position p to 100 − p.
+    ``_before`` and ``_after`` keep the same-ticket staging record SIDE_GAP points
+    before or after the target and rename the ``-B`` record. ``_keyless`` (absent
+    only) is ``_unrelated`` with a record at the requested depth that holds no key.
+    ``_alias`` labels the target environment ``live`` instead of ``production``.
+    ``_lexical`` labels the staging record ``products``: lexical overlap, no meaning.
     """
     suffix = next(s for s in VARIANTS if case.family.endswith(s))
     base = case.family.removesuffix(suffix)
+    if suffix == "_keyless" and base != "absent":
+        raise ValueError("only absent has a keyless variant")
     prompt, records, private, question, expected = scenario(replace(case, family=base), facts)
     ticket = prompt.split("\n", 1)[0]
     other = unrelated(ticket[2:])
+    target = f"registry / {ticket} / production /"
     changed = []
     for pos, ref, block in records:
         staging = "/ staging /" in block
         if suffix == "_mirror" and pos != case.depth:
             pos = 100 - pos
-        elif (suffix == "_unrelated" and f"registry / {ticket} / production /" not in block
-              or suffix == "_nostaging" and staging):
+        elif suffix in ("_before", "_after") and staging:
+            pos = case.depth + (SIDE_GAP if suffix == "_after" else -SIDE_GAP)
+            if not 4 <= pos <= 96:
+                raise ValueError("no room for the competitor at this depth")
+        elif suffix == "_alias" and target in block:
+            block = block.replace(target, f"registry / {ticket} / live /", 1)
+        elif suffix == "_lexical" and staging:
+            block = block.replace("/ staging /", "/ products /", 1)
+        elif (suffix in ("_unrelated", "_keyless") and target not in block
+              or suffix == "_nostaging" and staging
+              or suffix in ("_before", "_after") and "-B /" in block):
             initial = "X" if staging else "Y" if "-B /" in block else "R"
             block = block.replace(f"registry / {ticket}", f"registry / {initial}-{other}", 1)
+            if suffix == "_keyless" and pos == case.depth:
+                line = block.split("\n")[3]
+                block = block.replace(line, f"audit / R-{other}-archive / retired / no key recorded", 1)
         changed.append((pos, ref, block))
     if len({p for p, _, _ in changed}) != len(changed) or any(
             p != case.depth and abs(p - case.depth) < 3 for p, _, _ in changed):

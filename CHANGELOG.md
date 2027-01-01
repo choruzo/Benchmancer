@@ -4,15 +4,21 @@
 
 ### LS-02 diagnostics (design only)
 
-- Adds matched variants `lookup_nostaging`, `lookup_mirror`, `absent_nostaging`,
-  `absent_unrelated` and `absent_mirror`. They separate the same-ticket staging
-  competitor, suffix near-matches, true absence and the competitor's position.
-  Existing families are byte-identical to 0.2.0, with a regression snapshot.
-- Adds `benchmancer.longdiag` and a frozen pilot and evaluation plan in
-  [examples/ls02](examples/ls02). The analysis runs offline and reports outcome
-  categories (including format errors), paired McNemar and unpaired Wilson and
-  Newcombe contrasts, and tokenization parity. See the [design](docs/longserve-diagnostics.md).
-  No collection has been run.
+- Adds matched variants of lookup and absent. `_nostaging` and `_unrelated` rename
+  competitors. `_before` and `_after` place the same-ticket competitor 20 points from the
+  target. `absent_keyless`, `lookup_alias` (`live`) and `lookup_lexical` (`products`)
+  change one record's wording. The first draft's `_mirror` variants remain but are not
+  planned. Existing families are byte-identical to 0.2.0, pinned by a regression snapshot.
+- Adds `benchmancer.longdiag` and the frozen protocol `ls02-diagnostics-2` in
+  [examples/ls02](examples/ls02). It has a pilot of 59 waves and an evaluation of
+  1,180 waves in two self-contained blocks, with run identity, parity limits and 38
+  contrasts (5 primary).
+- Adds `benchmancer.ls02_analysis`, versioned separately. It covers outcome categories
+  (including `format`, `value_format` and `calculation`), Holm and Benjamini–Hochberg
+  adjustment, McNemar with Newcombe's paired interval, Fisher, and checks of run
+  identity and parity. See the [design](docs/longserve-diagnostics.md). No collection
+  has been run.
+- `longserve run --approved-plan SHA256` optionally refuses any other plan file.
 - Verify runs recorded with 0.2.0 using the `v0.2.0` release. The module set has changed.
 
 ## 0.2.0 — 2026-12-27
