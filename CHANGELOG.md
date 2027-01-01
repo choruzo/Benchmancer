@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+### LongServe results
+
+- Publishes the exploratory 2027-01-01 R9700 sweep under `results/longserve/2027-01-01/`
+  as aggregate rows only. The energy figures are GPU telemetry estimates with a 250 W
+  configured power cap. `benchmancer.sweep_audit` recomputes energy independently,
+  classifies failures from recorded evidence and rebuilds the public tables. It is
+  not a `long*.py` module, so it leaves the verifier's module digests unchanged.
+
 ## 0.2.0 — 2026-12-27
 
 ### LongServe v1
