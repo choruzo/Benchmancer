@@ -12,11 +12,18 @@
 - Oracles are computed from a structured world, never from prompt text. Text-only
   solvers in the tests reproduce every answer key. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
-  Explanations use the pinned rubric `ladder-rubric-2`, which scores 0 unless the decision,
-  the facts and at least one supporting citation are correct. Competing hypotheses and reports
-  must be accepted or rejected.
-- Versioned as `ladder-2`, outside `long*.py`. `ladder-1` was revised after an independent
-  review, before any collection. v1 and LS-02 families, module digests and
+  Explanations use the pinned rubric `ladder-rubric-3`, which scores 0 unless the decision,
+  the facts and at least one supporting citation are correct. Its item A6 requires 12 words
+  of prose, so REF numbers alone cannot reach full marks. `auto` is never reported without
+  the human items. Competing hypotheses and reports must be accepted or rejected.
+- Shallow rules are tested against the generators: "any runtime dependency" in `impact`,
+  and "first test in the log" and "`expected '` symptom" in `regression` now fail in
+  0/600, 320/600 and 330/600 seeds (600/600 each in `ladder-2`).
+- `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
+  offline, as a prerequisite before any window. The 8K and 128K extensions are separate
+  blocks, and an 8K wave that fails to prepare is skipped, not a stop.
+- Versioned as `ladder-3`, outside `long*.py`. `ladder-1` and `ladder-2` were revised after
+  independent reviews, before any collection. The `ladder-2` rubric and snapshot stay unchanged. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
   The [physical campaign](docs/longserve-ladder-campaign.md) awaits operator approval.
   No collection has been run.

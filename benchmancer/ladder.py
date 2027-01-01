@@ -26,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-2"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v2.json")
-RUBRIC_ID = "ladder-rubric-2"
-RUBRIC_SHA256 = "7e969db8d5e394a679d176269512c3106453c733eddcddda20821200ae82faff"
+VERSION = "ladder-3"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v3.json")
+RUBRIC_ID = "ladder-rubric-3"
+RUBRIC_SHA256 = "6217352ff5d4098890f762847fc335b1897e059f94c2a59b849291ffb1717a52"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -169,10 +169,12 @@ def _chain(b, gap):
     question = b.tr(
         f"Resolve production service {svc} of {t}: follow its profile to the pool it pins and that pool's owner. "
         "Give decision (RESOLVED, or INSUFFICIENT if any link is not stated explicitly), pool and owner (UNKNOWN "
-        "if unresolved) and evidence (REFs of the explicit links you followed).",
+        "if unresolved) and evidence (REFs of the explicit links you followed). With INSUFFICIENT, evidence still "
+        "lists the links that are stated.",
         f"Resuelve el servicio de producción {svc} de {t}: sigue su perfil hasta el pool que fija y el propietario "
         "de ese pool. Da decision (RESOLVED, o INSUFFICIENT si algún enlace no consta explícitamente), pool y owner "
-        "(UNKNOWN si no se resuelve) y evidence (los REF de los enlaces explícitos seguidos).")
+        "(UNKNOWN si no se resuelve) y evidence (los REF de los enlaces explícitos seguidos). Con INSUFFICIENT, "
+        "evidence sigue incluyendo los enlaces que sí constan.")
     if gap:
         expected = dict(decision=ABSTAIN, pool=UNKNOWN, owner=UNKNOWN, evidence=refs(e1))
     else:
@@ -181,11 +183,16 @@ def _chain(b, gap):
 
 
 def _impact(b, gap):
-    """N2: transitive runtime dependencies. Dev-only and removed edges do not propagate."""
+    """N2: transitive runtime dependencies. Dev-only and removed edges do not propagate.
+
+    An unrelated two-hop chain also has runtime dependencies, and an affected component
+    declares a dev-only edge, so no rule on the shape of a single line finds the answer.
+    """
     t = b.ticket
-    k, branch = b.rng.choice((2, 3)), b.rng.random() < 0.5
-    names = [b.name("cmp") for _ in range(8)]
-    target, chain, sib, u1, u2, u3 = names[0], names[1:1 + k], names[4], names[5], names[6], names[7]
+    k = b.rng.choice((2, 3))
+    branch = k == 2 and b.rng.random() < 0.5
+    names = [b.name("cmp") for _ in range(10)]
+    target, chain, sib, u1, u2, u3, v1, v2 = names[0], names[1:1 + k], names[4], *names[5:10]
     deps, prev = {}, target
     for c in chain:
         deps[c] = sorted([prev] + ([u1] if c == chain[-1] else []))
@@ -194,9 +201,11 @@ def _impact(b, gap):
         deps[sib] = [chain[0]]
     declared = {}
     for c in [*chain, *([sib] if branch else [])]:
-        declared[c] = b.add(f"{t} / component {c} / runtime deps: {', '.join(deps[c])}",
+        extra = f" / dev-only deps: {v1}" if c == chain[-1] else ""
+        declared[c] = b.add(f"{t} / component {c} / runtime deps: {', '.join(deps[c])}{extra}",
                             *(("primary",) if c == chain[0] else ()))
-    b.add(f"{t} / component {target} / runtime deps: {u1}")
+    b.add(f"{t} / component {v1} / runtime deps: {v2}")
+    b.add(f"{t} / component {v2} / runtime deps: {u1}")
     b.add(f"{t} / component {u1} / runtime deps: none")
     b.add(f"{t} / component {u2} / runtime deps: {u1} / dev-only deps: {target}", "distractor")
     b.add(f"{t} / component {u3} / runtime deps: {u1} / removed deps: {target}", "distractor")
@@ -314,10 +323,12 @@ def _claims(b, gap):
     question = b.tr(
         f"Check each claim of the release summary of {build} in {t} against measurements of that same build. Label "
         f"C1, C2, C3 and C4 as SUPPORTED (a measurement of {build} matches), CONTRADICTED (a measurement of {build} "
-        f"differs) or UNSUPPORTED (no measurement of {build}). Give evidence (REFs of the measurements you used).",
+        f"differs) or UNSUPPORTED (no measurement of {build}). Give evidence (REFs of the measurements of {build} "
+        "that you used).",
         f"Comprueba cada afirmación del resumen de release de {build} en {t} con las mediciones de esa misma build. "
         f"Etiqueta C1, C2, C3 y C4 como SUPPORTED (una medición de {build} coincide), CONTRADICTED (una medición de "
-        f"{build} difiere) o UNSUPPORTED (no hay medición de {build}). Da evidence (los REF de las mediciones usadas).")
+        f"{build} difiere) o UNSUPPORTED (no hay medición de {build}). Da evidence (los REF de las mediciones de "
+        f"{build} que has usado).")
     expected = {f"C{i + 1}": label for i, label in enumerate(labels)}
     expected["evidence"] = refs(*cited)
     return question, expected, {**{f"C{i + 1}": "decision" for i in range(4)}, "evidence": "refs"}, {}
@@ -333,20 +344,31 @@ def _regression(b, gap):
     """N4: logs, diffs and a manual decide between a regression and a preexisting failure.
 
     Two reviewer hypotheses disagree. One is consistent with the evidence and must be accepted.
+    Test order is shuffled per log, and a preexisting failure can show the same case symptom
+    in both builds, so neither position nor symptom decides.
     """
     t = b.ticket
-    test_a, test_b = b.name("test"), b.name("test")
+    new_test, old_test = b.name("test"), b.name("test")
     n = b.rng.randrange(100, 900)
     r1, r2 = f"r{n}", f"r{n + 1}"
     c_a, c_b, c_x = b.name("", 7), b.name("", 7), b.name("", 7)
-    word = b.rng.choice(("Keep-Alive", "Bearer", "Gzip", "Max-Age", "No-Cache"))
+    word, word2 = b.rng.sample(("Keep-Alive", "Bearer", "Gzip", "Max-Age", "No-Cache", "Chunked"), 2)
     regression = b.rng.random() < 0.5
-    asked = test_a if regression else test_b
+    asked = new_test if regression else old_test
     secs = f"{b.rng.randrange(1, 40) / 10:.1f}"
-    ok, bad1, bad2 = (b.rng.choice(PASSED).format(s=secs), b.rng.choice(FAILED), b.rng.choice(FAILED))
-    base = b.add(f"{t} / CI log / build {r1} / {test_a}: {ok} / {test_b}: {bad1}", "primary")
-    log = b.add(f"{t} / CI log / build {r2} / {test_a}: FAILED (expected '{word}', got '{word.lower()}') / "
-                f"{test_b}: {bad2}")
+    if b.rng.random() < 0.9:
+        symptom = f"expected '{word2}', got '{word2.lower()}'"
+        old_r1, old_r2 = (b.rng.choice((f"FAILED ({symptom})", f"ERROR ({symptom})", f"broken: {symptom}"))
+                          for _ in range(2))
+    else:
+        old_r1, old_r2 = b.rng.choice(FAILED), b.rng.choice(FAILED)
+
+    def line(build, states):
+        b.rng.shuffle(states)
+        return f"{t} / CI log / build {build} / " + " / ".join(f"{name}: {state}" for name, state in states)
+
+    base = b.add(line(r1, [(new_test, b.rng.choice(PASSED).format(s=secs)), (old_test, old_r1)]), "primary")
+    log = b.add(line(r2, [(new_test, f"FAILED (expected '{word}', got '{word.lower()}')"), (old_test, old_r2)]))
     diff = b.add(f"{t} / commit {c_a} in {r1}..{r2} / src/headers.py normalize_header\n"
                  "- return value.strip()\n+ return value.lower().strip()")
     b.add(f"{t} / commit {c_b} in {r1}..{r2} / config/logging.toml\n- level = \"info\"\n+ level = \"debug\"")
@@ -567,7 +589,8 @@ class Renderer(lc.Renderer):
         rendered = "\n".join(m["content"] for m in item.messages)
         local = w.prefix + "\n" + w.question + "".join(block for _, _, block in w.records)
         for ident in set(IDENT.findall(local)):
-            if rendered.count(ident) != local.count(ident):
+            whole = re.compile(rf"(?<![\w-]){re.escape(ident)}(?![\w-])")
+            if len(whole.findall(rendered)) != len(whole.findall(local)):
                 raise ValueError(f"identifier {ident} also occurs in the background")
         item.meta.update(protocol=VERSION, level=LEVELS[task.base], kinds=w.kinds)
         return item
@@ -625,7 +648,8 @@ def explanation_score(text, w, structured_ok):
     subject = set(w.anchors.get("subject", []))
     items = dict(A1=bool(cited & support), A2=cited <= support | judged | subject,
                  A3=all(a in text for a in w.anchors.get("subject", [])), A4=judged <= cited,
-                 A5=len(text) <= spec["max_chars"])
+                 A5=len(text) <= spec["max_chars"],
+                 A6=len(re.findall(r"[^\W\d_]{2,}", re.sub(r"(?i)\bREF\b", " ", text))) >= spec["min_words"])
     passed = sum(items.values()) / len(items)
     gated = structured_ok and items["A1"]
     return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=True, items=items, gated=not gated,
@@ -744,8 +768,9 @@ def cells():
 
     add("primary", FAMILIES, 32 * K, (5, 50, 95))
     add("primary", BASES, 32 * K, (50,), "es")
-    add("extension", BASES + tuple(f + "_plain" for f in BASES), 8 * K, (50,))
-    add("extension", BASES, 128 * K, (50,))
+    # Separate blocks, so that an 8K preparation failure never stops the 128K waves.
+    add("ext-8k", BASES + tuple(f + "_plain" for f in BASES), 8 * K, (50,))
+    add("ext-128k", BASES, 128 * K, (50,))
     return out
 
 
@@ -755,10 +780,14 @@ def _wave(prefix, i, split, block, family, window, depth, seed, lang):
                 reserve=RESERVE)
 
 
-def _spaced(rows, rng, gap):
-    """Shuffle so that waves sharing one background order are at least GAP waves apart."""
+def _spaced(rows, rng, gap, prior=()):
+    """Shuffle so that waves sharing one background order are at least GAP waves apart.
+
+    PRIOR is the plan so far, so the constraint also holds across block boundaries."""
+    prior = list(prior)
     for _ in range(200):
-        pool, out, last = rows[:], [], {}
+        pool, out = rows[:], prior[:]
+        last = {_salt(w): i for i, w in enumerate(out)}
         rng.shuffle(pool)
         while pool:
             i = next((i for i, w in enumerate(pool) if len(out) - last.get(_salt(w), -gap - 1) > gap), None)
@@ -768,7 +797,7 @@ def _spaced(rows, rng, gap):
             last[_salt(w)] = len(out)
             out.append(w)
         else:
-            return out
+            return out[len(prior):]
     raise ValueError("could not satisfy the spacing constraint")
 
 
@@ -778,9 +807,9 @@ def _salt(w):
 
 def evaluation_plan():
     rng, chosen, order = random.Random(ORDER_SEED), seeds("eval", SEEDS_PER_CELL), []
-    for tier in ("primary", "extension"):
+    for tier in ("primary", "ext-8k", "ext-128k"):
         rows = [dict(c, seed=s, split="eval") for c in cells() if c["tier"] == tier for s in chosen]
-        order += _spaced(rows, rng, SPACING)
+        order += _spaced(rows, rng, SPACING, order)
     return [_wave("e", i + 1, "eval", w["tier"], w["family"], w["window"], w["depth"], w["seed"], w["lang"])
             for i, w in enumerate(order)]
 
@@ -945,16 +974,47 @@ class WordCodec:
         return self.text("\n".join(f"{r['role']}\n{r['content']}" for r in messages))
 
 
+class TokenizerCodec:
+    """The server's tokenizer files, read locally. No server is contacted.
+
+    Needs the optional ``tokenizers`` package, best in a separate virtual environment.
+    ``chat`` applies a ChatML layout. The collector still verifies the real template's
+    lengths, so this check can only reject a plan early, never certify it.
+    """
+
+    def __init__(self, path):
+        try:
+            from tokenizers import Tokenizer
+        except ImportError as exc:
+            raise ValueError("the server tokenizer check needs the optional 'tokenizers' package") from exc
+        self.tokenizer = Tokenizer.from_file(str(path))
+
+    def text(self, text):
+        return self.tokenizer.encode(text, add_special_tokens=False).ids
+
+    def decode(self, tokens):
+        return self.tokenizer.decode(list(tokens), skip_special_tokens=False)
+
+    def chat(self, messages):
+        return self.text("".join(f"<|im_start|>{m['role']}\n{m['content']}<|im_end|>\n" for m in messages)
+                         + "<|im_start|>assistant\n")
+
+
 def render(corpus, plan, codec=None, windows=None):
-    """Prepare every wave of a plan offline with the word codec unless another is given."""
-    renderer, out = Renderer(corpus, codec or WordCodec()), Counter()
+    """Prepare every wave of a plan offline. Failures are counted per block, never skipped silently."""
+    renderer, out, failed = Renderer(corpus, codec or WordCodec()), Counter(), defaultdict(list)
     for w in json.loads(Path(plan).read_text(encoding="utf-8")):
         if windows and w["window"] not in windows:
             continue
         task = Task(w["family"], w["seed"], w["depth"], w["lang"], w["split"])
-        renderer.prepare(task, w["window"], w["reserve"])
+        try:
+            renderer.prepare(task, w["window"], w["reserve"])
+        except ValueError as exc:
+            failed[w["block"]].append(dict(id=w["id"], error=str(exc)))
+            continue
         out[f"{w['window'] // K}k"] += 1
-    return dict(prepared=sum(out.values()), by_window=dict(sorted(out.items())))
+    return dict(prepared=sum(out.values()), by_window=dict(sorted(out.items())),
+                failed=sum(len(v) for v in failed.values()), failures=dict(failed))
 
 
 def score(path):
@@ -979,6 +1039,7 @@ def main(argv=None):
     r.add_argument("--corpus", required=True)
     r.add_argument("--plan", required=True)
     r.add_argument("--window", type=int, action="append")
+    r.add_argument("--tokenizer", help="server tokenizer.json, read locally (needs the 'tokenizers' package)")
     sub.add_parser("score").add_argument("responses")
     s = sub.add_parser("show")
     s.add_argument("family")
@@ -995,7 +1056,10 @@ def main(argv=None):
         print(json.dumps(dict(ok=not problems, problems=problems), indent=1))
         return 1 if problems else 0
     elif args.command == "render":
-        result = render(lc.Corpus(args.corpus), args.plan, windows=args.window)
+        codec = TokenizerCodec(args.tokenizer) if args.tokenizer else None
+        result = render(lc.Corpus(args.corpus), args.plan, codec, windows=args.window)
+        print(json.dumps(result, indent=1, ensure_ascii=False))
+        return 1 if result["failed"] else 0
     elif args.command == "score":
         result = score(args.responses)
     else:

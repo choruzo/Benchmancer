@@ -1,7 +1,8 @@
 {
  "case_version": "longserve-1",
  "cell_counts": {
-  "extension": 24,
+  "ext-128k": 8,
+  "ext-8k": 16,
   "primary": 65
  },
  "cells": [
@@ -464,168 +465,168 @@
    "depth": 50,
    "family": "chain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "impact",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "aggregate",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "conflict",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "claims",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "regression",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "consolidate",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "continuity",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "chain_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "impact_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "aggregate_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "conflict_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "claims_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "regression_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "consolidate_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "continuity_plain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-8k",
    "window": 8192
   },
   {
    "depth": 50,
    "family": "chain",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "impact",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "aggregate",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "conflict",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "claims",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "regression",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "consolidate",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   },
   {
    "depth": 50,
    "family": "continuity",
    "lang": "en",
-   "tier": "extension",
+   "tier": "ext-128k",
    "window": 131072
   }
  ],
@@ -1446,7 +1447,7 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "c1b05b400b738e82e22ebcec347961d3e0b9f4ef0ede775e6c9b52eb354d4d31",
+  "ladder.py": "7b9ff72ad74c1f5b5f7048f71045262eb6ac543ea3a8965211f934edc29cb49e",
   "longcases.py": "e033bd9aa7248c561e28f51de8ce955ab61f52ee1cdecaca70cdf4559bdd4c02",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "10a14bdc846b6899c30b605d3bbb878af92be4bcf58cc3a16b936451695396e7",
@@ -1459,10 +1460,11 @@
  "plans": {
   "eval": {
    "blocks": {
-    "extension": 0.94,
+    "ext-128k": 0.75,
+    "ext-8k": 0.19,
     "primary": 1.79
    },
-   "cases_sha256": "dbf521559d241253093b97e88ec07bef701f051364df34cbf7e76e5bd026558c",
+   "cases_sha256": "87016442836ea614511b5d85b108964dfe544a1f07109018c51cb33068e74a10",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1502,25 +1504,25 @@
      }
     },
     "corpus_mb": 12.5,
-    "hours": 2.72,
-    "pessimistic_hours": 4.08,
+    "hours": 2.73,
+    "pessimistic_hours": 4.09,
     "requests": 890,
     "run_mb": 55.8,
     "run_mb_upper": 167.5,
-    "runs": 2,
-    "seconds": 9803,
+    "runs": 3,
+    "seconds": 9813,
     "waves": 890
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "c43af2c5a01cf938871779a7f6cd2d060cd553ab4df5047359757d7b03aebbbb",
+   "sha256": "38ab78371b18811edea75552b13ebd7d3199d2700278177cafb4cb7783fd2d68",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "827ef3122b6134954b9f27368d010fb4240b0641248cc8c8af80c9a11dd7e981",
+   "cases_sha256": "d9c0ca4a54b165b6c6befd60f1989a1f8ca8dfe7fb7e83fc8802e11466d4fafd",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1567,31 +1569,31 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "dc20bef7f28fdd371d5820c9210d4124444960141bc6de3dc21a3347867b9283",
+   "sha256": "e7e10caa3ca51b374392b346b0ea1eed5432a53dac829a547b88b56d34170539",
    "waves": 46
   }
  },
- "protocol": "ladder-2",
+ "protocol": "ladder-3",
  "reserve": 512,
  "rubric": {
-  "id": "ladder-rubric-2",
-  "sha256": "7e969db8d5e394a679d176269512c3106453c733eddcddda20821200ae82faff"
+  "id": "ladder-rubric-3",
+  "sha256": "6217352ff5d4098890f762847fc335b1897e059f94c2a59b849291ffb1717a52"
  },
  "seeds": {
   "eval": [
-   1020889,
-   1986597,
-   2531579,
-   5408551,
-   6242512,
-   6695971,
-   7722841,
-   7929263,
-   8817959,
-   9211460
+   1068328,
+   1187432,
+   1434231,
+   1624184,
+   3878359,
+   4072772,
+   4676338,
+   6128872,
+   8622318,
+   9582987
   ],
   "pilot": [
-   8889697
+   7140297
   ]
  },
  "seeds_per_cell": 10,

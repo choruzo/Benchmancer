@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v2-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v3-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -113,9 +113,9 @@ def solve(task):
             bad = [r for r, m in hyps if r not in good]
             return dict(decision="PREEXISTING", commit="NONE", evidence=refs(*evidence), accepted=refs(*good),
                         rejected=refs(*bad),
-                        explanation=f"{test} already failed in {old} (REF {logs[old][0]}) as in {new} "
-                                    f"(REF {logs[new][0]}), so REF {good[0]} holds and REF {bad[0]} is "
-                                    f"contradicted. Check: rerun {test} on {old}.")
+                        explanation=f"{test} already failed in {old} (REF {logs[old][0]}) before any commit of the "
+                                    f"range, as it does in {new} (REF {logs[new][0]}), so REF {good[0]} holds and "
+                                    f"REF {bad[0]} is contradicted. Check: rerun {test} on {old}.")
         want, got = re.fullmatch(r"FAILED \(expected '(.*)', got '(.*)'\)", state[new]).groups()
         assert got == want.lower()
         (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return value\.lower\(\)")
@@ -137,8 +137,9 @@ def solve(task):
         if not raw:
             assert len({m[3] for _, m in timed}) == 2
             return dict(decision="INSUFFICIENT", blocking="UNKNOWN", evidence=refs(*plain), rejected="",
-                        explanation=f"REF {timed[0][0]} and REF {timed[1][0]} disagree and no raw log resolves "
-                                    f"them. REF {plain[0]} and REF {plain[1]} pass.")
+                        explanation=f"The two latency reports REF {timed[0][0]} and REF {timed[1][0]} disagree and no "
+                                    f"raw log for this build resolves them, so the decision cannot be made. The "
+                                    f"uncontested reports REF {plain[0]} and REF {plain[1]} pass.")
         (log, rm), = raw
         ok = [r for r, m in timed if m[2] == rm[2]]
         bad = [r for r, m in timed if m[2] != rm[2]]
@@ -382,7 +383,10 @@ class AgentTests(unittest.TestCase):
         self.assertEqual(lc.sha(L.RUBRIC_PATH.read_bytes()), L.RUBRIC_SHA256)
         spec = L.rubric()
         self.assertEqual(spec["protocol"], L.VERSION)
-        self.assertEqual([i["id"] for i in spec["automatic"]], ["A1", "A2", "A3", "A4", "A5"])
+        self.assertEqual([i["id"] for i in spec["automatic"]], ["A1", "A2", "A3", "A4", "A5", "A6"])
+        # Earlier rubric versions stay in the package, unchanged, for traceability.
+        old = json.loads((ROOT / "benchmancer/ladder-rubric-v2.json").read_text(encoding="utf-8"))
+        self.assertEqual(old["rubric"], "ladder-rubric-2")
         self.assertTrue(set(spec["applies_to"]) <= set(L.FAMILIES))
 
     def test_score_cli(self):
@@ -485,6 +489,58 @@ class ReviewTests(unittest.TestCase):
                     self.assertTrue(r["explanation"]["gated"])
                     self.assertTrue(r["correct"] or r["category"] == "exact")
 
+    def test_references_alone_do_not_reach_full_auto(self):
+        for family in ("regression", "consolidate", "consolidate_gap"):
+            for seed in range(6):
+                task = L.Task(family, seed, 50)
+                good = solve(task)
+                cited = " ".join(f"REF {r}" for r in re.findall(r"\d{9}", good["explanation"]))
+                cited += "".join(f" {a}" for a in L.world(task).anchors.get("subject", []))
+                r = L.assess(json.dumps(dict(good, explanation=cited)), task)
+                self.assertFalse(r["explanation"]["items"]["A6"])
+                self.assertLess(r["explanation"]["auto"], 1.0)
+
+    def test_gap_conventions_are_stated(self):
+        for family, phrase in (("chain_gap", "still lists the links that are stated"),
+                               ("conflict_gap", "evidence, accepted and rejected are empty"),
+                               ("consolidate_gap", "evidence lists only the uncontested reports")):
+            self.assertIn(phrase, L.world(L.Task(family, 1, 50)).question)
+        w = L.world(L.Task("chain_gap", 1, 50))
+        self.assertEqual(len(w.expected["evidence"].split(",")), 1)
+
+    def test_claims_evidence_is_limited_to_the_build(self):
+        w = L.world(L.Task("claims", 2, 50))
+        build = re.search(r"build-[0-9a-f]{6}", w.question)[0]
+        self.assertIn(f"measurements of {build} that you used", w.question)
+
+    def test_extension_blocks_fail_independently(self):
+        waves = L.evaluation_plan()
+        blocks = {(w["block"], w["window"]) for w in waves}
+        self.assertEqual({b for b, _ in blocks}, {"primary", "ext-8k", "ext-128k"})
+        self.assertEqual({w for b, w in blocks if b == "ext-8k"}, {8192})
+        self.assertEqual({w for b, w in blocks if b == "ext-128k"}, {131072})
+
+    def test_render_reports_failures_per_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = fixtures(Path(tmp) / "corpus")
+            plan = Path(tmp) / "plan.json"
+            waves = [w for w in L.evaluation_plan() if w["window"] == 8192][:3]
+            plan.write_text(json.dumps(waves), encoding="utf-8")
+            ok = L.render(corpus, plan)
+            self.assertEqual((ok["prepared"], ok["failed"]), (3, 0))
+            bad = L.render(corpus, plan, Codec())   # one ID per byte does not fit every 8K wave
+            self.assertEqual(bad["prepared"] + bad["failed"], 3)
+            self.assertEqual(set(bad["failures"]) <= {"ext-8k"}, True)
+
+    def test_tokenizer_codec_needs_the_optional_package(self):
+        try:
+            import tokenizers  # noqa: F401
+        except ImportError:
+            with self.assertRaisesRegex(ValueError, "tokenizers"):
+                L.TokenizerCodec("tokenizer.json")
+        else:
+            self.skipTest("tokenizers is installed")
+
     def test_wrong_commit_scores_zero_explanation(self):
         for seed in range(30):
             task = L.Task("regression", seed, 50)
@@ -519,9 +575,33 @@ class ReviewTests(unittest.TestCase):
             w = L.world(task)
             news = next(t for _, t in parse(w.records) if " turn 3 / " in t)
             fails["cannot_token"] += ("C" if "cannot" in news else "A") != w.expected["option"]
+        for seed in range(120):
+            for family in ("impact", "impact_plain"):
+                w = L.world(L.Task(family, seed, 50))
+                t = w.prefix.split("\n")[0]
+                target = re.search(r"cmp-[0-9a-f]{6}", w.question)[0]
+                # Any runtime dependency except the leaf, without traversing the graph.
+                hit = [m[1] for _, text in parse(w.records) for m in [re.match(
+                    rf"{t} / component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$", text)]
+                    if m and m[2] != "none" and m[1] != target and not re.search(r"/ (dev-only|removed) deps", text)]
+                fails["impact_no_traversal"] += ",".join(sorted(hit)) != w.expected["affected"]
+            for family in ("regression", "regression_plain"):
+                w = L.world(L.Task(family, seed, 50))
+                test = re.search(r"test-[0-9a-f]{6}", w.question)[0]
+                logs = [t for _, t in parse(w.records) if " / CI log / " in t]
+                first = re.search(r"(test-[0-9a-f]{6}):", logs[0])[1]
+                fails["regression_first_in_log"] += ("REGRESSION" if first == test else "PREEXISTING") \
+                    != w.expected["decision"]
+                new = max(logs, key=lambda line: int(re.search(r"build r(\d+)", line)[1]))
+                symptom = re.search(rf"{test}: (.*?)(?: / test-|$)", new)[1]
+                fails["regression_symptom"] += ("REGRESSION" if "expected '" in symptom else "PREEXISTING") \
+                    != w.expected["decision"]
         for name, count in fails.items():
             self.assertGreater(count / n, 0.15, name)
         self.assertEqual(fails["always_reject_hypotheses"], n)
+        self.assertEqual(fails["impact_no_traversal"], 2 * n)
+        self.assertGreater(fails["regression_first_in_log"] / (2 * n), 0.35)
+        self.assertGreater(fails["regression_symptom"] / (2 * n), 0.3)
 
     def test_none_in_a_ref_list_is_format_not_unsupported(self):
         task = L.Task("conflict_gap", 3, 50)

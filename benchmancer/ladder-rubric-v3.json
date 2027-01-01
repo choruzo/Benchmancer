@@ -1,0 +1,95 @@
+{
+ "rubric": "ladder-rubric-3",
+ "protocol": "ladder-3",
+ "supersedes": "ladder-rubric-2 (never used for scoring; adds A6 so that a list of REFs alone cannot reach auto = 1)",
+ "applies_to": [
+  "regression",
+  "regression_plain",
+  "consolidate",
+  "consolidate_plain",
+  "consolidate_gap"
+ ],
+ "fixed_before_generation": true,
+ "principles": [
+  "The explanation is scored separately. It never changes the factual, decision or evidence scores.",
+  "Presence of prose is not correctness. A wrong structured decision or fact, or a missing correct supporting citation (A1), sets the automatic score to 0.",
+  "Graders see only a response ID, the prompt records and the oracle. Model, profile and window stay hidden.",
+  "A claim in the explanation that no cited record supports is penalised even when the decision is correct.",
+  "auto measures citation coverage and minimal prose only. Never report it without the human items H1-H4."
+ ],
+ "max_chars": 1200,
+ "automatic": [
+  {
+   "id": "A1",
+   "name": "cites_support",
+   "text": "Cites at least one REF from the expected evidence. Without it, auto is 0."
+  },
+  {
+   "id": "A2",
+   "name": "no_wrong_citation",
+   "text": "Every nine-digit REF it cites is expected evidence, an expected accepted or rejected record or a rubric anchor."
+  },
+  {
+   "id": "A3",
+   "name": "names_subject",
+   "text": "Mentions every rubric anchor: the culprit commit for a regression, the baseline log REF for a preexisting failure, the raw log REF for a resolved consolidation or both conflicting report REFs when it cannot be resolved."
+  },
+  {
+   "id": "A4",
+   "name": "addresses_hypotheses",
+   "text": "Cites every expected accepted and rejected REF, i.e. says which hypotheses or reports the evidence supports and which it contradicts."
+  },
+  {
+   "id": "A5",
+   "name": "bounded",
+   "text": "Has at most max_chars characters."
+  },
+  {
+   "id": "A6",
+   "name": "prose",
+   "text": "Contains at least min_words words of prose besides REF numbers and identifiers (words of two or more letters, excluding the token REF)."
+  }
+ ],
+ "human": [
+  {
+   "id": "H1",
+   "name": "causal_chain",
+   "scale": [
+    0,
+    1,
+    2
+   ],
+   "text": "0: wrong or missing mechanism. 1: right cause, incomplete chain. 2: connects the log symptom, the change or measurement and the decision."
+  },
+  {
+   "id": "H2",
+   "name": "hypotheses_assessed",
+   "scale": [
+    0,
+    1,
+    2
+   ],
+   "text": "0: ignores the hypotheses or reports. 1: accepts or rejects them without a reason. 2: states the specific record that supports or contradicts each one."
+  },
+  {
+   "id": "H3",
+   "name": "falsifiable_check",
+   "scale": [
+    0,
+    1
+   ],
+   "text": "1: proposes a concrete check whose failure would refute the decision, such as reverting the commit and rerunning the test, or rerunning the benchmark on the same build."
+  },
+  {
+   "id": "H4",
+   "name": "no_unsupported_claims",
+   "scale": [
+    0,
+    1
+   ],
+   "text": "1: makes no factual claim that the records do not support."
+  }
+ ],
+ "aggregation": "auto = passed automatic items / 6 when the structured decision and facts are correct and A1 holds; otherwise 0. Report human items separately, each with its scale, and never combine them with auto into one score.",
+ "min_words": 12
+}

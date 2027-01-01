@@ -1,6 +1,6 @@
 # LS-03: evidence-grounded task ladder (offline)
 
-[LongServe](longserve.md) · [Cases](longserve-cases.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Proposed campaign](longserve-ladder-campaign.md) · [Module](../benchmancer/ladder.py) · [Rubric](../benchmancer/ladder-rubric-v2.json)
+[LongServe](longserve.md) · [Cases](longserve-cases.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Proposed campaign](longserve-ladder-campaign.md) · [Module](../benchmancer/ladder.py) · [Rubric](../benchmancer/ladder-rubric-v3.json)
 
 LS-03 ([#32](https://github.com/choruzo/Benchmancer/issues/32)) adds harder LongServe
 tasks that matter for software engineering and multi-agent work. Each one needs
@@ -30,7 +30,7 @@ M11 ([#14](https://github.com/choruzo/Benchmancer/issues/14)), M12
 The review covers all 29 families on the PR base: the 15 of LongServe v1 and the 14 LS-02
 variants of `lookup` and `absent` ([#35](https://github.com/choruzo/Benchmancer/pull/35),
 protocol `ls02-diagnostics-3`). Line numbers refer to `benchmancer/longcases.py` at
-LS-02 commit `6461885`.
+LS-02 commit `2aecec9` (unchanged from `6461885` for `longcases.py`).
 A capability counts as **covered** if an existing family's oracle *scores* it.
 Prose that is only checked for presence, as in `diagnose`, does not count.
 
@@ -70,11 +70,11 @@ would change its bytes, and v1 and LS-02 families must stay byte-identical.
 | Family | Level | Records | Keys (string values) | Decision labels | Why a new family |
 |---|---|---|---|---|---|
 | `chain` | N2 | 3 links: production manifest → profile catalog → pool registry. Also a staging path for the same service (3 records) and an orphan pool | `decision`, `pool`, `owner`, `evidence` | `RESOLVED`, `INSUFFICIENT` | `join` has one hop and no competing path that shares the queried identifier |
-| `impact` | N2 | 6–8 component records. 2–3 transitive dependents and an optional branch. A dev-only edge and a removed edge are the decoys | `affected`, `count`, `evidence` | — | No family has a graph |
+| `impact` | N2 | 8 component records: 2–3 transitive dependents (with an optional branch when there are 2), an unrelated two-hop chain to the leaf, the leaf, and two decoys with a dev-only and a removed edge to the target. The last affected component also declares a dev-only edge. "Has any runtime dependency" therefore never gives the answer: it fails in all 600 test seeds, against 600/600 in `ladder-2` | `affected`, `count`, `evidence` | — | No family has a graph |
 | `aggregate` | N2 | 4 release node reports, 1 correction and 2 debug reports | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. The corrected node's old value is always above the true maximum, so skipping the correction changes both answers |
 | `conflict` | N3 | Runtime dump, deployed config, the manual, two reports from different roles, a draft config and another component's dump | `value`, `decision`, `evidence`, `accepted`, `rejected` | `UPDATE_DOCS`, `DOCS_OK`, `INSUFFICIENT` | `manual`/`code` never make documentation disagree with runtime evidence and have no abstention. The manual is right in one third of the seeds. Zero, one or two reports are right, so a report cannot be rejected by its role alone |
 | `claims` | N3 | A summary with 4 claims, plus measurements of the same build or of an older build | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has at least one claim of each label |
-| `regression` | N4 | CI logs of r and r+1, three commit diffs, a manual line and two hypotheses from different roles | `decision`, `commit`, `evidence`, `accepted`, `rejected`, `explanation` | `REGRESSION`, `PREEXISTING` | `diagnose` has no logs, no regression and no scored hypothesis. The asked test is a regression in half the seeds and already failed in r in the other half. One hypothesis is right and one wrong, in random order. A wrong one for a preexisting failure may blame the lowercasing commit. Test states have three phrasings each (`PASSED`/`ok`/`passed in`, `FAILED`/`ERROR`/`broken`) |
+| `regression` | N4 | CI logs of r and r+1 with the test order shuffled per log, three commit diffs, a manual line and two hypotheses from different roles. In 90% of the preexisting seeds the asked test already shows the same `expected 'X', got 'x'` symptom in r | `decision`, `commit`, `evidence`, `accepted`, `rejected`, `explanation` | `REGRESSION`, `PREEXISTING` | `diagnose` has no logs, no regression and no scored hypothesis. The asked test is a regression in half the seeds and already failed in r in the other half. One hypothesis is right and one wrong, in random order. A wrong one for a preexisting failure may blame the lowercasing commit. Test states have three phrasings each (`PASSED`/`ok`/`passed in`, `FAILED`/`ERROR`/`broken`) |
 | `consolidate` | N5 | A raw benchmark log, four current specialist reports (the performance and SRE reports contradict each other), a stale report and a private note | `decision`, `blocking`, `evidence`, `rejected`, `explanation` | `RELEASE`, `BLOCK`, `INSUFFICIENT` | `agents`/`handoff` never consolidate. Also tests that a private token is not forwarded |
 | `continuity` | N5 | Turns 1–5 of one session: a constraint at turn 1, a standing decision, new evidence and two proposals. Two turns of another ticket are the decoys | `option`, `superseded`, `evidence`, `rejected` | `A`, `B`, `C` | `edit` swaps a value. Here the new evidence either invalidates the standing decision (→ `C`) or confirms it (→ `A`, `superseded=NONE`), in three phrasings each. `B` always breaks the turn-1 constraint. `rejected` holds every decision or proposal not adopted |
 
@@ -87,7 +87,7 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
 
 - **Stable identity.** `Task(family, seed, depth, lang, split)` has a protocol-qualified
   `key`. Its `instance` is shared by both languages and all controls of the same base, seed,
-  depth and split, and seeds every random choice (`random.Random("ladder-2/<instance>")`).
+  depth and split, and seeds every random choice (`random.Random("ladder-3/<instance>")`).
   `salt` selects the background order from the pinned corpus, as in LongServe v1.
   `split` is part of the instance, so pilot and evaluation tasks share no values, REFs or
   background files (the corpus splits files by digest).
@@ -129,9 +129,21 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   a stale report or another ticket's turns. `claims`, `conflict`, `regression`,
   `consolidate` and `continuity` vary their decision label across seeds. A test requires
   more than 10 of 200 seeds for each label, so a constant answer cannot pass. Another test
-  applies shallow rules to 120 seeds: a `FAILED` token in the baseline log, always rejecting
-  hypotheses or reports, and the word `cannot` in `continuity`. Each rule must fail in more
-  than 15% of seeds, and always rejecting hypotheses fails in all of them.
+  applies shallow rules to 120 seeds. Each must fail in more than 15% of seeds:
+
+  - a `FAILED` token in the baseline log
+  - always rejecting hypotheses or reports
+  - the word `cannot` in `continuity`
+  - "any runtime dependency" in `impact`
+  - "the asked test is first in the CI log" and "an `expected '` symptom in r+1" in `regression`
+
+  Over 300 seeds of the base and `_plain`, in `ladder-2` → `ladder-3`:
+
+  | Rule | `ladder-2` | `ladder-3` |
+  |---|---|---|
+  | impact, no traversal | 600/600 | 0/600 |
+  | regression, asked test first | 600/600 | 320/600 |
+  | regression, symptom | 600/600 | 330/600 |
 
 ## Grading
 
@@ -175,7 +187,7 @@ prose and duplicate keys, and a leaked canary. Each fails in its own category.
 
 ### Explanation rubric
 
-[`ladder-rubric-v2.json`](../benchmancer/ladder-rubric-v2.json) (`ladder-rubric-2`) is
+[`ladder-rubric-v3.json`](../benchmancer/ladder-rubric-v3.json) (`ladder-rubric-3`) is
 fixed before generation, and its SHA-256 is pinned in `ladder.RUBRIC_SHA256` and in the
 freeze record. The automatic items are:
 
@@ -184,6 +196,7 @@ freeze record. The automatic items are:
 - A3: names the anchor (the culprit commit, the baseline log REF, the raw log REF, or both conflicting reports)
 - A4: cites every accepted and rejected REF
 - A5: is at most 1,200 characters
+- A6: has at least 12 words of prose besides REF numbers, so a list of REFs alone cannot reach `auto = 1`
 
 `auto` is the fraction of items passed, but only when the structured decision and facts
 are correct **and** A1 holds. Otherwise it is 0, and `gated` is true. Without that gate,
@@ -198,7 +211,9 @@ Tests cover these cases:
 - The explanations `"."`, a sentence without REFs and a fabricated REF get `auto = 0` in
   `regression`, `regression_plain`, `consolidate`, `consolidate_plain` and `consolidate_gap`.
 
-`ladder-rubric-1` was never used for scoring. It was replaced before any collection.
+`auto` measures citation coverage and minimal prose only. Never report it without the
+human items H1–H4. `ladder-rubric-1` and `ladder-rubric-2` were never used for scoring.
+The v2 file stays in the package, unchanged, for traceability.
 
 ## Rendering and offline checks
 
@@ -211,14 +226,28 @@ give a second, unmarked source.
 one-point anchor tolerance are therefore those of LongServe v1. No `long*.py` file
 changes. A test asserts that the code objects are identical.
 
+Before any window, render the whole plan with the **server's tokenizer files**, read
+locally with the optional `tokenizers` package in a separate environment. No server is
+contacted. This check is a prerequisite ([campaign](longserve-ladder-campaign.md#pilot-gate)).
+
+```sh
+"$tokpy" -I -m benchmancer.ladder render --corpus "$work/sources.json" \
+  --plan examples/ls03/ls03-eval.json --tokenizer "$model_dir/tokenizer.json"   # exit 1 on any failure
+```
+
+`--tokenizer` applies a ChatML layout. The collector still checks real template lengths.
+With the local Qwen3.6 `tokenizer.json` (a relative of the served model, not its exact
+GGUF vocabulary), all 46 pilot and 890 evaluation waves prepare, including the 160 at 8K.
+Failures are reported per block.
+
 `ladder.WordCodec` tokenizes into digit runs, letter runs, whitespace and single
 characters, about 2.4 bytes per token on the corpus. That is more tokens than a typical BPE tokenizer produces for code, so the check is conservative. It is the default for `ladder render`.
 With the pinned corpus (`3b8f4784…`) it prepares all 46 pilot and 890 evaluation
 waves. The one-ID-per-byte codec of LS-02 prepares every 32K and 128K wave. At 8K it
-fails for 82 of 187 waves: the long N3–N5 questions do not fit after a record at 92–95%
-when every byte is a token. A real tokenizer needs far fewer tokens than bytes, but only
-the server tokenizer in the pilot can confirm the 8K waves. A preparation failure there stops the 8K block
-([stopping criteria](longserve-ladder-campaign.md#stopping-criteria)).
+fails for 89 of 187 waves: the long N3–N5 questions do not fit after a record at 92–95%
+when every byte is a token. The tokenizer check above decides. A preparation failure of
+an 8K wave is preregistered as *unprepared*: it is skipped and reported. It never
+stops `ext-128k` ([stopping criteria](longserve-ladder-campaign.md#stopping-criteria)).
 
 `longcases._position` matches token arrays byte by byte. It reports an ambiguous anchor
 when a match is unaligned, instead of searching on. With a large vocabulary this can
@@ -229,7 +258,7 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 
 ## Compatibility and versioning
 
-- The ladder lives in `benchmancer/ladder.py` and `benchmancer/ladder-rubric-v2.json`. The
+- The ladder lives in `benchmancer/ladder.py` and `benchmancer/ladder-rubric-v3.json`. The
   name deliberately does not match `long*.py`. `verify_longserve` and the LS-02 freeze
   record pin the digest of every `long*.py`, so earlier receipts and the LS-02 plan are
   unaffected. No existing file changes apart from documentation, the CHANGELOG and the
@@ -238,18 +267,20 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   unchanged. `test_ladder.py` also asserts that the `long*.py` digests equal the LS-02
   freeze record, that `lc.FAMILIES` contains no ladder family and that the glob misses
   `ladder.py`.
-- The additions have their own version. The protocol is `ladder-2`, used in every key,
-  instance and value seed. The rubric is `ladder-rubric-2`. `tests/fixtures/ladder-v2-snapshot.json`
+- The additions have their own version. The protocol is `ladder-3`, used in every key,
+  instance and value seed. The rubric is `ladder-rubric-3`. `tests/fixtures/ladder-v3-snapshot.json`
   pins all 19 variants across 4 seeds, 5 depths, 2 languages and 2 splits. The background
-  corpus and its digest are LongServe v1's. `ladder-1` was replaced after an independent
-  review, before any collection. Any later change to a generator needs `ladder-3`,
-  never a fixture rewrite.
+  corpus and its digest are LongServe v1's. `ladder-1` and `ladder-2` were replaced after
+  independent reviews, before any collection. `ladder-v2-snapshot.json` and
+  `ladder-rubric-v2.json` are kept unchanged. Any later change to a generator needs
+  `ladder-4`, never a fixture rewrite.
 - The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
   pins `ladder.py`, all `long*.py`, the rubric, the corpus, seeds, cells, contrasts and a
   fingerprint of every planned scenario. `ladder check` fails if any of these changes. Whenever a
   `long*.py` file changes, refreeze this record in the same change, because it pins the module
-  set it was reviewed with. The current record is `ladder-2`, frozen after merging LS-02
-  `6461885` ([#35](https://github.com/choruzo/Benchmancer/pull/35), `ls02-diagnostics-3`).
+  set it was reviewed with. The current record is `ladder-3`, frozen after merging LS-02
+  `2aecec9` ([#35](https://github.com/choruzo/Benchmancer/pull/35), `ls02-diagnostics-3`).
+  That LS-02 commit only changed documentation.
 - Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
   verified with the module set in the LS-02 freeze record. This PR does not change either.
 - The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only

@@ -36,11 +36,12 @@ The campaign must use a tagged release that contains the integration.
 |---|---|---|---|---|---|
 | Pilot | 19 variants at 8K and 32K, depth 50, plus 8 Spanish bases at 8K | 46 | 8K, 32K | 0.09 h | 0.13 h |
 | Primary | 19 variants × depths 5, 50, 95 at 32K, plus 8 Spanish bases at 32K depth 50 | 650 | 32K | 1.79 h | 2.68 h |
-| Extension | 8 bases and their 8 `_plain` controls at 8K depth 50; 8 bases at 128K depth 50 | 240 | 8K, 128K | 0.94 h | 1.41 h |
-| **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.72 h** | **4.08 h** |
+| Extension 8K (`ext-8k`) | 8 bases and their 8 `_plain` controls at 8K depth 50 | 160 | 8K | 0.19 h | 0.29 h |
+| Extension 128K (`ext-128k`) | 8 bases at 128K depth 50 | 80 | 128K | 0.75 h | 1.12 h |
+| **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.73 h** | **4.09 h** |
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
-  `ladder-2/eval` and `ladder-2/pilot` and disjoint from each other. Pilot and evaluation
+  `ladder-3/eval` and `ladder-3/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
 - The order is shuffled with `ORDER_SEED`. Waves that share a background order (the same
   instance with different controls or languages) are more than 12 waves apart. This
@@ -49,7 +50,8 @@ The campaign must use a tagged release that contains the integration.
   128K 31.1 s), plus output at 200 token/s (40–55 tokens, or 220 with an explanation)
   and a 2 s allowance for rendering and server checks. LS-02 measured 0.06 s between
   waves, so the allowance is conservative. The 5 s sampler padding applies before and
-  after each run, not each wave, as in LS-02 `ls02-diagnostics-2`. 32K waves take 65% of
+  after each run, not each wave, as in LS-02. The total counts three evaluation runs,
+  one per block. 32K waves take 65% of
   the time and 128K waves 27%.
 - There are 59 preregistered contrasts, listed in the freeze record:
   - distractors: `_plain` vs base at each depth, paired
@@ -83,7 +85,8 @@ The campaign must use a tagged release that contains the integration.
 - **Windows.**
   1. Pilot and gate review: about 6 minutes of collection plus setup and review.
   2. Primary: about 1.8 h (2.7 h pessimistic).
-  3. Extension: about 0.9 h (1.4 h pessimistic).
+  3. Extensions: `ext-8k` about 0.2 h (0.3 h pessimistic), then `ext-128k` about 0.75 h
+     (1.1 h pessimistic). They are separate runs and can share one window.
 
   Each window also needs setup and `verify_longserve` time. Record the model and weight
   digests, tokenizer, template, engine version, context, cache slots and power cap with
@@ -93,11 +96,14 @@ The campaign must use a tagged release that contains the integration.
 
 Proceed to evaluation only if all of the following hold, then ask the operator again:
 
-- All 46 pilot waves prepare with the server tokenizer, with no `insufficient room` error at 8K.
+- **Before the window, offline:** all 46 pilot and 890 evaluation waves prepare with the
+  server's tokenizer files (`ladder render --tokenizer`, no server). Any 8K failure is listed
+  and preregistered as skipped. A failure at 32K or 128K blocks the campaign.
+- All 46 pilot waves prepare in the collector with the server tokenizer.
 - No answer is truncated at the 512-token reserve.
 - The receipt verifies.
 - The operator or reviewer has read one prompt per family and language and found no
-  ambiguity. A problem requires `ladder-2` and a new freeze, never a silent edit.
+  ambiguity. A problem requires `ladder-4` and a new freeze, never a silent edit.
 
 The gate never uses accuracy.
 
@@ -106,7 +112,8 @@ The gate never uses accuracy.
 The runner stops by itself on interference, capacity changes, foreign receipts and
 transport failures. The operator also stops between waves on any of the following:
 
-- a preparation failure, `cache_mismatch` on a cold wave, or a truncated answer
+- a preparation failure at 32K or 128K, `cache_mismatch` on a cold wave, or a truncated answer.
+  An 8K wave that fails to prepare is recorded as unprepared and skipped, and never stops a block
 - VRAM, memory or swap beyond the limits above, a power cap other than 250 W, or GPU
   temperature beyond the operator's limit
 - three consecutive waves with TTFT above twice the planned median for their window
@@ -130,4 +137,4 @@ partial run and start a new run directory with the remaining waves of the frozen
    safely, with a preparation error and never a wrong grade. Fixing it changes
    `longcases.py` and therefore the module set, so decide whether to include it in the
    integration PR.
-6. Decide whether the 8K extension is worth its time if the pilot shows preparation failures there.
+6. Decide whether `ext-8k` is worth its time if many of its waves fail to prepare. Failures there are skipped and never stop `ext-128k`.
