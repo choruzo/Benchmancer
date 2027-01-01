@@ -16,7 +16,7 @@ This is an exploratory retrieval sweep, not a certification. No cell meets the L
 | Benchmancer | 0.2.0 wheel, Python 3.14.4, `longserve-1` protocol | environment record |
 | Plan | 125 waves, one cold session each, English, reserve 512 tokens, windows 8K–128K | plan, `plan_sha256` in the manifest |
 
-The profile label `iq3xxs-ngramq8-kvf16-mtp3` was typed by the operator. The verifier checks it as a string and does not derive it from the server. Its `kvf16` part disagrees with the captured KV setting `q8`, and the run manifest has no native field for the KV format or its memory tier. The KV format actually used is therefore **unverified**.
+The profile label `iq3xxs-ngramq8-kvf16-mtp3` was typed by the operator. The verifier checks it as a string and does not derive it from the server. Its `kvf16` part disagrees with the captured KV setting `q8`, and the run manifest has no native field for the KV format or its memory tier. The KV format actually used is therefore **unverified**. A read-only check of the deployed Tintero source (`01594f53`) predicts Q8, because this model's head dimension is 256, and the `kvf16` label is probably wrong. The engine's start-up line that would confirm it went to `/dev/null`, because the service config sets no `log`. See the [LS-04 design](https://github.com/choruzo/Benchmancer/pull/36).
 
 ## Verification
 

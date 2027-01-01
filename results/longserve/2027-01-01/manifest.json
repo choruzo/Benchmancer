@@ -120,7 +120,7 @@
     },
     "notes": [
       "The weights digest was not recorded.",
-      "The KV setting reads q8 while the profile label contains kvf16. The manifest carries no native KV format or tier, so the KV format actually used is unverified.",
+      "The KV setting reads q8 while the profile label contains kvf16. The deployed source predicts Q8 (head dimension 256), but the manifest carries no native KV format or tier and the engine's start-up KV line was not logged, so the KV format actually used is unverified.",
       "The instance was the production Qwen4 service, not a dedicated instance."
     ]
   },
