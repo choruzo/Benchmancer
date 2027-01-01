@@ -40,7 +40,7 @@ before drawing conclusions about overhead.
 
 [sweep_audit.py](../benchmancer/sweep_audit.py) audits a closed run without changing it. It
 integrates the power samples again with its own code and fails if coverage disagrees with the
-collector. It then separates total GPU energy from energy above an idle reference, labels each
+collector. It then separates total GPU energy from energy above idle references taken before and after the sweep, labels each
 single-key or multi-value answer from the records in its own context, and writes sanitized rows.
 The published tables are rebuilt from those rows alone:
 

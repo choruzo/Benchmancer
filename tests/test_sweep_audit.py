@@ -8,7 +8,7 @@ from pathlib import Path
 
 from benchmancer.longcases import Case, scenario
 from benchmancer.longprobe import resources
-from benchmancer.sweep_audit import analyze, audit_records, classify, fenced, integrate, unfence
+from benchmancer.sweep_audit import analyze, audit_records, classify, fenced, integrate, integrate_hold, unfence
 
 ROOT = Path(__file__).resolve().parents[1] / "results" / "longserve" / "2027-01-01"
 PERIOD = 100_000_000  # 0.1 s in nanoseconds
@@ -80,6 +80,12 @@ class Energy(unittest.TestCase):
         # 0.05 s ramp 50→100 W, 0.1 s at 100 W, 0.05 s ramp 100→50 W.
         self.assertAlmostEqual(joules, 3.75 + 10 + 3.75)
         self.assertEqual(cover["inside"], 2)
+
+    def test_zero_order_hold(self):
+        times, watts = [0, PERIOD, 2 * PERIOD, 3 * PERIOD], [0.0, 100.0, 100.0, 0.0]
+        # Holds 0 W until 0.1 s, then 100 W: from 0.05 s to 0.25 s that is 0.15 s at 100 W.
+        self.assertAlmostEqual(integrate_hold(times, watts, PERIOD // 2, 5 * PERIOD // 2), 15.0)
+        self.assertAlmostEqual(integrate_hold(times, watts, PERIOD, 2 * PERIOD), 10.0)
 
     def test_incomplete_samples_are_unavailable(self):
         times, watts = trace(100, lambda i: 200.0)
@@ -200,6 +206,10 @@ class SyntheticRun(unittest.TestCase):
         manifest, summary, cases, requests, rows, activity = self.build()
         del rows[100:104]
         with self.assertRaisesRegex(ValueError, "coverage disagreement"):
+            audit_records(manifest, summary, cases, requests, rows, activity, {})
+        manifest, summary, cases, requests, rows, activity = self.build()
+        rows[3]["gpu_power_uw"] = None
+        with self.assertRaisesRegex(ValueError, "no_sensor"):
             audit_records(manifest, summary, cases, requests, rows, activity, {})
 
 

@@ -186,8 +186,11 @@ def audit(run, corpus, receipt=None):
     record["provenance"] = dict(tool="benchmancer.sweep_audit", tool_sha256=_digest(__file__),
                                 receipt_sha256=_digest(receipt) if receipt else None,
                                 receipt=json.loads(Path(receipt).read_text(encoding="utf-8")) if receipt else None)
-    if receipt and record["provenance"]["receipt"]["plan_sha256"] != record["plan_sha256"]:
-        raise ValueError("receipt belongs to another plan")
+    if receipt:
+        signed = record["provenance"]["receipt"]
+        if (signed["plan_sha256"] != record["plan_sha256"] or signed["corpus_sha256"] != manifest["corpus_sha256"]
+                or any(_digest(run / name) != digest for name, digest in signed["files"].items())):
+            raise ValueError("receipt does not match this run")
     return waves, record
 
 
@@ -200,7 +203,9 @@ def audit_records(manifest, summary, cases, requests, samples, activity, facts):
     times = [s["ns"] for s in samples]
     if any(b <= a for a, b in zip(times, times[1:])):
         raise ValueError("non-monotonic samples")
-    microwatts = [s["gpu_power_uw"] for s in samples]
+    microwatts = [s.get("gpu_power_uw") for s in samples]
+    if any(type(uw) is not int for uw in microwatts):
+        raise ValueError("no_sensor: missing power samples")
     watts = [uw / 1e6 for uw in microwatts]
     cap = manifest["sensors"]["power_cap_uw"] / 1e6
 
@@ -322,8 +327,9 @@ def _wh(j):
 
 
 def _interval(k, n):
+    # Round outward so a bound never appears to cross a gate it misses.
     lo, hi = wilson(k, n)
-    return f"[{100 * lo:.0f} %, {100 * hi:.0f} %]"
+    return f"[{math.floor(1000 * lo) / 10:.1f} %, {math.ceil(1000 * hi) / 10:.1f} %]"
 
 
 def _median(xs):
@@ -443,14 +449,15 @@ def analyze(directory):
         return _wh(j / k) if k else "n/a"
 
     p("\n### By window\n")
-    p("| Window | Waves | Energy J | Mean power W | J / 1,000 input tokens | Exact | Semantic | Wh / exact | Wh / semantic |")
-    p("|---|---:|---:|---:|---:|---:|---:|---:|---:|")
+    p("| Window | Waves | Energy J | Per wave J (min–max) | Mean power W | J / 1,000 input tokens | Exact | Semantic | Wh / exact | Wh / semantic |")
+    p("|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|")
     for x in windows:
         rows = [w for w in waves if w["window"] == x]
         j = math.fsum(w["energy_j"] for w in rows)
         secs = math.fsum(w["seconds"] for w in rows)
         k, m = sum(w["passed"] for w in rows), sum(w["semantic"] for w in rows)
-        p(f"| {_k(x)} | {len(rows)} | {j:.0f} | {j / secs:.1f} | "
+        each = [w["energy_j"] for w in rows]
+        p(f"| {_k(x)} | {len(rows)} | {j:.0f} | {min(each):.0f}–{max(each):.0f} | {j / secs:.1f} | "
           f"{1000 * j / sum(w['prompt_tokens'] for w in rows):.2f} | {_pct(k, len(rows))} | "
           f"{_pct(m, len(rows))} | {per(j, k)} | {per(j, m)} |")
 
@@ -467,7 +474,7 @@ def analyze(directory):
 
     p("\n### Samples above the configured cap\n")
     run, run10 = exc["longest_run_above_cap"], exc["longest_run_above_cap_plus_10w"]
-    step = s["interval_s"]
+    step = s["step_ms"]["maximum"] / 1000
     p(f"{exc['samples_above_cap']} of {s['samples']} samples ({100 * exc['fraction_above_cap']:.1f} %) exceed "
       f"{s['power_cap_w']:.0f} W; peak {exc['peak_w']:.0f} W. The longest run of consecutive samples above the cap "
       f"is {run[0]} samples, {run[1]:.1f}–{run[1] + 2 * step:.1f} s; above cap + 10 W, {run10[0]} samples, "
@@ -507,6 +514,8 @@ def main(argv=None):
     b.add_argument("directory", type=Path)
     args = parser.parse_args(argv)
     if args.command == "audit":
+        if args.out.resolve().is_relative_to(args.run.resolve()):
+            parser.error("--out must be outside the run directory")
         _write(args.out, *audit(args.run, args.corpus, args.receipt))
     else:
         print(analyze(args.directory), end="")
