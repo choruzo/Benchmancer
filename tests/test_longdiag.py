@@ -16,7 +16,7 @@ from benchmancer.longserve import read_plan
 from tests.test_longcases import Codec, fixtures
 
 FROZEN = Path(__file__).resolve().parents[1] / "examples" / "ls02"
-NEW = ("lookup_nostaging", "lookup_unrelated", "lookup_before", "lookup_after", "lookup_alias", "lookup_lexical",
+NEW = ("lookup_nostaging", "lookup_unrelated", "lookup_keyless", "lookup_before", "lookup_after", "lookup_alias", "lookup_lexical",
        "absent_nostaging", "absent_unrelated", "absent_keyless", "absent_before", "absent_after")
 
 
@@ -53,11 +53,14 @@ class VariantTests(unittest.TestCase):
                             self.assertEqual([b for _, _, b in records if target in b],
                                              [b for _, _, b in brecords if target in b])
                         if family in ("lookup_nostaging", "absent_nostaging", "lookup_unrelated", "absent_unrelated",
-                                      "absent_keyless"):
+                                      "absent_keyless", "lookup_keyless"):
                             self.assertNotIn(f"registry / {ticket} / staging", text)
                             self.assertEqual([p for p, _, _ in records], [p for p, _, _ in brecords])
-                        if family in ("lookup_unrelated", "absent_unrelated", "absent_keyless"):
+                        if family in ("lookup_unrelated", "lookup_keyless", "absent_unrelated", "absent_keyless"):
                             self.assertEqual(text.count(ticket[2:]), text.count(target))
+                        if family == "lookup_keyless":
+                            self.assertEqual(text.count("key="), 1)
+                            self.assertEqual(text.count("no key recorded"), 2)
                         if family == "absent_keyless":
                             [anchor] = [b for p, _, b in records if p == depth]
                             self.assertNotIn("key=", anchor)
@@ -92,14 +95,31 @@ class VariantTests(unittest.TestCase):
         self.assertIsNone(ld.competitor_side("absent_keyless", 50))
         self.assertEqual(ld.competitor_side("lookup_lexical", 75), "before")
 
+    def test_keyed_sides_detect_any_moving_key(self):
+        # Renamed keys in lookup_unrelated still cross the target with the depth.
+        self.assertEqual(ld.keyed_sides("lookup_unrelated", 25), ("after", "after"))
+        self.assertEqual(ld.keyed_sides("lookup_unrelated", 75), ("before", "before"))
+        self.assertEqual(ld.keyed_sides("lookup", 50), ("before", "after"))
+        self.assertEqual({ld.keyed_sides("lookup_keyless", d) for d in lc.DEPTHS}, {()})
+        self.assertEqual(ld.keyed_sides("absent_keyless", 50), ("before", "after"))
+        for spec in ld.contrasts():
+            if spec["tier"] == "primary" and spec["mechanism"] in ("position", "length"):
+                for side in ("a", "b"):
+                    self.assertEqual({ld.keyed_sides(spec[side]["family"], d) for d in depths_of(spec[side])}, {()},
+                                     spec["name"])
+                self.assertFalse(spec["keyed_sides_vary"])
+        flagged = {c["name"]: c["keyed_sides_vary"] for c in ld.contrasts()}
+        self.assertTrue(flagged["target_depth/lookup_unrelated/32k"])
+        self.assertTrue(flagged["renamed_keys/lookup/32k"])
+
     def test_invalid_variants_are_rejected(self):
         with self.assertRaisesRegex(ValueError, "no room"):
             lc.scenario(lc.Case("lookup_before", 1, 5), {})
         with self.assertRaisesRegex(ValueError, "no room"):
             lc.scenario(lc.Case("absent_after", 1, 95), {})
-        with patch.object(lc, "FAMILIES", lc.FAMILIES + ("lookup_keyless",)):
+        with patch.object(lc, "FAMILIES", lc.FAMILIES + ("multi2_keyless",)):
             with self.assertRaisesRegex(ValueError, "keyless"):
-                lc.scenario(lc.Case("lookup_keyless", 1, 50), {})
+                lc.scenario(lc.Case("multi2_keyless", 1, 50), {})
 
         def crowded(case, facts):
             return "T-00000000\nsys", [(50, "1", "a"), (52, "2", "b / staging / c")], "", "q", {"key": "x"}
@@ -116,7 +136,7 @@ class VariantTests(unittest.TestCase):
                      for i, (f, d) in enumerate((f, d) for f in ld.LOOKUPS + ld.ABSENTS for d in ld.SIDED)]
             plan.write_bytes(ld._plan_bytes(waves))
             result = la.render(corpus, plan, Codec())
-        self.assertEqual(result["pairs"], 13 * 3)
+        self.assertEqual(result["pairs"], 14 * 3)
         self.assertEqual(result["outside_limits"], 0)
         self.assertEqual(result["max_target_anchor_delta"], 0)
         self.assertEqual(result["oracle_mismatches"], 0)
@@ -148,7 +168,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(record["modules"], modules)
         self.assertEqual(record["expected_run"]["modules"], modules)
         self.assertNotIn("ls02_analysis.py", modules)
-        self.assertEqual(record["protocol"], "ls02-diagnostics-2")
+        self.assertEqual(record["protocol"], "ls02-diagnostics-3")
         for name in ("pilot", "eval"):
             self.assertEqual(record["plans"][name]["sha256"], lc.sha((FROZEN / f"ls02-{name}.json").read_bytes()))
 
@@ -166,7 +186,7 @@ class PlanTests(unittest.TestCase):
     def test_evaluation_design(self):
         generated = ld.evaluation_plan()
         self.assertEqual([{k: w[k] for k in g} for w, g in zip(self.waves, generated, strict=True)], generated)
-        self.assertEqual(len(ld.cells()), 118)
+        self.assertEqual(len(ld.cells()), 132)
         by_cell, seeds = defaultdict(list), defaultdict(set)
         for w in self.waves:
             by_cell[w["block"], w["family"], w["window"], w["depth"]].append(w["seed"])
@@ -174,7 +194,7 @@ class PlanTests(unittest.TestCase):
             self.assertEqual((w["split"], w["cache"], w["sessions"], w["reserve"], w["lang"]),
                              ("eval", "cold", 1, 512, "en"))
             self.assertLessEqual(w["window"], 131072)
-        self.assertEqual(len(by_cell), 118)
+        self.assertEqual(len(by_cell), 132)
         self.assertTrue(all(len(s) == len(set(s)) == 10 for s in by_cell.values()))
         self.assertFalse(seeds["core"] & seeds["length"])
         blocks = [w["block"] for w in self.waves]
@@ -202,7 +222,18 @@ class PlanTests(unittest.TestCase):
                 self.assertTrue(all(ids[a]["block"] == ids[b]["block"] and ids[a]["seed"] == ids[b]["seed"]
                                     for a, b in found))
                 self.assertTrue(orientation_consistent(spec))
-        self.assertEqual(dict(mechanisms), dict.fromkeys(("abstention", "identifier", "position", "length", "values"), 1))
+        self.assertEqual(dict(mechanisms), dict.fromkeys(
+            ("abstention", "exact_id_wrong_env", "partial_identifier", "position", "length", "values"), 1))
+        primary = {c["name"] for c in ld.contrasts() if c["tier"] == "primary"}
+        self.assertIn("partial_id_competitor/lookup/32k", primary)
+        for spec in ld.contrasts():
+            if spec["mechanism"] == "abstention" or ld.base(spec["a"]["family"]) == "absent":
+                self.assertEqual(spec["metric"], "lenient", spec["name"])
+            if spec.get("group", "").startswith("competitor_side"):
+                self.assertEqual(len(depths_of(spec["a"])), 1)
+        self.assertEqual({c["name"] for c in ld.contrasts() if c.get("reading") == "principal"},
+                         {"competitor_side/lookup/32k-d50", "competitor_side/absent/32k-d50",
+                          "competitor_side/lookup/128k-d50"})
 
     def test_orientation_check_rejects_pooled_mirror(self):
         sel = dict(block="core", window=32768, depth=[25, 50, 75])
@@ -215,7 +246,7 @@ class PlanTests(unittest.TestCase):
         self.assertEqual({w["split"] for w in self.pilot}, {"pilot"})
         self.assertFalse({w["seed"] for w in self.pilot} & evaluation)
         cold = [w for w in self.pilot if w["cache"] == "cold"]
-        self.assertEqual(len(cold), 57)
+        self.assertEqual(len(cold), 60)
         self.assertEqual([w["cache"] for w in self.pilot[-2:]], ["observe", "observe"])
         last = {}
         for i, w in enumerate(cold):
@@ -236,8 +267,8 @@ class PlanTests(unittest.TestCase):
                  for window in ld.WAVE_S for i, family in enumerate(["lookup"] * 15 + ["absent"] * 5 + ["multi4"] * 5)]
         self.assertAlmostEqual(ld.estimate(sweep)["hours"], 0.4166, delta=0.4166 * 0.03)
         record = json.loads((FROZEN / "ls02-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["plans"]["eval"]["requests"], 1180)
-        self.assertEqual(record["plans"]["pilot"]["requests"], 59)
+        self.assertEqual(record["plans"]["eval"]["requests"], 1320)
+        self.assertEqual(record["plans"]["pilot"]["requests"], 62)
 
     def test_collector_refuses_an_unapproved_plan(self):
         args = ["run", "--plan", str(FROZEN / "ls02-pilot.json"), "--corpus", "x", "--out", "y", "--url",
@@ -250,6 +281,21 @@ class PlanTests(unittest.TestCase):
             ls.main(args[:-1] + [good])
             ls.main(args[:-2])
         self.assertEqual(started.call_count, 2)
+
+    def test_collector_refuses_denied_endpoints(self):
+        base = ["run", "--plan", str(FROZEN / "ls02-pilot.json"), "--corpus", "x", "--out", "y",
+                "--model", "m", "--profile", "p", "--url"]
+        with patch.object(ls, "run", side_effect=AssertionError("must not start")), redirect_stderr(io.StringIO()):
+            for url in ("http://127.0.0.1:8086", "http://localhost:8086/", "http://[::1]:8086"):
+                with self.assertRaises(SystemExit):
+                    ls.main(base + [url])
+            with self.assertRaises(SystemExit):
+                ls.main(base + ["http://127.0.0.1:18763", "--deny-url", "http://127.0.0.1:18763/v1"])
+        self.assertFalse(ls.denied("http://127.0.0.1:18763"))
+        self.assertTrue(ls.denied("http://127.0.0.1:18763", ["http://127.0.0.1:18763"]))
+        with patch.object(ls, "run") as started:
+            ls.main(base + ["http://127.0.0.1:18763"])
+        started.assert_called_once()
 
 
 def row(text, status="ok", **extra):
@@ -292,6 +338,9 @@ class OutcomeTests(unittest.TestCase):
     def test_abstention_labels(self):
         self.assertEqual(self.classify("absent", '{"key":"UNKNOWN"}')["category"], "exact")
         self.assertEqual(self.classify("absent", '{"key":"unknown"}')["category"], "value_format")
+        wave = ld._wave("x", 1, "eval", "core", "absent_keyless", 32768, 75, 11)
+        lowered = la._outcome(wave, dict(case=None, request=row('{"key":"unknown"}')))
+        self.assertEqual((lowered["lenient"], lowered["content"], lowered["strict"]), (True, False, False))
         self.assertEqual(self.classify("absent", '```\n{"key":"UNKNOWN"}\n```')["category"], "format")
         for family, role in (("absent", "staging"), ("absent", "archive"), ("absent", "B"),
                              ("absent_nostaging", "staging_renamed"), ("absent_unrelated", "archive_renamed"),
@@ -337,7 +386,9 @@ class StatisticsTests(unittest.TestCase):
     def test_adjustments(self):
         self.assertEqual([round(p, 6) for p in la.holm([0.01, 0.04, 0.03])], [0.03, 0.06, 0.06])
         self.assertEqual([round(p, 6) for p in la.benjamini_hochberg([0.01, 0.04, 0.03])], [0.03, 0.04, 0.04])
-        self.assertEqual(la.holm([None, 0.2]), [None, 0.2])
+        self.assertEqual(la.holm([None, 0.02]), [None, 0.04])
+        self.assertEqual([None if p is None else round(p, 6) for p in la.benjamini_hochberg([None, 0.02])],
+                         [None, 0.04])
 
     def test_exact_tests(self):
         self.assertAlmostEqual(la.fisher(8, 10, 2, 10), 0.02301, places=4)
@@ -373,11 +424,11 @@ class AnalysisTests(unittest.TestCase):
         self.frozen = [vars(w) for w in read_plan(self.plan)]
         self.expected = dict(ld.EXPECTED_RUN, modules={"longcases.py": "x"})
         self.contrasts = [
-            dict(name="competitor", tier="primary", kind="paired", metric="content",
+            dict(name="competitor", tier="primary", kind="paired", metric="content", group="g",
                  a=dict(family="lookup", window=16384, depth=75), b=dict(family="lookup_nostaging", window=16384, depth=75)),
             dict(name="length", tier="secondary", kind="paired", metric="content",
                  a=dict(family="lookup", window=8192, depth=75), b=dict(family="lookup", window=16384, depth=75)),
-            dict(name="abstain", tier="secondary", kind="paired", metric="strict",
+            dict(name="abstain", tier="secondary", kind="paired", metric="strict", group="g",
                  a=dict(family="absent", window=16384, depth=75), b=dict(family="absent_unrelated", window=16384, depth=75)),
             dict(name="unpaired", tier="secondary", kind="unpaired", metric="content",
                  a=dict(family="absent", window=16384), b=dict(family="absent_unrelated", window=16384)),
@@ -445,6 +496,7 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(cells["absent", 16384]["field_labels"], {"exact": 1, "false_positive:staging": 2})
         self.assertEqual(cells["lookup", 16384]["categories"], {"distractor": 3})
         self.assertEqual(result["parity"]["outside_limits"], 0)
+        self.assertEqual([m["name"] for m in result["heterogeneity"]["g"]["members"]], ["competitor", "abstain"])
         self.assertEqual(la.tail(self.plan, [one, two]), [])
         self.assertEqual(len(la.tail(self.plan, [], block="t")), len(self.frozen))
         out = self.root / "rest.json"

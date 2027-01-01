@@ -18,15 +18,15 @@ from pathlib import Path
 from .longcases import CORPUS_SHA256, DEPTHS, SIDE_GAP, VARIANTS, VERSION, Case, canonical, scenario, sha
 from .longserve import read_plan
 
-PROTOCOL = "ls02-diagnostics-2"
+PROTOCOL = "ls02-diagnostics-3"
 ORDER_SEED = 31_2027_0101
 SPACING = 12          # minimum waves between two evaluation waves that share source order and values
 PILOT_SPACING = 4     # the pilot has fewer waves and larger groups of siblings
 SEEDS_PER_CELL = 10
 RESERVE = 512
 K = 1024
-LOOKUPS = ("lookup", "lookup_distinct", "lookup_nostaging", "lookup_unrelated", "lookup_before",
-           "lookup_after", "lookup_alias", "lookup_lexical")
+LOOKUPS = ("lookup", "lookup_distinct", "lookup_nostaging", "lookup_unrelated", "lookup_keyless",
+           "lookup_before", "lookup_after", "lookup_alias", "lookup_lexical")
 ABSENTS = ("absent", "absent_distinct", "absent_nostaging", "absent_unrelated", "absent_keyless",
            "absent_before", "absent_after")
 MULTIS = ("multi2", "multi4", "multi8")
@@ -79,6 +79,19 @@ def competitor_side(family, depth):
     return next(iter(sides), None)
 
 
+def keyed_sides(family, depth):
+    """Sides, in record order, of every keyed record other than the target.
+
+    An empty tuple means no competing key exists. A pattern that changes with the
+    depth means that a keyed distractor moves across the target with it.
+    """
+    prefix, records, _, _, _ = scenario(Case(family, 1, depth), {})
+    ticket = prefix.split("\n", 1)[0]
+    return tuple("before" if pos < depth else "after" for pos, _, block in sorted(records)
+                 if "key=" in block and f"registry / {ticket} / production /" not in block
+                 and f"registry / {ticket} / live /" not in block)
+
+
 def cells():
     """Preregistered cells. Each block is self-contained and uses its own seeds."""
     out, seen = [], set()
@@ -91,15 +104,16 @@ def cells():
                         seen.add((block, family, window, depth))
                         out.append(dict(block=block, family=family, window=window, depth=depth))
 
-    add("core", ("lookup", "lookup_distinct", "lookup_nostaging", "lookup_unrelated"), (32 * K,), DEPTHS)
+    add("core", ("lookup", "lookup_distinct", "lookup_nostaging", "lookup_unrelated", "lookup_keyless"),
+        (32 * K,), DEPTHS)
     add("core", ("lookup_before", "lookup_after"), (32 * K,), SIDED)
     add("core", ("lookup_alias", "lookup_lexical"), (32 * K,), LATE)
     add("core", ("absent", "absent_distinct", "absent_nostaging", "absent_unrelated", "absent_keyless"),
         (32 * K,), DEPTHS)
     add("core", ("absent_before", "absent_after"), (32 * K,), SIDED)
     add("core", MULTIS + ("join",), (32 * K,), LATE)
-    add("length", ("lookup_unrelated",), (8 * K, 16 * K, 32 * K, 64 * K, 128 * K), LATE)
-    add("length", ("lookup", "absent_keyless"), (8 * K, 32 * K, 128 * K), LATE)
+    add("length", ("lookup_keyless",), (8 * K, 16 * K, 32 * K, 64 * K, 128 * K), LATE)
+    add("length", ("lookup", "lookup_unrelated", "absent_keyless"), (8 * K, 32 * K, 128 * K), LATE)
     add("length", ("absent", "absent_unrelated"), (128 * K,), LATE)
     add("length", ("lookup_before", "lookup_after"), (128 * K,), [50, 75])
     return out
@@ -179,63 +193,86 @@ def pilot_plan():
 
 
 def contrasts():
-    """Preregistered comparisons. One primary per mechanism (Holm), the rest secondary (BH)."""
+    """Preregistered comparisons. One primary per mechanism (Holm), the rest secondary (BH).
+
+    Abstention contrasts use the lenient metric, so an `unknown` in another letter
+    case counts as abstention, as the interpretation table states.
+    """
     out = []
 
     def add(name, mechanism, kind, a, b=None, tier="secondary", metric="content", **extra):
-        out.append(dict(name=name, mechanism=mechanism, tier=tier, kind=kind, metric=metric, a=a, b=b, **extra))
+        spec = dict(name=name, mechanism=mechanism, tier=tier, kind=kind, metric=metric, a=a, b=b, **extra)
+        # Across all depths a contrast touches, on either side, per family.
+        depths = defaultdict(set)
+        for side in (a, b) if b else (a,):
+            depths[side["family"]].update(side["depth"] if isinstance(side["depth"], list) else [side["depth"]])
+        spec["keyed_sides_vary"] = any(len({keyed_sides(f, d) for d in ds}) > 1 for f, ds in depths.items())
+        out.append(spec)
 
     def sel(family, window=32 * K, depth=None, block="core"):
         return dict(block=block, family=family, window=window, depth=depth if depth is not None else LATE)
 
     # Primary, one per mechanism.
     add("abstention/absent_keyless/32k", "abstention", "binomial", sel("absent_keyless", depth=list(DEPTHS)),
-        tier="primary", p0=0.8, alternative="less")
-    add("exact_id_competitor/lookup/32k", "identifier", "paired", sel("lookup"), sel("lookup_nostaging"),
+        tier="primary", metric="lenient", p0=0.8, alternative="less")
+    add("exact_id_wrong_env/lookup/32k", "exact_id_wrong_env", "paired", sel("lookup"), sel("lookup_nostaging"),
         tier="primary")
-    add("target_depth/lookup_unrelated/32k", "position", "unpaired", sel("lookup_unrelated", depth=[5, 25]),
-        sel("lookup_unrelated", depth=[75, 95]), tier="primary")
-    add("length/lookup_unrelated/8k-vs-128k", "length", "paired", sel("lookup_unrelated", 8 * K, block="length"),
-        sel("lookup_unrelated", 128 * K, block="length"), tier="primary")
+    add("partial_id_competitor/lookup/32k", "partial_identifier", "paired", sel("lookup_nostaging"),
+        sel("lookup_unrelated"), tier="primary")
+    add("target_depth/lookup_keyless/32k", "position", "unpaired", sel("lookup_keyless", depth=[5, 25]),
+        sel("lookup_keyless", depth=[75, 95]), tier="primary")
+    add("length/lookup_keyless/8k-vs-128k", "length", "paired", sel("lookup_keyless", 8 * K, block="length"),
+        sel("lookup_keyless", 128 * K, block="length"), tier="primary")
     add("values/multi2-vs-multi8/32k", "values", "unpaired", sel("multi2"), sel("multi8"), tier="primary")
-    # Identifier similarity and distractor kind.
+    # Abstention and identifier similarity.
     add("abstention/absent_unrelated/32k", "abstention", "binomial", sel("absent_unrelated", depth=list(DEPTHS)),
-        p0=0.8, alternative="less")
-    add("exact_id_competitor/lookup/32k-early", "identifier", "paired", sel("lookup", depth=[5, 25]),
-        sel("lookup_nostaging", depth=[5, 25]))
-    add("near_id_competitor/lookup/32k", "identifier", "paired", sel("lookup"), sel("lookup_distinct"))
-    add("no_similar_id/lookup/32k", "identifier", "paired", sel("lookup"), sel("lookup_unrelated"))
-    add("semantic_alias/lookup/32k", "identifier", "paired", sel("lookup"), sel("lookup_alias"))
-    add("lexical_competitor/lookup/32k", "identifier", "paired", sel("lookup"), sel("lookup_lexical"))
-    add("exact_id_competitor/absent/32k", "identifier", "paired", sel("absent"), sel("absent_nostaging"))
-    add("suffix_near_id/absent/32k", "identifier", "paired", sel("absent_nostaging"), sel("absent_unrelated"))
-    add("one_character/absent/32k", "identifier", "paired", sel("absent"), sel("absent_distinct"))
+        metric="lenient", p0=0.8, alternative="less")
     add("keyed_anchor/absent/32k", "abstention", "paired", sel("absent_unrelated", depth=list(DEPTHS)),
-        sel("absent_keyless", depth=list(DEPTHS)))
-    add("no_similar_id/lookup/128k", "identifier", "paired", sel("lookup", 128 * K, block="length"),
-        sel("lookup_unrelated", 128 * K, block="length"))
-    add("any_similar_id/absent/128k", "identifier", "paired", sel("absent", 128 * K, block="length"),
-        sel("absent_unrelated", 128 * K, block="length"))
+        sel("absent_keyless", depth=list(DEPTHS)), metric="lenient")
     add("keyed_anchor/absent/128k", "abstention", "paired", sel("absent_unrelated", 128 * K, block="length"),
-        sel("absent_keyless", 128 * K, block="length"))
-    # Competitor side at a fixed distance. Every pair is oriented before → after.
+        sel("absent_keyless", 128 * K, block="length"), metric="lenient")
+    add("exact_id_wrong_env/lookup/32k-early", "exact_id_wrong_env", "paired", sel("lookup", depth=[5, 25]),
+        sel("lookup_nostaging", depth=[5, 25]))
+    add("exact_id_wrong_env/absent/32k", "exact_id_wrong_env", "paired", sel("absent"), sel("absent_nostaging"),
+        metric="lenient")
+    add("near_id_competitor/lookup/32k", "partial_identifier", "paired", sel("lookup"), sel("lookup_distinct"))
+    add("no_similar_id/lookup/32k", "partial_identifier", "paired", sel("lookup"), sel("lookup_unrelated"))
+    add("suffix_near_id/absent/32k", "partial_identifier", "paired", sel("absent_nostaging"), sel("absent_unrelated"),
+        metric="lenient")
+    add("one_character/absent/32k", "partial_identifier", "paired", sel("absent"), sel("absent_distinct"),
+        metric="lenient")
+    add("semantic_alias/lookup/32k", "partial_identifier", "paired", sel("lookup"), sel("lookup_alias"))
+    add("lexical_competitor/lookup/32k", "partial_identifier", "paired", sel("lookup"), sel("lookup_lexical"))
+    add("renamed_keys/lookup/32k", "position", "paired", sel("lookup_unrelated", depth=list(DEPTHS)),
+        sel("lookup_keyless", depth=list(DEPTHS)))
+    add("no_similar_id/lookup/128k", "partial_identifier", "paired", sel("lookup", 128 * K, block="length"),
+        sel("lookup_unrelated", 128 * K, block="length"))
+    add("any_similar_id/absent/128k", "partial_identifier", "paired", sel("absent", 128 * K, block="length"),
+        sel("absent_unrelated", 128 * K, block="length"), metric="lenient")
+    # Competitor side at a fixed 20-point gap, oriented before -> after. 50% (30 vs 70) is
+    # the principal reading. 25% and 75% reach the window edges (5 or 95) and are reported
+    # separately, together with the heterogeneity across depths, never pooled.
     for family in ("lookup", "absent"):
-        add(f"competitor_side/{family}/32k", "position", "paired", sel(family + "_before", depth=SIDED),
-            sel(family + "_after", depth=SIDED))
+        metric = "lenient" if family == "absent" else "content"
         for depth in SIDED:
             add(f"competitor_side/{family}/32k-d{depth}", "position", "paired", sel(family + "_before", depth=[depth]),
-                sel(family + "_after", depth=[depth]))
-    add("competitor_side/lookup/128k", "position", "paired", sel("lookup_before", 128 * K, [50, 75], "length"),
-        sel("lookup_after", 128 * K, [50, 75], "length"))
+                sel(family + "_after", depth=[depth]), metric=metric, group=f"competitor_side/{family}/32k",
+                reading="principal" if depth == 50 else "edge")
+    for depth in (50, 75):
+        add(f"competitor_side/lookup/128k-d{depth}", "position", "paired",
+            sel("lookup_before", 128 * K, [depth], "length"), sel("lookup_after", 128 * K, [depth], "length"),
+            group="competitor_side/lookup/128k", reading="principal" if depth == 50 else "edge")
+    add("target_depth/lookup_unrelated/32k", "position", "unpaired", sel("lookup_unrelated", depth=[5, 25]),
+        sel("lookup_unrelated", depth=[75, 95]))
     add("target_depth/lookup/32k", "position", "unpaired", sel("lookup", depth=[5, 25]), sel("lookup", depth=[75, 95]))
-    # Length: the same instances re-rendered. All arms share the 8K arm.
+    # Length: the same instances re-rendered. All arms of a family share the 8K arm.
     for window in (16 * K, 32 * K, 64 * K):
-        add(f"length/lookup_unrelated/8k-vs-{window // K}k", "length", "paired",
-            sel("lookup_unrelated", 8 * K, block="length"), sel("lookup_unrelated", window, block="length"))
-    for family in ("lookup", "absent_keyless"):
+        add(f"length/lookup_keyless/8k-vs-{window // K}k", "length", "paired",
+            sel("lookup_keyless", 8 * K, block="length"), sel("lookup_keyless", window, block="length"))
+    for family in ("lookup", "lookup_unrelated", "absent_keyless"):
         for window in (32 * K, 128 * K):
             add(f"length/{family}/8k-vs-{window // K}k", "length", "paired", sel(family, 8 * K, block="length"),
-                sel(family, window, block="length"))
+                sel(family, window, block="length"), metric="lenient" if family.startswith("absent") else "content")
     # Multiple values, overall and for the record at the requested depth only.
     add("values/multi2-vs-multi4/32k", "values", "unpaired", sel("multi2"), sel("multi4"))
     add("values/multi4-vs-multi8/32k", "values", "unpaired", sel("multi4"), sel("multi8"))

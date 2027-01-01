@@ -3,8 +3,8 @@
 [LongServe](longserve.md) · [Cases](longserve-cases.md) · [Metrics](longserve-report.md) · [Plan generator](../benchmancer/longdiag.py) · [Analysis](../benchmancer/ls02_analysis.py) · [Frozen plan](../examples/ls02/)
 
 This is a preregistered design for issue [#31](https://github.com/choruzo/Benchmancer/issues/31).
-Protocol **`ls02-diagnostics-2`** replaces the first draft (`ls02-diagnostics-1`)
-after an independent review. Neither version has been collected. A physical
+Protocol **`ls02-diagnostics-3`** replaces `ls02-diagnostics-1` and `-2` after two
+independent reviews. None of these versions has been collected. A physical
 collection needs separate operator approval and a dedicated instance. It runs in
 approved maintenance windows (see [Resources and requirements](#resources-and-requirements)).
 The published results for the exploratory sweep belong to [#30](https://github.com/choruzo/Benchmancer/issues/30).
@@ -53,7 +53,8 @@ record is unchanged.
 | `lookup`, `absent` | none (v1). lookup: target, `T-X / staging`, `T-X-B`. absent: `T-X-archive` at the depth, staging, `-B` | baseline |
 | `lookup_distinct`, `absent_distinct` | v1. Distractor initial `T` → `X`/`Y`/`R` | one-character identifier change |
 | `lookup_nostaging`, `absent_nostaging` | staging renamed to an unrelated ticket | exact-ID, wrong-environment competitor |
-| `lookup_unrelated`, `absent_unrelated` | every distractor renamed to one unrelated ticket | no similar identifier. For lookup: position and length **without any competitor** |
+| `lookup_unrelated`, `absent_unrelated` | every distractor renamed to one unrelated ticket | no similar identifier. The renamed records still hold keys at the v1 positions |
+| `lookup_keyless` | as `lookup_unrelated`, and every distractor becomes `audit / … / retired / no key recorded` | target position and length with **no competing key anywhere** |
 | `absent_keyless` | as `absent_unrelated`, and the record at the depth becomes `audit / R-… / retired / no key recorded` | abstention without a keyed record at the depth |
 | `lookup_before`, `lookup_after`, `absent_before`, `absent_after` | staging placed exactly 20 points before or after the depth. `-B` renamed | competitor side at a fixed distance |
 | `lookup_alias` | target environment `production` → `live` | semantically compatible alias without lexical overlap |
@@ -63,7 +64,8 @@ An unrelated identifier (`longcases.unrelated()`) has the same length and differ
 the question's identifier at every position. It shares no pair of adjacent characters
 with it. Renamed records keep their schema, so they remain **semantic** distractors
 without lexical overlap. `_nostaging` and `_unrelated` keep the rendered byte length.
-`_alias`, `_lexical` and `_keyless` change a few characters. `_before` and `_after`
+`_alias`, `_lexical` and `_keyless` change a few characters. `_keyless` finds the
+record line by its content, not by its line number. `_before` and `_after`
 change only positions. They exist at 25, 50 and 75%, where `depth ± 20` stays inside
 the window.
 
@@ -72,19 +74,26 @@ The first draft's `_mirror` variants (p → 100 − p) remain in the case genera
 50–75%. They also changed its distance from 67 to 17 points. Pooling them would cancel
 a primacy effect. `longdiag.competitor_side()` reports the side of the exact-ticket
 competitor per family and depth. The [tests](../tests/test_longdiag.py) reject any
-paired contrast whose pooled depths change that orientation.
+paired contrast whose pooled depths change that orientation. `longdiag.keyed_sides()`
+goes further and lists the side of **every** keyed non-target record. In
+`lookup_unrelated`, for example, the renamed staging and `-B` keys lie after the target
+at 5 and 25% and before it at 75 and 95%. The primary position and length contrasts
+therefore use `lookup_keyless`, where that list is empty at every depth, and a test
+enforces it. Every contrast records `keyed_sides_vary` for the depths it touches.
 
 ### Control inventory
 
 | Control | Where it is measured |
 |---|---|
-| exact vs partial identifier | `lookup` vs `lookup_nostaging`, `absent` vs `absent_nostaging` |
+| exact ticket, wrong environment | `lookup` vs `lookup_nostaging`, `absent` vs `absent_nostaging` |
+| partial identifier match | `lookup_nostaging` (keeps `T-X-B`) vs `lookup_unrelated` |
 | near-identical identifiers | `_distinct` (one character), `absent_nostaging` (`-archive`, `-B` suffixes) |
 | semantic distractor, no lexical overlap | staging vs production. Renamed `_unrelated` records keep the schema |
 | lexical distractor, no semantic relation | `lookup_lexical` (`products`) |
 | semantic alias of the target | `lookup_alias` (`live`) |
 | true absence and correct abstention | `absent_unrelated`, `absent_keyless` (category `exact` on an `UNKNOWN` oracle) |
-| competitor side and distance | `_before` vs `_after` at ±20 points |
+| competitor side and distance | `_before` vs `_after` at ±20 points. 50% (30 vs 70) is the principal reading |
+| no competing key | `lookup_keyless` |
 | multiple scattered values | `multi2`, `multi4`, `multi8`, with field accuracy by record position |
 | calculation | `join` at 32K, 50/75/95%. Category `calculation` for a wrong `free` value |
 | invented answers | category `fabricated`: a value found in no record |
@@ -113,9 +122,9 @@ window with input target T = window − reserve:
 A pair outside either limit is excluded from every paired contrast. Each contrast also
 reports `sensitivity_all_pairs` with all pairs, and sets `parity_flag` when more than
 10% of its pairs are excluded. Length contrasts compare windows, so they skip these
-limits. With the pinned corpus and the byte tokenizer, all 59 pilot and 1,180
-evaluation waves render. The 39 and 720 matched pairs differ by at most one token, and
-none exceeds a limit.
+limits. With the pinned corpus and the byte tokenizer, all 62 pilot and 1,320
+evaluation waves render. The 42 and 860 matched pairs show no length or anchor
+difference, and none exceeds a limit.
 
 Unavoidable differences are analysed as such:
 
@@ -150,8 +159,10 @@ precedence: `fabricated`, `false_positive`, `distractor`, `calculation`,
 | `unsent` | planned but never written to the server |
 
 Three rates are reported. *Exact* counts `exact`. *Content* counts `exact` and `format`.
-*Lenient* adds `value_format`. Primary contrasts use content, because the
-formatting errors have their own categories. Invalid and truncated responses count as
+*Lenient* adds `value_format`. Retrieval contrasts use content, because the
+formatting errors have their own categories. **Abstention contrasts use lenient**, so
+`{"key":"unknown"}` counts as correct abstention with a formatting error, consistent
+with the table below. This applies to every contrast on an absent family. Invalid and truncated responses count as
 failures. Unsent waves are excluded and listed separately.
 
 **Preregistered reading of false-positive labels** (absent families):
@@ -184,8 +195,8 @@ it directly, separately from the scatter of additional values.
 
 | File | SHA-256 |
 |---|---|
-| [`ls02-eval.json`](../examples/ls02/ls02-eval.json) | `964911be8164b81b8c357513aacbd4d6903a58a310c9934292bb0edb4f5d391e` |
-| [`ls02-pilot.json`](../examples/ls02/ls02-pilot.json) | `aad16d631030402db274f52cdc898300379ed8f99c7c257360934a2ff7f41e3b` |
+| [`ls02-eval.json`](../examples/ls02/ls02-eval.json) | `e8660018999ebe22066f0b476e224d51167a853242c23a90492b8f929cd20b4d` |
+| [`ls02-pilot.json`](../examples/ls02/ls02-pilot.json) | `5458edfaa3f9d45fd04352541495590eac2c7c8ff7d4a5c3cef69c14d2d9c7cd` |
 
 [`ls02-freeze.json`](../examples/ls02/ls02-freeze.json) records:
 
@@ -194,8 +205,8 @@ it directly, separately from the scatter of additional values.
 - the contrasts with their tier, the parity limits and `expected_run`
 - per plan, the file digest, `cases_sha256` (every planned identity, record and oracle)
   and `report_plan_sha256`, the value the LongServe report and receipt will show:
-  eval `f17dac2cdc5bf7f5074319a1030a3553d669fb8755374584aea2155126206ca8`, pilot
-  `ed45b1bb1b0445154d49976c1315ac6bb6fb0e9132ef389b1f0f9a28fedd72f8`
+  eval `ac316e1b11a334900759593c3bbaaf72376689c72d345342b41e28295290c35a`, pilot
+  `07a20a4be17bad32530dd33d95a635b1623b49b02a91ec0c67a335df3b1ca5c9`
 
 The freeze record changes whenever a collector module changes. Record its digest from
 the checkout used for collection.
@@ -232,66 +243,93 @@ cold wave into a hit. Wave IDs carry the execution index, family, window, depth 
 
 ### Cells (10 seeds each)
 
-`core` (750 waves, all at 32K)
+`core` (800 waves, all at 32K)
 
 | Families | Depths |
 |---|---|
-| `lookup`, `lookup_distinct`, `lookup_nostaging`, `lookup_unrelated` | 5 25 50 75 95 |
+| `lookup`, `lookup_distinct`, `lookup_nostaging`, `lookup_unrelated`, `lookup_keyless` | 5 25 50 75 95 |
 | `absent`, `absent_distinct`, `absent_nostaging`, `absent_unrelated`, `absent_keyless` | 5 25 50 75 95 |
 | `lookup_before`, `lookup_after`, `absent_before`, `absent_after` | 25 50 75 |
 | `lookup_alias`, `lookup_lexical`, `multi2`, `multi4`, `multi8`, `join` | 50 75 95 |
 
-`length` (430 waves, other seeds)
+`length` (520 waves, other seeds)
 
 | Families | Windows | Depths |
 |---|---|---|
-| `lookup_unrelated` | 8K 16K 32K 64K 128K | 50 75 95 |
-| `lookup`, `absent_keyless` | 8K 32K 128K | 50 75 95 |
+| `lookup_keyless` | 8K 16K 32K 64K 128K | 50 75 95 |
+| `lookup`, `lookup_unrelated`, `absent_keyless` | 8K 32K 128K | 50 75 95 |
 | `absent`, `absent_unrelated` | 128K | 50 75 95 |
 | `lookup_before`, `lookup_after` | 128K | 50 75 |
 
-The design has 118 cells: 75 in `core` and 43 in `length`. Early depths (5 and 25%) stay
+The design has 132 cells: 80 in `core` and 52 in `length`. Early depths (5 and 25%) stay
 as controls. Depths 50–95% carry most cells. All windows keep the 512-token output
 reserve. 256K is excluded.
 
 ### Contrasts and statistics
 
-There is one **primary** contrast per mechanism. The five primary p-values use Holm's
-adjustment. The 33 secondary contrasts use Benjamini–Hochberg. All are exploratory
-screens. None certifies a cell.
+There is one **primary** contrast per mechanism. The six primary p-values use Holm's
+adjustment. The 36 secondary contrasts use Benjamini–Hochberg. A contrast without data
+still counts as p = 1 in the size of its family. All are exploratory screens. None
+certifies a cell.
 
 | Mechanism | Primary contrast | Test |
 |---|---|---|
-| 1. inability to abstain | `absent_keyless`, 32K, all depths (50 instances): correct abstention below 0.8 | one-sided exact binomial |
-| 2. identifier confusion | `lookup` vs `lookup_nostaging`, 32K, 50–95% (30 pairs) | exact McNemar, Newcombe method 10 |
-| 3. target position | `lookup_unrelated` 5–25% vs 75–95%, 32K (20 vs 20) | Fisher, Newcombe hybrid |
-| 4. effective length | `lookup_unrelated` 8K vs 128K, 50–95% (30 pairs, same instances) | exact McNemar, Newcombe method 10 |
+| 1. inability to abstain | `absent_keyless`, 32K, all depths (50 instances): lenient abstention below 0.8 | one-sided exact binomial |
+| 2a. exact ticket, wrong environment | `exact_id_wrong_env/lookup/32k`: `lookup` vs `lookup_nostaging`, 50–95% (30 pairs) | exact McNemar, Newcombe method 10 |
+| 2b. partial identifier match | `partial_id_competitor/lookup/32k`: `lookup_nostaging` vs `lookup_unrelated`, 50–95% (30 pairs) | exact McNemar, Newcombe method 10 |
+| 3. target position | `lookup_keyless` 5–25% vs 75–95%, 32K (20 vs 20) | Fisher, Newcombe hybrid |
+| 4. effective length | `lookup_keyless` 8K vs 128K, 50–95% (30 pairs, same instances) | exact McNemar, Newcombe method 10 |
 | 5. multiple values | `multi2` vs `multi8`, 32K, 50–95% (30 vs 30) | Fisher, Newcombe hybrid |
 
-The secondary contrasts cover the other identifier variants at 32K and 128K, the keyed
-anchor, alias and lexical controls, and competitor side. Competitor side is measured
-before vs after at ±20 points, pooled over 25–75% and per depth, at 32K and 128K. They
-also cover target depth with the competitor, the other length arms, multi2 vs multi4, multi4 vs
-multi8 and `values_at_target`. The length contrasts in a family share the same 8K arm, so they are
-not independent. Each paired result includes the 2×2 table, both rates with Wilson
-intervals, the difference with Newcombe's method-10 interval and the exact McNemar
-p-value.
+Mechanism 2 has two primaries. The #30 audit traced every lookup miss to the
+exact-ticket staging record, so 2a tests the failure that was observed. Question 2 of
+the operator's brief asks about partial identifier matches, and 2b tests that. The
+two hypotheses differ and neither implies the other. 2b removes only the `T-X-B`
+suffix match, keeping everything else fixed. Mechanisms 3 and 4 use `lookup_keyless`,
+the only family with no competing key at any depth. `lookup_unrelated` still has keys
+that cross the target with the depth, so it is a secondary comparison
+(`target_depth/lookup_unrelated/32k`, `renamed_keys/lookup/32k`).
+
+**Competitor side.** This is measured before vs after at ±20 points, per depth and
+never pooled. At 50% (competitor at 30 vs 70) the two positions are symmetric. It is the
+**principal reading** (`reading: principal`). At 25% (5 vs 45) and 75% (55 vs 95), one
+position touches a window edge. These are reported as `edge` readings. `analyze` adds a
+`heterogeneity` entry per group. It lists the per-depth differences with their intervals
+and whether those intervals overlap. The same applies at 128K for 50% and 75%.
+
+The remaining secondary contrasts cover:
+
+- the other identifier variants at 32K and 128K
+- the keyed anchor, and the alias and lexical controls
+- target depth with competitors
+- the other length arms, all sharing their family's 8K arm and therefore not independent
+- multi2 vs multi4, multi4 vs multi8, and `values_at_target`
+
+`keyed_sides_vary` marks every contrast whose families place a keyed distractor on
+different sides across the depths it touches. Each paired result includes:
+
+- the 2×2 table
+- both rates with Wilson intervals
+- the difference with Newcombe's method-10 interval
+- the exact McNemar p-value
+- the parity exclusions with the all-pairs sensitivity
 
 **Power.** If all n discordant pairs favour one side, the smallest exact McNemar p-value
 is 2^(1−n): 0.031 for 6 pairs, 0.0078 for 8 and 0.0020 for 10. Holm tests the smallest
-primary p-value at 0.01. A paired primary contrast therefore needs at least 8 one-sided
-discordant pairs. With 30 pairs this is possible. A 10-pair contrast cannot pass any
-correction over many tests. This is why no primary uses 10 pairs.
+of six primary p-values at 0.05/6 ≈ 0.0083. A paired primary contrast therefore needs at
+least 8 one-sided discordant pairs. With 30 pairs this is possible. A 10-pair contrast
+cannot pass any correction over many tests. This is why no primary uses 10 pairs, and
+why the 10-pair side readings are descriptive.
 
-| Primary test | Required result at the Holm 0.01 step (0.05 for the last) |
+| Primary test | Required result at the first Holm step, 0.0083 (last step, 0.05) |
 |---|---|
-| mechanism 1 (n = 50, p₀ = 0.8) | at most 32/50 correct (34/50) |
+| mechanism 1 (n = 50, p₀ = 0.8) | at most 32/50 abstentions (34/50) |
 | mechanisms 3 and 5 | 20/20 vs at most 13/20 (15/20), or 30/30 vs at most 22/30 (24/30) |
 
 ## Pilot
 
-[`ls02-pilot.json`](../examples/ls02/ls02-pilot.json) has 59 waves. It runs every
-planned family at 75% at 8K, 32K and 128K, one seed per window. Siblings that share a
+[`ls02-pilot.json`](../examples/ls02/ls02-pilot.json) has 62 waves. It runs all 20
+planned families at 75% at 8K, 32K and 128K, one seed per window. Siblings that share a
 salt are at least 4 positions apart. Two observed cache probes close the pilot:
 
 - an immediate repeat of the last cold wave
@@ -318,10 +356,13 @@ a new protocol ID and a new freeze. Never edit these files.
 
 | | Waves (= requests) | Estimate | ×1.5 |
 |---|---|---|---|
-| Pilot | 59 | 0.23 h | 0.34 h |
-| `core` | 750 | 1.58 h | 2.37 h |
-| `length` | 430 | 2.05 h | 3.07 h |
-| Evaluation total | 1,180 | 3.63 h | 5.45 h |
+| Pilot | 62 | 0.25 h | 0.37 h |
+| `core` | 800 | 1.69 h | 2.53 h |
+| `length` | 520 | 2.39 h | 3.58 h |
+| Evaluation total | 1,320 | 4.07 h | 6.11 h |
+
+These are the rounded values stored in the freeze record. The ×1.5 column is computed
+before rounding.
 
 The estimate uses the sweep's **measured** median wall time of a single-session wave:
 
@@ -337,14 +378,15 @@ On top of that it adds:
 - 10 s of sampling padding once per run (the runner pads only before and after a run)
 
 Applied to the sweep's composition, the model gives 0.42 h against the observed 0.417 h.
-The 128K waves take 45% of the evaluation time. `longdiag.estimate()` reproduces these
+The 128K waves take 47% of the evaluation time. `longdiag.estimate()` reproduces these
 figures, and the freeze record stores them by window.
 
 - **VRAM.** During the sweep, VRAM used was 28,926,263,296 B (26.9 GiB) at rest and
   peaked at 30,448,824,320 B (28.4 GiB), out of 34,208,743,424 B (31.9 GiB). This plan
   stays at or below 128K. **Stop above 32,212,254,720 B (30.0 GiB).**
-- **Host memory.** `MemAvailable` stayed above 10,798,272,512 B (10.1 GiB). `SwapFree` was
-  0 throughout, so the 4 GiB swap was full, and the server's `VmSwap` stayed 0.
+- **Host memory.** `MemAvailable` stayed above 10,798,272,512 B (10.1 GiB). `SwapFree`
+  varied between 0 and 1,409,024 B, so the 4 GiB swap stayed practically full. The
+  server's `VmSwap` stayed 0.
   **Stop if `MemAvailable` falls below 2 GiB or the server's `VmSwap` rises above 0.**
   The collector holds the corpus and cached token arrays, at most a few hundred MB.
 - **Power.** The cap read 250 W. `power1_average` exceeded 250 W in 5,028 of 15,100
@@ -353,14 +395,14 @@ figures, and the freeze record stores them by window.
   attributes a cause. A cap reading other than 250,000,000 µW invalidates the run
   identity.
 - **Disk.** The sweep wrote 9.2 KB of records per wave and 8.5 MB of samples per hour.
-  Expect about 42 MB for the evaluation and 2.5 MB for the pilot, plus 12.5 MB of corpus.
+  Expect about 47 MB for the evaluation and 2.7 MB for the pilot, plus 12.5 MB of corpus.
   Reserve at least 1 GB.
 - **Instance.** The runner needs an idle server without other traffic. It stops on
-  unaccounted requests and must never target the production endpoint
-  (`127.0.0.1:8086`). The sweep peak leaves no VRAM for a second instance of this size.
+  unaccounted requests. `longserve run` refuses port 8086, the production endpoint,
+  on any host before it connects. The sweep peak leaves no VRAM for a second instance of this size.
   A collection therefore **requires operator approval** for a production outage in
-  three windows: pilot and gate review (about 30 minutes), `core` (about 1.6 h, 2.4 h
-  pessimistic) and `length` (about 2.1 h, 3.1 h pessimistic), plus setup and
+  three windows: pilot and gate review (about 30 minutes), `core` (about 1.7 h, 2.5 h
+  pessimistic) and `length` (about 2.4 h, 3.6 h pessimistic), plus setup and
   verification.
 - **Record with every run.** Pass `--bdf` so that the manifest records
   `sensors.power_cap_uw`, and write `ls02-instance.json` with the fields above.
@@ -385,7 +427,10 @@ start a new run directory with the remaining waves:
   --block core "$work/ls02-e1" --out "$work/ls02-e2-plan.json"
 ```
 
-`tail` keeps the frozen order and IDs. `analyze` accepts several run directories in
+`tail` keeps the frozen order and IDs. It prints the SHA-256 of the file it writes.
+Pass **that** digest to `--approved-plan` for the resumed run. Keep both the original
+plan digest and the tail digest with the runs. `analyze` checks every wave of the
+resumed run against the frozen plan. `analyze` accepts several run directories in
 order. It uses the first submitted attempt of each wave, reports later attempts as
 `repeats_ignored` and rejects waves that are not in the frozen plan.
 
@@ -403,7 +448,7 @@ plans="$bench/examples/ls02"
   --plan "$plans/ls02-pilot.json"                    # byte tokenizer, offline
 "$py" -I -m benchmancer.longserve run --url "$url" --model "$model" --profile "$profile" \
   --corpus "$work/sources.json" --plan "$plans/ls02-pilot.json" \
-  --approved-plan aad16d631030402db274f52cdc898300379ed8f99c7c257360934a2ff7f41e3b \
+  --approved-plan 5458edfaa3f9d45fd04352541495590eac2c7c8ff7d4a5c3cef69c14d2d9c7cd \
   --bdf "$bdf" --server-pid "$pid" --out "$work/ls02-p1"
 # write "$work/ls02-p1/ls02-instance.json", then:
 "$py" -I -m benchmancer.ls02_analysis analyze --freeze "$plans/ls02-freeze.json" \
@@ -412,8 +457,13 @@ plans="$bench/examples/ls02"
 
 `--approved-plan` is an optional guard. `longserve run` refuses to start before any
 connection unless the plan file has that SHA-256. Without the flag, behaviour is
-unchanged. A deny list of endpoints, for example the production port, is a proposal
-and is not implemented. The runner already accepts loopback addresses only.
+unchanged.
+
+`longserve run` **always** refuses port 8086 on any host (`DENIED_PORTS`) before it
+connects, because that is the production Tintero endpoint. `--deny-url URL`
+(repeatable) refuses further endpoints, compared by host and port. There is no
+override. Use a different port for the dedicated instance. This is the only default
+behaviour that changes. The runner already accepts loopback addresses only.
 
 ## Certification (later, separate)
 
@@ -456,6 +506,18 @@ Exploratory results never count toward certification.
     for binomial contrasts.
   - Cells carry `block` instead of `tier`.
   - `_mirror` families are no longer planned.
+- **Changes in protocol 3:**
+  - Adds the family `lookup_keyless` and the functions `longdiag.keyed_sides()`,
+    `longserve.denied()`, `longserve.endpoint()` and `longserve.DENIED_PORTS`, plus the
+    `--deny-url` option.
+  - `exact_id_competitor/*` contrasts are renamed `exact_id_wrong_env/*`. The pooled
+    `competitor_side/*` contrasts are split into per-depth entries with `group` and
+    `reading`.
+  - Contrasts gained `keyed_sides_vary`. The analysis output gained `heterogeneity`.
+  - `tail` prints the digest of its output file.
+  - `Case`, `Corpus`, `Renderer`, `scenario`, `VERSION`, `CORPUS_SHA256`, `canonical` and
+    `sha` are unchanged. The digests of `longcases.py`, `longserve.py` and `longdiag.py`
+    change, so any stacked freeze that records `long*.py` digests must be regenerated.
 - Results in `results/` and the M11–M13 identifiers are unchanged.
 
 ## Limitations
