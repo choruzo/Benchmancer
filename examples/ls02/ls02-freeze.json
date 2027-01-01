@@ -1,8 +1,8 @@
 {
  "case_version": "longserve-1",
  "cell_counts": {
-  "core": 75,
-  "length": 43
+  "core": 80,
+  "length": 52
  },
  "cells": [
   {
@@ -127,6 +127,36 @@
   },
   {
    "block": "core",
+   "depth": 5,
+   "family": "lookup_keyless",
+   "window": 32768
+  },
+  {
+   "block": "core",
+   "depth": 25,
+   "family": "lookup_keyless",
+   "window": 32768
+  },
+  {
+   "block": "core",
+   "depth": 50,
+   "family": "lookup_keyless",
+   "window": 32768
+  },
+  {
+   "block": "core",
+   "depth": 75,
+   "family": "lookup_keyless",
+   "window": 32768
+  },
+  {
+   "block": "core",
+   "depth": 95,
+   "family": "lookup_keyless",
+   "window": 32768
+  },
+  {
+   "block": "core",
    "depth": 25,
    "family": "lookup_before",
    "window": 32768
@@ -458,91 +488,91 @@
   {
    "block": "length",
    "depth": 50,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 8192
   },
   {
    "block": "length",
    "depth": 75,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 8192
   },
   {
    "block": "length",
    "depth": 95,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 8192
   },
   {
    "block": "length",
    "depth": 50,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 16384
   },
   {
    "block": "length",
    "depth": 75,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 16384
   },
   {
    "block": "length",
    "depth": 95,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 16384
   },
   {
    "block": "length",
    "depth": 50,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 32768
   },
   {
    "block": "length",
    "depth": 75,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 32768
   },
   {
    "block": "length",
    "depth": 95,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 32768
   },
   {
    "block": "length",
    "depth": 50,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 65536
   },
   {
    "block": "length",
    "depth": 75,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 65536
   },
   {
    "block": "length",
    "depth": 95,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 65536
   },
   {
    "block": "length",
    "depth": 50,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 131072
   },
   {
    "block": "length",
    "depth": 75,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 131072
   },
   {
    "block": "length",
    "depth": 95,
-   "family": "lookup_unrelated",
+   "family": "lookup_keyless",
    "window": 131072
   },
   {
@@ -597,6 +627,60 @@
    "block": "length",
    "depth": 95,
    "family": "lookup",
+   "window": 131072
+  },
+  {
+   "block": "length",
+   "depth": 50,
+   "family": "lookup_unrelated",
+   "window": 8192
+  },
+  {
+   "block": "length",
+   "depth": 75,
+   "family": "lookup_unrelated",
+   "window": 8192
+  },
+  {
+   "block": "length",
+   "depth": 95,
+   "family": "lookup_unrelated",
+   "window": 8192
+  },
+  {
+   "block": "length",
+   "depth": 50,
+   "family": "lookup_unrelated",
+   "window": 32768
+  },
+  {
+   "block": "length",
+   "depth": 75,
+   "family": "lookup_unrelated",
+   "window": 32768
+  },
+  {
+   "block": "length",
+   "depth": 95,
+   "family": "lookup_unrelated",
+   "window": 32768
+  },
+  {
+   "block": "length",
+   "depth": 50,
+   "family": "lookup_unrelated",
+   "window": 131072
+  },
+  {
+   "block": "length",
+   "depth": 75,
+   "family": "lookup_unrelated",
+   "window": 131072
+  },
+  {
+   "block": "length",
+   "depth": 95,
+   "family": "lookup_unrelated",
    "window": 131072
   },
   {
@@ -730,9 +814,10 @@
    },
    "alternative": "less",
    "b": null,
+   "keyed_sides_vary": true,
    "kind": "binomial",
    "mechanism": "abstention",
-   "metric": "content",
+   "metric": "lenient",
    "name": "abstention/absent_keyless/32k",
    "p0": 0.8,
    "tier": "primary"
@@ -758,10 +843,39 @@
     "family": "lookup_nostaging",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "exact_id_wrong_env",
    "metric": "content",
-   "name": "exact_id_competitor/lookup/32k",
+   "name": "exact_id_wrong_env/lookup/32k",
+   "tier": "primary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_nostaging",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "partial_identifier",
+   "metric": "content",
+   "name": "partial_id_competitor/lookup/32k",
    "tier": "primary"
   },
   {
@@ -771,7 +885,7 @@
      5,
      25
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 32768
    },
    "b": {
@@ -780,13 +894,14 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "unpaired",
    "mechanism": "position",
    "metric": "content",
-   "name": "target_depth/lookup_unrelated/32k",
+   "name": "target_depth/lookup_keyless/32k",
    "tier": "primary"
   },
   {
@@ -797,7 +912,7 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 8192
    },
    "b": {
@@ -807,13 +922,14 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 131072
    },
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
-   "name": "length/lookup_unrelated/8k-vs-128k",
+   "name": "length/lookup_keyless/8k-vs-128k",
    "tier": "primary"
   },
   {
@@ -837,6 +953,7 @@
     "family": "multi8",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "unpaired",
    "mechanism": "values",
    "metric": "content",
@@ -858,11 +975,72 @@
    },
    "alternative": "less",
    "b": null,
+   "keyed_sides_vary": true,
    "kind": "binomial",
    "mechanism": "abstention",
-   "metric": "content",
+   "metric": "lenient",
    "name": "abstention/absent_unrelated/32k",
    "p0": 0.8,
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     5,
+     25,
+     50,
+     75,
+     95
+    ],
+    "family": "absent_unrelated",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     5,
+     25,
+     50,
+     75,
+     95
+    ],
+    "family": "absent_keyless",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "abstention",
+   "metric": "lenient",
+   "name": "keyed_anchor/absent/32k",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_unrelated",
+    "window": 131072
+   },
+   "b": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_keyless",
+    "window": 131072
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "abstention",
+   "metric": "lenient",
+   "name": "keyed_anchor/absent/128k",
    "tier": "secondary"
   },
   {
@@ -884,10 +1062,39 @@
     "family": "lookup_nostaging",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "exact_id_wrong_env",
    "metric": "content",
-   "name": "exact_id_competitor/lookup/32k-early",
+   "name": "exact_id_wrong_env/lookup/32k-early",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_nostaging",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "exact_id_wrong_env",
+   "metric": "lenient",
+   "name": "exact_id_wrong_env/absent/32k",
    "tier": "secondary"
   },
   {
@@ -911,8 +1118,9 @@
     "family": "lookup_distinct",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "partial_identifier",
    "metric": "content",
    "name": "near_id_competitor/lookup/32k",
    "tier": "secondary"
@@ -938,10 +1146,67 @@
     "family": "lookup_unrelated",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "partial_identifier",
    "metric": "content",
    "name": "no_similar_id/lookup/32k",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_nostaging",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_unrelated",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "partial_identifier",
+   "metric": "lenient",
+   "name": "suffix_near_id/absent/32k",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "absent_distinct",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "partial_identifier",
+   "metric": "lenient",
+   "name": "one_character/absent/32k",
    "tier": "secondary"
   },
   {
@@ -965,8 +1230,9 @@
     "family": "lookup_alias",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "partial_identifier",
    "metric": "content",
    "name": "semantic_alias/lookup/32k",
    "tier": "secondary"
@@ -992,8 +1258,9 @@
     "family": "lookup_lexical",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "partial_identifier",
    "metric": "content",
    "name": "lexical_competitor/lookup/32k",
    "tier": "secondary"
@@ -1002,94 +1269,13 @@
    "a": {
     "block": "core",
     "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent",
-    "window": 32768
-   },
-   "b": {
-    "block": "core",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_nostaging",
-    "window": 32768
-   },
-   "kind": "paired",
-   "mechanism": "identifier",
-   "metric": "content",
-   "name": "exact_id_competitor/absent/32k",
-   "tier": "secondary"
-  },
-  {
-   "a": {
-    "block": "core",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_nostaging",
-    "window": 32768
-   },
-   "b": {
-    "block": "core",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_unrelated",
-    "window": 32768
-   },
-   "kind": "paired",
-   "mechanism": "identifier",
-   "metric": "content",
-   "name": "suffix_near_id/absent/32k",
-   "tier": "secondary"
-  },
-  {
-   "a": {
-    "block": "core",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent",
-    "window": 32768
-   },
-   "b": {
-    "block": "core",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_distinct",
-    "window": 32768
-   },
-   "kind": "paired",
-   "mechanism": "identifier",
-   "metric": "content",
-   "name": "one_character/absent/32k",
-   "tier": "secondary"
-  },
-  {
-   "a": {
-    "block": "core",
-    "depth": [
      5,
      25,
      50,
      75,
      95
     ],
-    "family": "absent_unrelated",
+    "family": "lookup_unrelated",
     "window": 32768
    },
    "b": {
@@ -1101,13 +1287,14 @@
      75,
      95
     ],
-    "family": "absent_keyless",
+    "family": "lookup_keyless",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "abstention",
+   "mechanism": "position",
    "metric": "content",
-   "name": "keyed_anchor/absent/32k",
+   "name": "renamed_keys/lookup/32k",
    "tier": "secondary"
   },
   {
@@ -1131,8 +1318,9 @@
     "family": "lookup_unrelated",
     "window": 131072
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
+   "mechanism": "partial_identifier",
    "metric": "content",
    "name": "no_similar_id/lookup/128k",
    "tier": "secondary"
@@ -1158,68 +1346,15 @@
     "family": "absent_unrelated",
     "window": 131072
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
-   "mechanism": "identifier",
-   "metric": "content",
+   "mechanism": "partial_identifier",
+   "metric": "lenient",
    "name": "any_similar_id/absent/128k",
    "tier": "secondary"
   },
   {
    "a": {
-    "block": "length",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_unrelated",
-    "window": 131072
-   },
-   "b": {
-    "block": "length",
-    "depth": [
-     50,
-     75,
-     95
-    ],
-    "family": "absent_keyless",
-    "window": 131072
-   },
-   "kind": "paired",
-   "mechanism": "abstention",
-   "metric": "content",
-   "name": "keyed_anchor/absent/128k",
-   "tier": "secondary"
-  },
-  {
-   "a": {
-    "block": "core",
-    "depth": [
-     25,
-     50,
-     75
-    ],
-    "family": "lookup_before",
-    "window": 32768
-   },
-   "b": {
-    "block": "core",
-    "depth": [
-     25,
-     50,
-     75
-    ],
-    "family": "lookup_after",
-    "window": 32768
-   },
-   "kind": "paired",
-   "mechanism": "position",
-   "metric": "content",
-   "name": "competitor_side/lookup/32k",
-   "tier": "secondary"
-  },
-  {
-   "a": {
     "block": "core",
     "depth": [
      25
@@ -1235,10 +1370,13 @@
     "family": "lookup_after",
     "window": 32768
    },
+   "group": "competitor_side/lookup/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
    "metric": "content",
    "name": "competitor_side/lookup/32k-d25",
+   "reading": "edge",
    "tier": "secondary"
   },
   {
@@ -1258,10 +1396,13 @@
     "family": "lookup_after",
     "window": 32768
    },
+   "group": "competitor_side/lookup/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
    "metric": "content",
    "name": "competitor_side/lookup/32k-d50",
+   "reading": "principal",
    "tier": "secondary"
   },
   {
@@ -1281,37 +1422,13 @@
     "family": "lookup_after",
     "window": 32768
    },
+   "group": "competitor_side/lookup/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
    "metric": "content",
    "name": "competitor_side/lookup/32k-d75",
-   "tier": "secondary"
-  },
-  {
-   "a": {
-    "block": "core",
-    "depth": [
-     25,
-     50,
-     75
-    ],
-    "family": "absent_before",
-    "window": 32768
-   },
-   "b": {
-    "block": "core",
-    "depth": [
-     25,
-     50,
-     75
-    ],
-    "family": "absent_after",
-    "window": 32768
-   },
-   "kind": "paired",
-   "mechanism": "position",
-   "metric": "content",
-   "name": "competitor_side/absent/32k",
+   "reading": "edge",
    "tier": "secondary"
   },
   {
@@ -1331,10 +1448,13 @@
     "family": "absent_after",
     "window": 32768
    },
+   "group": "competitor_side/absent/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
-   "metric": "content",
+   "metric": "lenient",
    "name": "competitor_side/absent/32k-d25",
+   "reading": "edge",
    "tier": "secondary"
   },
   {
@@ -1354,10 +1474,13 @@
     "family": "absent_after",
     "window": 32768
    },
+   "group": "competitor_side/absent/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
-   "metric": "content",
+   "metric": "lenient",
    "name": "competitor_side/absent/32k-d50",
+   "reading": "principal",
    "tier": "secondary"
   },
   {
@@ -1377,17 +1500,45 @@
     "family": "absent_after",
     "window": 32768
    },
+   "group": "competitor_side/absent/32k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
-   "metric": "content",
+   "metric": "lenient",
    "name": "competitor_side/absent/32k-d75",
+   "reading": "edge",
    "tier": "secondary"
   },
   {
    "a": {
     "block": "length",
     "depth": [
-     50,
+     50
+    ],
+    "family": "lookup_before",
+    "window": 131072
+   },
+   "b": {
+    "block": "length",
+    "depth": [
+     50
+    ],
+    "family": "lookup_after",
+    "window": 131072
+   },
+   "group": "competitor_side/lookup/128k",
+   "keyed_sides_vary": false,
+   "kind": "paired",
+   "mechanism": "position",
+   "metric": "content",
+   "name": "competitor_side/lookup/128k-d50",
+   "reading": "principal",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "length",
+    "depth": [
      75
     ],
     "family": "lookup_before",
@@ -1396,16 +1547,44 @@
    "b": {
     "block": "length",
     "depth": [
-     50,
      75
     ],
     "family": "lookup_after",
     "window": 131072
    },
+   "group": "competitor_side/lookup/128k",
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "position",
    "metric": "content",
-   "name": "competitor_side/lookup/128k",
+   "name": "competitor_side/lookup/128k-d75",
+   "reading": "edge",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "core",
+    "depth": [
+     5,
+     25
+    ],
+    "family": "lookup_unrelated",
+    "window": 32768
+   },
+   "b": {
+    "block": "core",
+    "depth": [
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "unpaired",
+   "mechanism": "position",
+   "metric": "content",
+   "name": "target_depth/lookup_unrelated/32k",
    "tier": "secondary"
   },
   {
@@ -1427,6 +1606,7 @@
     "family": "lookup",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "unpaired",
    "mechanism": "position",
    "metric": "content",
@@ -1441,7 +1621,7 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 8192
    },
    "b": {
@@ -1451,13 +1631,14 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 16384
    },
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
-   "name": "length/lookup_unrelated/8k-vs-16k",
+   "name": "length/lookup_keyless/8k-vs-16k",
    "tier": "secondary"
   },
   {
@@ -1468,7 +1649,7 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 8192
    },
    "b": {
@@ -1478,13 +1659,14 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
-   "name": "length/lookup_unrelated/8k-vs-32k",
+   "name": "length/lookup_keyless/8k-vs-32k",
    "tier": "secondary"
   },
   {
@@ -1495,7 +1677,7 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 8192
    },
    "b": {
@@ -1505,13 +1687,14 @@
      75,
      95
     ],
-    "family": "lookup_unrelated",
+    "family": "lookup_keyless",
     "window": 65536
    },
+   "keyed_sides_vary": false,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
-   "name": "length/lookup_unrelated/8k-vs-64k",
+   "name": "length/lookup_keyless/8k-vs-64k",
    "tier": "secondary"
   },
   {
@@ -1535,6 +1718,7 @@
     "family": "lookup",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
@@ -1562,10 +1746,67 @@
     "family": "lookup",
     "window": 131072
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
    "mechanism": "length",
    "metric": "content",
    "name": "length/lookup/8k-vs-128k",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 8192
+   },
+   "b": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 32768
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "length",
+   "metric": "content",
+   "name": "length/lookup_unrelated/8k-vs-32k",
+   "tier": "secondary"
+  },
+  {
+   "a": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 8192
+   },
+   "b": {
+    "block": "length",
+    "depth": [
+     50,
+     75,
+     95
+    ],
+    "family": "lookup_unrelated",
+    "window": 131072
+   },
+   "keyed_sides_vary": true,
+   "kind": "paired",
+   "mechanism": "length",
+   "metric": "content",
+   "name": "length/lookup_unrelated/8k-vs-128k",
    "tier": "secondary"
   },
   {
@@ -1589,9 +1830,10 @@
     "family": "absent_keyless",
     "window": 32768
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
    "mechanism": "length",
-   "metric": "content",
+   "metric": "lenient",
    "name": "length/absent_keyless/8k-vs-32k",
    "tier": "secondary"
   },
@@ -1616,9 +1858,10 @@
     "family": "absent_keyless",
     "window": 131072
    },
+   "keyed_sides_vary": true,
    "kind": "paired",
    "mechanism": "length",
-   "metric": "content",
+   "metric": "lenient",
    "name": "length/absent_keyless/8k-vs-128k",
    "tier": "secondary"
   },
@@ -1643,6 +1886,7 @@
     "family": "multi4",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "unpaired",
    "mechanism": "values",
    "metric": "content",
@@ -1670,6 +1914,7 @@
     "family": "multi8",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "unpaired",
    "mechanism": "values",
    "metric": "content",
@@ -1697,6 +1942,7 @@
     "family": "multi8",
     "window": 32768
    },
+   "keyed_sides_vary": false,
    "kind": "unpaired",
    "mechanism": "values",
    "metric": "field:K0",
@@ -1732,13 +1978,13 @@
    "weights_sha256": null
   },
   "modules": {
-   "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
+   "longcases.py": "e033bd9aa7248c561e28f51de8ce955ab61f52ee1cdecaca70cdf4559bdd4c02",
    "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
-   "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
+   "longdiag.py": "10a14bdc846b6899c30b605d3bbb878af92be4bcf58cc3a16b936451695396e7",
    "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
    "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
    "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
-   "longserve.py": "b55b89a50a5a5a887aceb8bc910b3abce51e2566e45d2bce1068f0532f7318ca"
+   "longserve.py": "f6bca650e661b06d35db31d9b770efa06161d620ee2ceacd13050a691e6a358c"
   },
   "request": {
    "loop_guard": false,
@@ -1752,13 +1998,13 @@
   "version": "longserve-1"
  },
  "modules": {
-  "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
+  "longcases.py": "e033bd9aa7248c561e28f51de8ce955ab61f52ee1cdecaca70cdf4559bdd4c02",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
-  "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
+  "longdiag.py": "10a14bdc846b6899c30b605d3bbb878af92be4bcf58cc3a16b936451695396e7",
   "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
   "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
   "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
-  "longserve.py": "b55b89a50a5a5a887aceb8bc910b3abce51e2566e45d2bce1068f0532f7318ca"
+  "longserve.py": "f6bca650e661b06d35db31d9b770efa06161d620ee2ceacd13050a691e6a358c"
  },
  "order_seed": 3120270101,
  "parity": {
@@ -1772,17 +2018,17 @@
   "eval": {
    "blocks": {
     "core": {
-     "hours": 1.58,
-     "pessimistic_hours": 2.37,
-     "waves": 750
+     "hours": 1.69,
+     "pessimistic_hours": 2.53,
+     "waves": 800
     },
     "length": {
-     "hours": 2.05,
-     "pessimistic_hours": 3.07,
-     "waves": 430
+     "hours": 2.39,
+     "pessimistic_hours": 3.58,
+     "waves": 520
     }
    },
-   "cases_sha256": "a2c7ab9b74ab3e94604972f524e56688425c7ffafe9fe072dba6adc085da4a7d",
+   "cases_sha256": "b52f6d9ae3f317a21de995bdcf67972e4c51229699b058f46e8fd19e7a0e92bd",
    "estimate": {
     "assumptions": {
      "base_tokens": 14,
@@ -1807,54 +2053,54 @@
     },
     "by_window": {
      "131072": {
-      "seconds": 5938,
-      "waves": 190
+      "seconds": 6875,
+      "waves": 220
      },
      "16384": {
       "seconds": 114,
       "waves": 30
      },
      "32768": {
-      "seconds": 6363,
-      "waves": 840
+      "seconds": 6966,
+      "waves": 920
      },
      "65536": {
       "seconds": 457,
       "waves": 30
      },
      "8192": {
-      "seconds": 176,
-      "waves": 90
+      "seconds": 235,
+      "waves": 120
      }
     },
     "corpus_mb": 12.5,
-    "hours": 3.63,
-    "pessimistic_hours": 5.44,
-    "requests": 1180,
-    "run_mb": 41.8,
-    "seconds": 13058,
-    "waves": 1180
+    "hours": 4.07,
+    "pessimistic_hours": 6.11,
+    "requests": 1320,
+    "run_mb": 46.9,
+    "seconds": 14657,
+    "waves": 1320
    },
    "file": "ls02-eval.json",
-   "report_plan_sha256": "f17dac2cdc5bf7f5074319a1030a3553d669fb8755374584aea2155126206ca8",
-   "requests": 1180,
-   "sha256": "964911be8164b81b8c357513aacbd4d6903a58a310c9934292bb0edb4f5d391e",
-   "waves": 1180
+   "report_plan_sha256": "ac316e1b11a334900759593c3bbaaf72376689c72d345342b41e28295290c35a",
+   "requests": 1320,
+   "sha256": "e8660018999ebe22066f0b476e224d51167a853242c23a90492b8f929cd20b4d",
+   "waves": 1320
   },
   "pilot": {
    "blocks": {
     "cache-probe": {
-     "hours": 0.01,
-     "pessimistic_hours": 0.02,
+     "hours": 0.02,
+     "pessimistic_hours": 0.03,
      "waves": 2
     },
     "pilot": {
-     "hours": 0.22,
-     "pessimistic_hours": 0.33,
-     "waves": 57
+     "hours": 0.23,
+     "pessimistic_hours": 0.34,
+     "waves": 60
     }
    },
-   "cases_sha256": "14e11b1304ee7fa70854aefaa2a8cde9706f1a353f0a7e5b3193cdd588b96c3b",
+   "cases_sha256": "269dce46afd42b2210b90ab285b968718031f67ef7449bddaf48d12f66354214",
    "estimate": {
     "assumptions": {
      "base_tokens": 14,
@@ -1879,12 +2125,12 @@
     },
     "by_window": {
      "131072": {
-      "seconds": 626,
-      "waves": 20
+      "seconds": 688,
+      "waves": 22
      },
      "32768": {
-      "seconds": 144,
-      "waves": 19
+      "seconds": 152,
+      "waves": 20
      },
      "8192": {
       "seconds": 40,
@@ -1892,52 +2138,52 @@
      }
     },
     "corpus_mb": 12.5,
-    "hours": 0.23,
-    "pessimistic_hours": 0.34,
-    "requests": 59,
-    "run_mb": 2.5,
-    "seconds": 820,
-    "waves": 59
+    "hours": 0.25,
+    "pessimistic_hours": 0.37,
+    "requests": 62,
+    "run_mb": 2.7,
+    "seconds": 890,
+    "waves": 62
    },
    "file": "ls02-pilot.json",
-   "report_plan_sha256": "ed45b1bb1b0445154d49976c1315ac6bb6fb0e9132ef389b1f0f9a28fedd72f8",
-   "requests": 59,
-   "sha256": "aad16d631030402db274f52cdc898300379ed8f99c7c257360934a2ff7f41e3b",
-   "waves": 59
+   "report_plan_sha256": "07a20a4be17bad32530dd33d95a635b1623b49b02a91ec0c67a335df3b1ca5c9",
+   "requests": 62,
+   "sha256": "5458edfaa3f9d45fd04352541495590eac2c7c8ff7d4a5c3cef69c14d2d9c7cd",
+   "waves": 62
   }
  },
- "protocol": "ls02-diagnostics-2",
+ "protocol": "ls02-diagnostics-3",
  "repeats_per_seed": 1,
  "reserve": 512,
  "seeds": {
   "core": [
-   1478635,
-   1528553,
-   2191457,
-   2822210,
-   3733115,
-   3836626,
-   7525558,
-   7546305,
-   8026032,
-   9546172
+   2167267,
+   2486720,
+   2908399,
+   4648438,
+   5122296,
+   5593125,
+   8516367,
+   8779787,
+   9132234,
+   9653563
   ],
   "length": [
-   1578490,
-   1592887,
-   2298328,
-   3162819,
-   3647258,
-   4465860,
-   5735820,
-   7523992,
-   8516572,
-   9729489
+   2783018,
+   3103248,
+   3135405,
+   3275242,
+   3927934,
+   4415380,
+   6179454,
+   6574129,
+   6883475,
+   7408582
   ],
   "pilot": [
-   6369759,
-   8300668,
-   9918170
+   3472294,
+   8806360,
+   9174867
   ]
  },
  "seeds_per_cell": 10,

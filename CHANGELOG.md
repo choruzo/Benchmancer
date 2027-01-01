@@ -21,20 +21,23 @@
 ### LS-02 diagnostics (design only)
 
 - Adds matched variants of lookup and absent. `_nostaging` and `_unrelated` rename
-  competitors. `_before` and `_after` place the same-ticket competitor 20 points from the
-  target. `absent_keyless`, `lookup_alias` (`live`) and `lookup_lexical` (`products`)
-  change one record's wording. The first draft's `_mirror` variants remain but are not
-  planned. Existing families are byte-identical to 0.2.0, pinned by a regression snapshot.
-- Adds `benchmancer.longdiag` and the frozen protocol `ls02-diagnostics-2` in
-  [examples/ls02](examples/ls02). It has a pilot of 59 waves and an evaluation of
-  1,180 waves in two self-contained blocks, with run identity, parity limits and 38
-  contrasts (5 primary).
+  competitors. `lookup_keyless` and `absent_keyless` remove competing keys. `_before`
+  and `_after` place the same-ticket competitor 20 points from the target.
+  `lookup_alias` (`live`) and `lookup_lexical` (`products`) change one record's wording.
+  The first draft's `_mirror` variants remain but are not planned. Existing families
+  are byte-identical to 0.2.0, pinned by a regression snapshot.
+- Adds `benchmancer.longdiag` and the frozen protocol `ls02-diagnostics-3` in
+  [examples/ls02](examples/ls02). It has a pilot of 62 waves and an evaluation of 1,320
+  waves in two self-contained blocks, with run identity, parity limits and 42 contrasts
+  (6 primary).
 - Adds `benchmancer.ls02_analysis`, versioned separately. It covers outcome categories
   (including `format`, `value_format` and `calculation`), Holm and Benjamini–Hochberg
   adjustment, McNemar with Newcombe's paired interval, Fisher, and checks of run
   identity and parity. See the [design](docs/longserve-diagnostics.md). No collection
   has been run.
 - `longserve run --approved-plan SHA256` optionally refuses any other plan file.
+  `longserve run` always refuses port 8086, the production endpoint, and `--deny-url`
+  adds further endpoints.
 - Verify runs recorded with 0.2.0 using the `v0.2.0` release. The module set has changed.
 
 ## 0.2.0 — 2026-12-27

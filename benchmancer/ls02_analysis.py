@@ -288,21 +288,23 @@ def newcombe_paired(both, only_a, only_b, neither):
 
 
 def holm(values):
-    order = sorted((p, i) for i, p in enumerate(values) if p is not None)
+    """Holm adjustment. A missing p-value counts as 1.0, so it keeps the family size."""
+    order = sorted((1.0 if p is None else p, i) for i, p in enumerate(values))
     out, running = [None] * len(values), 0.0
     for rank, (p, i) in enumerate(order):
         running = max(running, min(1.0, (len(order) - rank) * p))
-        out[i] = running
+        out[i] = None if values[i] is None else running
     return out
 
 
 def benjamini_hochberg(values):
-    order = sorted((p, i) for i, p in enumerate(values) if p is not None)
+    """Benjamini–Hochberg adjustment. A missing p-value counts as 1.0 in the family."""
+    order = sorted((1.0 if p is None else p, i) for i, p in enumerate(values))
     out, running = [None] * len(values), 1.0
     for rank in range(len(order) - 1, -1, -1):
         p, i = order[rank]
         running = min(running, len(order) * p / (rank + 1))
-        out[i] = min(1.0, running)
+        out[i] = None if values[i] is None else min(1.0, running)
     return out
 
 
@@ -481,6 +483,17 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
         for r, p in zip(chosen, adjust([r[r["metric"]]["p"] for r in chosen])):
             r["p_adjusted"] = p
             r["adjustment"] = "holm" if tier == "primary" else "benjamini-hochberg"
+    groups = defaultdict(list)
+    for r in results:
+        if r.get("group") and r["kind"] == "paired":
+            m = r[r["metric"]]
+            groups[r["group"]].append(dict(name=r["name"], reading=r.get("reading"), pairs=m["pairs"],
+                                           difference=m["difference"], difference_ci95=m["difference_ci95"]))
+    heterogeneity = {}
+    for name, members in sorted(groups.items()):
+        cis = [m["difference_ci95"] for m in members if m["difference_ci95"]]
+        heterogeneity[name] = dict(members=members, intervals_overlap=bool(cis) and max(c[0] for c in cis)
+                                   <= min(c[1] for c in cis))
     metas = [o["meta"] for o in outcomes.values() if o["meta"]]
     return dict(protocol=record["protocol"] if record else None, analysis_version=ANALYSIS_VERSION,
                 analysis_sha256=sha(Path(__file__).read_bytes()), runs=[Path(r).name for r in runs],
@@ -489,7 +502,7 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
                        for k, v in sorted(cells_out.items())],
                 pooled_over_depth=[dict(block=k[0], split=k[1], family=k[2], window=k[3], **summarize_cell(v))
                                    for k, v in sorted(pooled.items())],
-                contrasts=results, parity={k: v for k, v in parity(metas, limits).items() if k != "details"})
+                contrasts=results, heterogeneity=heterogeneity, parity={k: v for k, v in parity(metas, limits).items() if k != "details"})
 
 
 def tail(plan, runs, block=None):
@@ -525,7 +538,8 @@ def main(argv=None):
             parser.exit(0, "no unsent waves\n")
         with args.out.open("xb") as f:
             f.write(_plan_bytes(rest))
-        print(canonical(dict(waves=len(rest))))
+        # Pass this digest to `longserve run --approved-plan` for the resumed run.
+        print(canonical(dict(waves=len(rest), sha256=sha(args.out.read_bytes()))))
     else:
         result = canonical(analyze(args.plan, args.runs, freeze=args.freeze))
         if args.out:
