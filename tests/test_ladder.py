@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v1-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v2-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -80,13 +80,14 @@ def solve(task):
         prod = find(rows, rf"^{t} / production runtime dump / \S+ / {comp} effective queue_depth=(\d+)$") + \
             find(rows, rf"^{t} / deployed config / production \S+ / {comp} queue_depth=(\d+)$")
         if not prod:
-            return dict(value="UNKNOWN", decision="INSUFFICIENT", evidence="", rejected="")
+            return dict(value="UNKNOWN", decision="INSUFFICIENT", evidence="", accepted="", rejected="")
         (value,) = {m[1] for _, m in prod}
         (doc, dm), = find(rows, rf"^docs / {comp} operations manual / .* default queue_depth=(\d+)$")
-        reps = [r for r, m in find(rows, rf"^{t} / reviewer report / production {comp} runs with queue_depth=(\d+)$")
-                if m[1] != value]
+        judged = [(doc, dm[1])] + [(r, m[1]) for r, m in find(
+            rows, rf"^{t} / [\w -]+ report / production {comp} runs with queue_depth=(\d+)$")]
         return dict(value=value, decision="DOCS_OK" if dm[1] == value else "UPDATE_DOCS",
-                    evidence=refs(*(r for r, _ in prod)), rejected=refs(*reps, *([doc] if dm[1] != value else [])))
+                    evidence=refs(*(r for r, _ in prod)), accepted=refs(*(r for r, v in judged if v == value)),
+                    rejected=refs(*(r for r, v in judged if v != value)))
     if base == "claims":
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
         (_, sm), = find(rows, rf"^{t} / release summary / {build} / (.*)$")
@@ -103,25 +104,33 @@ def solve(task):
         test = re.search(r"test-[0-9a-f]{6}", question)[0]
         logs = {m[1]: (r, m[2]) for r, m in find(rows, rf"^{t} / CI log / build (r\d+) / (.*)$")}
         old, new = sorted(logs, key=lambda b: int(b[1:]))
-        status = {b: re.search(rf"{test}: (PASSED|FAILED)(?: \(([^)]*)\))?", logs[b][1]) for b in logs}
-        (hyp, _), = find(rows, rf"^{t} / reviewer hypothesis / {test} ")
+        state = {b: re.search(rf"{test}: (.*?)(?: / test-|$)", logs[b][1])[1] for b in logs}
+        passed_before = bool(re.match(r"(PASSED|ok \(|passed in )", state[old]))
+        hyps = find(rows, rf"^{t} / [\w ]+ hypothesis / (.*)$")
         evidence = [logs[old][0], logs[new][0]]
-        if status[old][1] == "FAILED":
-            return dict(decision="PREEXISTING", commit="NONE", evidence=refs(*evidence), rejected=hyp,
-                        explanation=f"{test} already failed in {old} (REF {logs[old][0]}) with the same error as in "
-                                    f"{new} (REF {logs[new][0]}), so REF {hyp} is contradicted. Check: rerun {old}.")
-        want, got = re.fullmatch(r"expected '(.*)', got '(.*)'", status[new][2]).groups()
+        if not passed_before:
+            good = [r for r, m in hyps if f"already failing in {old}" in m[1]]
+            bad = [r for r, m in hyps if r not in good]
+            return dict(decision="PREEXISTING", commit="NONE", evidence=refs(*evidence), accepted=refs(*good),
+                        rejected=refs(*bad),
+                        explanation=f"{test} already failed in {old} (REF {logs[old][0]}) as in {new} "
+                                    f"(REF {logs[new][0]}), so REF {good[0]} holds and REF {bad[0]} is "
+                                    f"contradicted. Check: rerun {test} on {old}.")
+        want, got = re.fullmatch(r"FAILED \(expected '(.*)', got '(.*)'\)", state[new]).groups()
         assert got == want.lower()
         (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return value\.lower\(\)")
         (doc, _), = find(rows, r"^docs / headers manual / .*preserve the case")
-        return dict(decision="REGRESSION", commit=cm[1], evidence=refs(*evidence, diff, doc), rejected=hyp,
+        good = [r for r, m in hyps if m[1].endswith(f"because of commit {cm[1]}")]
+        bad = [r for r, m in hyps if r not in good]
+        return dict(decision="REGRESSION", commit=cm[1], evidence=refs(*evidence, diff, doc), accepted=refs(*good),
+                    rejected=refs(*bad),
                     explanation=f"Commit {cm[1]} (REF {diff}) lowercases header values, which the manual forbids "
                                 f"(REF {doc}). {test} passed in {old} (REF {logs[old][0]}) and fails with a case "
-                                f"mismatch in {new} (REF {logs[new][0]}). The logging change in REF {hyp} cannot "
-                                f"change case. Check: revert {cm[1]} and rerun {test}.")
+                                f"mismatch in {new} (REF {logs[new][0]}). REF {good[0]} matches this; REF {bad[0]} "
+                                f"blames a change that cannot alter case. Check: revert {cm[1]} and rerun {test}.")
     if base == "consolidate":
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
-        reports = find(rows, rf"^{t} / (\w+) specialist report / {build} / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
+        reports = find(rows, rf"^{t} / ([\w ]+) specialist report / {build} / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
         raw = find(rows, rf"^{t} / raw benchmark log / {build} / area=(\w+) / p95_ms=(\d+) / budget_ms=(\d+)$")
         plain = [r for r, m in reports if m[2] is None]
         timed = [(r, m) for r, m in reports if m[2] is not None]
@@ -140,14 +149,21 @@ def solve(task):
                                 f"is contradicted and REF {ok[0]} stands. Check: rerun the benchmark on {build}.")
     if base == "continuity":
         (rule, rm), = find(rows, rf"^{t} / session turn \d+ / operator / constraint: do not restart (\S+) ")
-        (standing, dm), = find(rows, rf"^{t} / session turn \d+ / coordinator / decision (D-\d+): adopt option A")
-        (news, nm), = find(rows, rf"^{t} / session turn \d+ / .* option A (cannot|can) run$")
-        (opt_b, bm), = find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option B, restart (\S+) ")
-        (opt_c, _), = find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option C, ")
-        assert bm[1] == rm[1]
-        if nm[1] == "cannot":
-            return dict(option="C", superseded=dm[1], evidence=refs(rule, news, opt_c), rejected=refs(standing, opt_b))
-        return dict(option="A", superseded="NONE", evidence=refs(rule, standing, news), rejected=opt_b)
+        (standing, dm), = find(rows, rf"^{t} / session turn \d+ / coordinator / decision (D-\d+): adopt option A, "
+                                     r"move the cache to node (\S+)$")
+        (news, nm), = find(rows, rf"^{t} / session turn 3 / infrastructure specialist / (.*)$")
+        # A small lexicon of node availability, not the generator's templates.
+        unavailable = re.search(r"decommissioned today|removed from|read-only|cannot", nm[1])
+        available = re.search(r"postponed|health check|stays in service|can run", nm[1])
+        assert dm[2] in nm[1] and bool(unavailable) != bool(available)
+        proposals = {m[1]: r for r, m in find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option (\w), (.*)$")}
+        (_, bm), = find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option B, restart (\S+) ")
+        allowed = {o for o in proposals if not (o == "B" and bm[1] == rm[1])}
+        candidates = {"A": standing, **proposals}
+        choice = "A" if available else min(allowed)
+        others = [r for o, r in candidates.items() if o != choice]
+        return dict(option=choice, superseded="NONE" if choice == "A" else dm[1],
+                    evidence=refs(rule, news, candidates[choice]), rejected=refs(*others))
     raise AssertionError(base)
 
 
@@ -357,7 +373,7 @@ class AgentTests(unittest.TestCase):
             vague = self.check(task, json.dumps(dict(good, explanation="Careful analysis of all the logs.")), "exact")
             self.assertLess(vague["explanation"]["auto"], 0.5)
             wrong_ref = next(iter(L.world(task).present - set(good["evidence"].split(",")) -
-                                  set(good["rejected"].split(","))))
+                                  set(good["rejected"].split(",")) - set(good["accepted"].split(","))))
             cited = self.check(task, json.dumps(dict(good, explanation=good["explanation"] + f" REF {wrong_ref}")),
                                "exact")
             self.assertFalse(cited["explanation"]["items"]["A2"])
@@ -441,6 +457,113 @@ class CompatibilityTests(unittest.TestCase):
             salt = L._salt(w)
             self.assertGreater(i - last.get(salt, -99), L.SPACING)
             last[salt] = i
+
+
+class ReviewTests(unittest.TestCase):
+    """Regression tests for the independent review of ladder-1 (PR #37)."""
+
+    def test_continuity_rejects_every_option_not_adopted(self):
+        seen = set()
+        for seed in range(40):
+            task = L.Task("continuity", seed, 50)
+            good, w = solve(task), L.world(task)
+            self.assertEqual(len(good["rejected"].split(",")), 2)
+            self.assertEqual(L.assess(json.dumps(good), task)["category"], "exact")
+            partial = dict(good, rejected=good["rejected"].split(",")[0])
+            self.assertEqual(L.assess(json.dumps(partial), task)["category"], "missing_evidence")
+            seen.add(w.expected["option"])
+        self.assertEqual(seen, {"A", "C"})
+
+    def test_empty_or_uncited_explanation_scores_zero(self):
+        for family in ("regression", "regression_plain", "consolidate", "consolidate_plain", "consolidate_gap"):
+            for seed in range(6):
+                task = L.Task(family, seed, 50)
+                good = solve(task)
+                for prose in (".", "The evidence is clear.", "REF 999999999"):
+                    r = L.assess(json.dumps(dict(good, explanation=prose)), task)
+                    self.assertEqual(r["explanation"]["auto"], 0.0, (family, prose))
+                    self.assertTrue(r["explanation"]["gated"])
+                    self.assertTrue(r["correct"] or r["category"] == "exact")
+
+    def test_wrong_commit_scores_zero_explanation(self):
+        for seed in range(30):
+            task = L.Task("regression", seed, 50)
+            good, w = solve(task), L.world(task)
+            if good["decision"] != "REGRESSION":
+                continue
+            decoy = next(c for c in re.findall(r"commit (\w{7}) in", w.text) if c != good["commit"])
+            wrong = dict(good, commit=decoy, explanation=good["explanation"].replace(good["commit"], decoy))
+            r = L.assess(json.dumps(wrong), task)
+            self.assertEqual(r["category"], "wrong_fact")
+            self.assertEqual(r["explanation"]["auto"], 0.0)
+
+    def test_shallow_solvers_fail(self):
+        n, fails = 0, Counter()
+        for seed in range(120):
+            n += 1
+            task = L.Task("regression", seed, 50)
+            _, records, _, question, _ = L.scenario(task)
+            rows, w = parse(records), L.world(task)
+            test = re.search(r"test-[0-9a-f]{6}", question)[0]
+            old = min(re.findall(r"build (r\d+) /", w.text), key=lambda b: int(b[1:]))
+            line = next(t for _, t in rows if f"build {old} /" in t)
+            shallow = "PREEXISTING" if f"{test}: FAILED" in line else "REGRESSION"
+            fails["regression_token"] += shallow != w.expected["decision"]
+            hyps = [r for r, t in rows if " hypothesis / " in t]
+            fails["always_reject_hypotheses"] += refs(*hyps) != w.expected["rejected"]
+            task = L.Task("conflict", seed, 50)
+            w = L.world(task)
+            reports = [r for r, t in parse(w.records) if " report / production " in t]
+            fails["always_reject_reports"] += not set(reports) <= set(w.expected["rejected"].split(","))
+            task = L.Task("continuity", seed, 50)
+            w = L.world(task)
+            news = next(t for _, t in parse(w.records) if " turn 3 / " in t)
+            fails["cannot_token"] += ("C" if "cannot" in news else "A") != w.expected["option"]
+        for name, count in fails.items():
+            self.assertGreater(count / n, 0.15, name)
+        self.assertEqual(fails["always_reject_hypotheses"], n)
+
+    def test_none_in_a_ref_list_is_format_not_unsupported(self):
+        task = L.Task("conflict_gap", 3, 50)
+        good = solve(task)
+        for token in ("NONE", "-", "[]", "none"):
+            r = L.assess(json.dumps(dict(good, evidence=token, accepted=token, rejected=token)), task)
+            self.assertEqual(r["category"], "format", token)
+            self.assertTrue(r["correct"])
+            self.assertIn("noncanonical:evidence", r["format"])
+
+    def test_every_control_has_a_record_at_the_requested_depth(self):
+        for family in L.FAMILIES:
+            for depth in (5, 50, 95):
+                positions = [p for p, _, _ in L.world(L.Task(family, 4, depth)).records]
+                self.assertIn(depth, positions, family)
+
+    def test_chain_gap_cannot_be_closed_by_elimination(self):
+        for seed in range(20):
+            w = L.world(L.Task("chain_gap", seed, 50))
+            pools = re.findall(r"pool registry / pool (\S+) ", w.text)
+            linked = re.findall(r"pins pool (\S+)", w.text)
+            self.assertGreaterEqual(len(set(pools) - set(linked)), 2)
+
+    def test_plain_hypotheses_name_only_present_commits(self):
+        for seed in range(30):
+            w = L.world(L.Task("regression_plain", seed, 50))
+            diffs = set(re.findall(r"commit (\w{7}) in r", w.text))
+            for named in re.findall(r"because of commit (\w{7})", w.text):
+                self.assertIn(named, diffs)
+
+    def test_values_and_builds_are_checked_against_the_background(self):
+        self.assertTrue(L.IDENT.search("capacity=42") and L.IDENT.search("build r123 /"))
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = fixtures(Path(tmp) / "corpus")
+            task = L.Task("chain", 3, 50)
+            value = re.search(r"capacity=\d+", next(t for t in L.world(task).text.split("\n")
+                                                     if "pool registry" in t))[0]
+            loc = corpus.order(task.split, task.salt)[3]
+            split, text = corpus.sections[loc]
+            corpus.sections[loc] = (split, value + " " + text)
+            with self.assertRaisesRegex(ValueError, "background"):
+                L.Renderer(corpus, L.WordCodec()).prepare(task, 32768)
 
 
 if __name__ == "__main__":

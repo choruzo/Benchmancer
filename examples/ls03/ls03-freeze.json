@@ -1446,7 +1446,7 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "0f30117d3312e86b80ee5ec77084465ce725f43a504cd7fa6f6bd546823a3a01",
+  "ladder.py": "c1b05b400b738e82e22ebcec347961d3e0b9f4ef0ede775e6c9b52eb354d4d31",
   "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
@@ -1462,7 +1462,7 @@
     "extension": 0.94,
     "primary": 1.79
    },
-   "cases_sha256": "9fc5c8cf280200bf26efa9109daf625df903fd5432b57a0794307f982e1fd093",
+   "cases_sha256": "dbf521559d241253093b97e88ec07bef701f051364df34cbf7e76e5bd026558c",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1513,14 +1513,14 @@
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "57a7939a998feba6dd7b8561aacc610b30b6937536410a5dc6bbb73d566e9795",
+   "sha256": "c43af2c5a01cf938871779a7f6cd2d060cd553ab4df5047359757d7b03aebbbb",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "0191351905a35c5a800b3f3a3d317cd9d0fef4697e1f3bc951513801c155822e",
+   "cases_sha256": "827ef3122b6134954b9f27368d010fb4240b0641248cc8c8af80c9a11dd7e981",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1567,31 +1567,31 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "f4cde281ed5d687bb11c8a742dfbd35a8b10de2ce8886aaaff5f89535fff8305",
+   "sha256": "dc20bef7f28fdd371d5820c9210d4124444960141bc6de3dc21a3347867b9283",
    "waves": 46
   }
  },
- "protocol": "ladder-1",
+ "protocol": "ladder-2",
  "reserve": 512,
  "rubric": {
-  "id": "ladder-rubric-1",
-  "sha256": "3f19899d601256da49ad500de70682de03d2bd9b043d8952235fa92eb8a168e4"
+  "id": "ladder-rubric-2",
+  "sha256": "7e969db8d5e394a679d176269512c3106453c733eddcddda20821200ae82faff"
  },
  "seeds": {
   "eval": [
-   1374033,
-   1799508,
-   3023827,
-   6004342,
-   6121723,
-   9443260,
-   9558126,
-   9634862,
-   9656986,
-   9809824
+   1020889,
+   1986597,
+   2531579,
+   5408551,
+   6242512,
+   6695971,
+   7722841,
+   7929263,
+   8817959,
+   9211460
   ],
   "pilot": [
-   7400024
+   8889697
   ]
  },
  "seeds_per_cell": 10,

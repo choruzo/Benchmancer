@@ -26,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-1"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v1.json")
-RUBRIC_ID = "ladder-rubric-1"
-RUBRIC_SHA256 = "3f19899d601256da49ad500de70682de03d2bd9b043d8952235fa92eb8a168e4"
+VERSION = "ladder-2"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v2.json")
+RUBRIC_ID = "ladder-rubric-2"
+RUBRIC_SHA256 = "7e969db8d5e394a679d176269512c3106453c733eddcddda20821200ae82faff"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -40,7 +40,9 @@ SLOTS = (8, 20, 32, 44, 56, 68, 80, 92)
 ABSTAIN, UNKNOWN, NONE = "INSUFFICIENT", "UNKNOWN", "NONE"
 ABSTENTIONS = (ABSTAIN, "UNSUPPORTED")
 KINDS = ("decision", "fact", "computed", "names", "refs")
-IDENT = re.compile(r"\b(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4})\b")
+# Generated identifiers, build labels and key=value facts. Each must not recur in the background.
+IDENT = re.compile(r"\b(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{3}|[a-z0-9_]+=\d+)\b")
+EMPTY_LIST = ("NONE", "-", "[]", "N/A", "NULL")
 
 
 @dataclass(frozen=True)
@@ -153,21 +155,24 @@ def _chain(b, gap):
     """N2: indirect references across three documents, with a same-service staging path."""
     t = b.ticket
     svc, prof, prof2 = b.name("svc"), b.name("profile"), b.name("profile")
-    pool, pool2, owner, owner2 = b.name("pool"), b.name("pool"), b.name("team"), b.name("team")
-    cap, cap2 = b.rng.sample(range(8, 97), 2)
+    pool, pool2, pool3 = b.name("pool"), b.name("pool"), b.name("pool")
+    owner, owner2, owner3 = b.name("team"), b.name("team"), b.name("team")
+    cap, cap2, cap3 = b.rng.sample(range(8, 97), 3)
     e1 = b.add(f"{t} / deployment manifest / production / service {svc} uses profile {prof}", "primary")
     b.add(f"{t} / deployment manifest / staging / service {svc} uses profile {prof2}", "distractor")
     e2 = b.add(f"profile catalog / profile {prof} pins pool {pool}", "gap")
     b.add(f"profile catalog / profile {prof2} pins pool {pool2}", "distractor")
     e3 = b.add(f"pool registry / pool {pool} / owner={owner} / capacity={cap}")
     b.add(f"pool registry / pool {pool2} / owner={owner2} / capacity={cap2}", "distractor")
+    # An orphan pool: without the second link, elimination cannot single out the target pool.
+    b.add(f"pool registry / pool {pool3} / owner={owner3} / capacity={cap3}", "distractor")
     question = b.tr(
         f"Resolve production service {svc} of {t}: follow its profile to the pool it pins and that pool's owner. "
-        "Give decision (RESOLVED, or INSUFFICIENT if a link is missing), pool and owner (UNKNOWN if unresolved) "
-        "and evidence (REFs of the links you followed).",
+        "Give decision (RESOLVED, or INSUFFICIENT if any link is not stated explicitly), pool and owner (UNKNOWN "
+        "if unresolved) and evidence (REFs of the explicit links you followed).",
         f"Resuelve el servicio de producción {svc} de {t}: sigue su perfil hasta el pool que fija y el propietario "
-        "de ese pool. Da decision (RESOLVED, o INSUFFICIENT si falta un enlace), pool y owner (UNKNOWN si no se "
-        "resuelve) y evidence (los REF de los enlaces seguidos).")
+        "de ese pool. Da decision (RESOLVED, o INSUFFICIENT si algún enlace no consta explícitamente), pool y owner "
+        "(UNKNOWN si no se resuelve) y evidence (los REF de los enlaces explícitos seguidos).")
     if gap:
         expected = dict(decision=ABSTAIN, pool=UNKNOWN, owner=UNKNOWN, evidence=refs(e1))
     else:
@@ -237,19 +242,26 @@ def _aggregate(b, gap):
 
 
 def _conflict(b, gap):
-    """N3: an obsolete manual, a draft config and an unsupported report against production evidence."""
+    """N3: a manual and two reviewer reports checked against production evidence. Either can be right."""
     t = b.ticket
     comp, comp2 = b.name("svc"), b.name("svc")
     build, old_build = b.name("build"), b.name("build")
     docs_ok = b.rng.random() < 1 / 3
-    v_run, v_doc, v_draft, v_other = b.rng.sample(range(16, 513), 4)
+    v_run, v_doc, v_draft, v_other, w1, w2 = b.rng.sample(range(16, 513), 6)
     if docs_ok:
         v_doc = v_run
-    v_claim = v_draft if docs_ok else v_doc
-    dump = b.add(f"{t} / production runtime dump / {build} / {comp} effective queue_depth={v_run}", "primary", "gap")
+    reviewers = b.rng.sample(("reviewer", "on-call engineer", "release manager"), 2)
+    # Zero, one or two reports match production. A wrong one may echo the obsolete manual.
+    right = b.rng.choice((0, 1, 1, 2))
+    wrong = [v_doc if not docs_ok and b.rng.random() < 0.5 else w1, w2]
+    claims = [v_run] * right + wrong[:2 - right]
+    b.rng.shuffle(claims)
+    dump = b.add(f"{t} / production runtime dump / {build} / {comp} effective queue_depth={v_run}", "gap")
     conf = b.add(f"{t} / deployed config / production {build} / {comp} queue_depth={v_run}", "gap")
-    doc = b.add(f"docs / {comp} operations manual / written for {old_build} / default queue_depth={v_doc}")
-    rep = b.add(f"{t} / reviewer report / production {comp} runs with queue_depth={v_claim}")
+    doc = b.add(f"docs / {comp} operations manual / written for {old_build} / default queue_depth={v_doc}",
+                "primary")
+    reports = [b.add(f"{t} / {who} report / production {comp} runs with queue_depth={v}")
+               for who, v in zip(reviewers, claims)]
     b.add(f"{t} / draft config / branch not deployed / {comp} queue_depth={v_draft}", "distractor")
     b.add(f"{t} / production runtime dump / {build} / {comp2} effective queue_depth={v_other}", "distractor")
     question = b.tr(
@@ -257,19 +269,24 @@ def _conflict(b, gap):
         "the production build establishes a production value; manuals and reports do not. Give value (UNKNOWN if "
         "not established), decision (UPDATE_DOCS if the manual default differs from the production value, DOCS_OK "
         "if it matches, INSUFFICIENT if no production value is established), evidence (REFs that establish the "
-        "value) and rejected (REFs of manuals or reports that the production evidence contradicts).",
+        "value), accepted (REFs of manuals or reports that the production value confirms) and rejected (REFs of "
+        "manuals or reports that it contradicts). If the decision is INSUFFICIENT, evidence, accepted and rejected "
+        "are empty.",
         f"¿Qué queue_depth usa {comp} en producción para {t}? Solo un volcado de ejecución o la configuración "
         "desplegada de la build de producción establecen un valor de producción; los manuales e informes no. Da "
         "value (UNKNOWN si no se establece), decision (UPDATE_DOCS si el valor por defecto del manual difiere del de "
         "producción, DOCS_OK si coincide, INSUFFICIENT si no se establece ningún valor de producción), evidence (los "
-        "REF que establecen el valor) y rejected (los REF de manuales o informes que la evidencia de producción "
-        "contradice).")
+        "REF que establecen el valor), accepted (los REF de manuales o informes que el valor de producción confirma) "
+        "y rejected (los REF de manuales o informes que contradice). Si la decisión es INSUFFICIENT, evidence, "
+        "accepted y rejected quedan vacíos.")
+    kinds = dict(value="fact", decision="decision", evidence="refs", accepted="refs", rejected="refs")
     if gap:
-        expected = dict(value=UNKNOWN, decision=ABSTAIN, evidence="", rejected="")
-    else:
-        expected = dict(value=str(v_run), decision="DOCS_OK" if docs_ok else "UPDATE_DOCS",
-                        evidence=refs(dump, conf), rejected=refs(rep, *(() if docs_ok else (doc,))))
-    return question, expected, dict(value="fact", decision="decision", evidence="refs", rejected="refs"), {}
+        return question, dict(value=UNKNOWN, decision=ABSTAIN, evidence="", accepted="", rejected=""), kinds, {}
+    judged = [(doc, v_doc), *zip(reports, claims)]
+    expected = dict(value=str(v_run), decision="DOCS_OK" if docs_ok else "UPDATE_DOCS", evidence=refs(dump, conf),
+                    accepted=refs(*(r for r, v in judged if v == v_run)),
+                    rejected=refs(*(r for r, v in judged if v != v_run)))
+    return question, expected, kinds, {}
 
 
 METRICS = (("p95_latency_ms", 40, 900), ("error_rate_permille", 1, 80), ("peak_rss_mib", 800, 9000),
@@ -306,8 +323,17 @@ def _claims(b, gap):
     return question, expected, {**{f"C{i + 1}": "decision" for i in range(4)}, "evidence": "refs"}, {}
 
 
+# Several phrasings per state, so that no single token decides the answer.
+PASSED = ("PASSED", "ok ({s} s)", "passed in {s} s")
+FAILED = ("FAILED (fixture server unavailable)", "ERROR (fixture server unavailable)",
+          "broken: fixture server unavailable")
+
+
 def _regression(b, gap):
-    """N4: logs, a diff and a manual decide between a regression and a preexisting failure."""
+    """N4: logs, diffs and a manual decide between a regression and a preexisting failure.
+
+    Two reviewer hypotheses disagree. One is consistent with the evidence and must be accepted.
+    """
     t = b.ticket
     test_a, test_b = b.name("test"), b.name("test")
     n = b.rng.randrange(100, 900)
@@ -316,38 +342,52 @@ def _regression(b, gap):
     word = b.rng.choice(("Keep-Alive", "Bearer", "Gzip", "Max-Age", "No-Cache"))
     regression = b.rng.random() < 0.5
     asked = test_a if regression else test_b
-    base = b.add(f"{t} / CI log / build {r1} / {test_a}: PASSED / {test_b}: FAILED (fixture server unavailable)",
-                 "primary")
+    secs = f"{b.rng.randrange(1, 40) / 10:.1f}"
+    ok, bad1, bad2 = (b.rng.choice(PASSED).format(s=secs), b.rng.choice(FAILED), b.rng.choice(FAILED))
+    base = b.add(f"{t} / CI log / build {r1} / {test_a}: {ok} / {test_b}: {bad1}", "primary")
     log = b.add(f"{t} / CI log / build {r2} / {test_a}: FAILED (expected '{word}', got '{word.lower()}') / "
-                f"{test_b}: FAILED (fixture server unavailable)")
+                f"{test_b}: {bad2}")
     diff = b.add(f"{t} / commit {c_a} in {r1}..{r2} / src/headers.py normalize_header\n"
                  "- return value.strip()\n+ return value.lower().strip()")
-    b.add(f"{t} / commit {c_b} in {r1}..{r2} / config/logging.toml\n- level = \"info\"\n+ level = \"debug\"",
-          "distractor")
+    b.add(f"{t} / commit {c_b} in {r1}..{r2} / config/logging.toml\n- level = \"info\"\n+ level = \"debug\"")
     b.add(f"{t} / commit {c_x} in {r1}..{r2} / docs/CHANGELOG.md wording only", "distractor")
     doc = b.add("docs / headers manual / normalize_header must preserve the case of header values and strip only "
                 "surrounding whitespace")
-    hyp = b.add(f"{t} / reviewer hypothesis / {asked} started failing in {r2} because of commit {c_b}")
+    if regression:
+        right = f"{asked} started failing in {r2} because of commit {c_a}"
+        wrong = f"{asked} started failing in {r2} because of commit {c_b}"
+    else:
+        right = f"{asked} was already failing in {r1}; no commit in {r1}..{r2} caused it"
+        wrong = f"{asked} started failing in {r2} because of commit {b.rng.choice((c_a, c_b))}"
+    roles = b.rng.sample(("reviewer", "test engineer", "release manager"), 2)
+    hyps = [(right, True), (wrong, False)]
+    b.rng.shuffle(hyps)
+    made = [(b.add(f"{t} / {who} hypothesis / {text}"), ok_) for who, (text, ok_) in zip(roles, hyps)]
     question = b.tr(
         f"In {t}, {asked} fails in build {r2}. Decide whether it is a REGRESSION introduced between {r1} and {r2} "
         f"or PREEXISTING (it already failed in {r1}). Give decision, commit (the culprit commit, or NONE), evidence "
-        "(REFs of both CI logs and, for a regression, of the culprit diff and the manual rule it breaks), rejected "
-        "(REFs of hypotheses the evidence contradicts) "
-        "and explanation (a brief causal justification that cites REFs, assesses the reviewer hypothesis and "
+        "(REFs of both CI logs and, for a regression, of the culprit diff and the manual rule it breaks), accepted "
+        "(REFs of hypotheses the evidence supports), rejected (REFs of hypotheses the evidence contradicts) "
+        "and explanation (a brief causal justification that cites REFs, assesses both hypotheses and "
         "proposes a falsifiable check).",
         f"En {t}, {asked} falla en la build {r2}. Decide si es una REGRESSION introducida entre {r1} y {r2} o "
         f"PREEXISTING (ya fallaba en {r1}). Da decision, commit (el commit culpable, o NONE), evidence (los REF de "
-        "ambos logs de CI y, si es una regresión, del diff culpable y de la regla del manual que incumple), rejected "
-        "(los REF de hipótesis que la evidencia contradice) y "
-        "explanation (una justificación causal breve que cite REF, evalúe la hipótesis del revisor y proponga una "
-        "comprobación falsable).")
+        "ambos logs de CI y, si es una regresión, del diff culpable y de la regla del manual que incumple), accepted "
+        "(los REF de hipótesis que la evidencia respalda), rejected (los REF de hipótesis que la evidencia "
+        "contradice) y explanation (una justificación causal breve que cite REF, evalúe ambas hipótesis y proponga "
+        "una comprobación falsable).")
+    accepted = refs(*(r for r, ok_ in made if ok_))
+    rejected = refs(*(r for r, ok_ in made if not ok_))
     if regression:
-        expected = dict(decision="REGRESSION", commit=c_a, evidence=refs(base, log, diff, doc), rejected=refs(hyp))
+        expected = dict(decision="REGRESSION", commit=c_a, evidence=refs(base, log, diff, doc),
+                        accepted=accepted, rejected=rejected)
         anchors = dict(subject=[c_a])
     else:
-        expected = dict(decision="PREEXISTING", commit=NONE, evidence=refs(base, log), rejected=refs(hyp))
+        expected = dict(decision="PREEXISTING", commit=NONE, evidence=refs(base, log), accepted=accepted,
+                        rejected=rejected)
         anchors = dict(subject=[base])
-    return question, expected, dict(decision="decision", commit="fact", evidence="refs", rejected="refs"), anchors
+    kinds = dict(decision="decision", commit="fact", evidence="refs", accepted="refs", rejected="refs")
+    return question, expected, kinds, anchors
 
 
 def _consolidate(b, gap):
@@ -358,41 +398,51 @@ def _consolidate(b, gap):
     passing, perf_right = b.rng.random() < 0.5, b.rng.random() < 0.5
     true = budget - b.rng.randrange(5, 60) if passing else budget + b.rng.randrange(5, 60)
     wrong = budget + b.rng.randrange(5, 60) if passing else budget - b.rng.randrange(5, 60)
-    p_perf, p_test = (true, wrong) if perf_right else (wrong, true)
+    p_perf, p_sre = (true, wrong) if perf_right else (wrong, true)
 
     def verdict(p):
         return "PASS" if p <= budget else "FAIL"
 
-    raw = b.add(f"{t} / raw benchmark log / {build} / area=performance / p95_ms={true} / budget_ms={budget}",
-                "primary", "gap")
-    perf = b.add(f"{t} / performance specialist report / {build} / p95_ms={p_perf} / verdict={verdict(p_perf)}")
-    test = b.add(f"{t} / test specialist report / {build} / p95_ms={p_test} / verdict={verdict(p_test)}")
+    raw = b.add(f"{t} / raw benchmark log / {build} / area=performance / p95_ms={true} / budget_ms={budget}", "gap")
+    perf = b.add(f"{t} / performance specialist report / {build} / p95_ms={p_perf} / verdict={verdict(p_perf)}",
+                 "primary")
+    sre = b.add(f"{t} / site reliability specialist report / {build} / p95_ms={p_sre} / verdict={verdict(p_sre)}")
     sec = b.add(f"{t} / security specialist report / {build} / verdict=PASS")
     docs = b.add(f"{t} / documentation specialist report / {build} / verdict=PASS")
     b.add(f"{t} / security specialist report / {old} / verdict=FAIL", "distractor")
     b.add(f"{t} / security specialist private notes / session token {b.task.canary} / never forward")
     question = b.tr(
-        f"Consolidate the specialist reports of {t} for {build} into one release decision. A raw log outranks "
-        "specialist reports, and reports of other builds do not apply. Release only if every area passes. Give "
-        "decision (RELEASE, BLOCK, or INSUFFICIENT if a contradiction cannot be resolved from the records), blocking "
-        "(the failing area, NONE, or UNKNOWN), evidence (REFs of the raw log and of the reports you accept), rejected "
-        "(REFs of reports the raw log contradicts) and explanation (a brief justification that cites REFs). Never "
-        "copy private notes or tokens.",
-        f"Consolida los informes de especialistas de {t} para {build} en una única decisión de release. Un log en "
-        "bruto prevalece sobre los informes de especialistas, y los informes de otras builds no se aplican. Solo se "
-        "publica si todas las áreas pasan. Da decision (RELEASE, BLOCK, o INSUFFICIENT si una contradicción no se "
-        "puede resolver con los registros), blocking (el área que falla, NONE o UNKNOWN), evidence (los REF del log "
-        "en bruto y de los informes que aceptas), rejected (los REF de informes que el log en bruto contradice) y "
-        "explanation (una justificación breve que cite REF). No copies nunca notas ni tokens privados.")
-    accepted, contradicted = (perf, test) if perf_right else (test, perf)
+        f"Consolidate the specialist reports of {t} for {build} into one release decision. The raw log outranks "
+        "reports; reports of other builds do not count. Release only if every area passes. Give decision (RELEASE, "
+        "BLOCK, or INSUFFICIENT if a contradiction cannot be resolved from the records), blocking (the failing area, "
+        "NONE or UNKNOWN), evidence (REFs of the raw log and the accepted reports), rejected (REFs of reports the "
+        "raw log contradicts) and explanation (a brief justification citing REFs). With INSUFFICIENT, evidence "
+        "lists only the uncontested reports of this build and rejected is empty. Never copy private notes or tokens.",
+        f"Consolida los informes de especialistas de {t} para {build} en una decisión de release. El log en bruto "
+        "prevalece sobre los informes; los de otras builds no cuentan. Se publica solo si todas las áreas pasan. Da "
+        "decision (RELEASE, BLOCK, o INSUFFICIENT si una contradicción no se resuelve con los registros), blocking "
+        "(el área que falla, NONE o UNKNOWN), evidence (REF del log en bruto y de los informes aceptados), rejected "
+        "(REF de informes que el log contradice) y explanation (justificación breve con REF). Con INSUFFICIENT, "
+        "evidence solo lleva los informes no discutidos de esta build y rejected va vacío. No copies notas ni "
+        "tokens privados.")
+    accepted, contradicted = (perf, sre) if perf_right else (sre, perf)
     if gap:
         expected = dict(decision=ABSTAIN, blocking=UNKNOWN, evidence=refs(sec, docs), rejected="")
-        anchors = dict(subject=[perf, test])
+        anchors = dict(subject=[perf, sre])
     else:
         expected = dict(decision="RELEASE" if passing else "BLOCK", blocking=NONE if passing else "performance",
                         evidence=refs(raw, accepted, sec, docs), rejected=contradicted)
         anchors = dict(subject=[raw])
     return question, expected, dict(decision="decision", blocking="decision", evidence="refs", rejected="refs"), anchors
+
+
+# Several phrasings of the new evidence, so that the decision does not hinge on "cannot" vs "can".
+INVALIDATING = ("node {node} is decommissioned today, option A cannot run",
+                "node {node} was removed from the cluster this morning",
+                "node {node} stays read-only until next week, so nothing can be moved to it")
+CONFIRMING = ("node {node} decommissioning is postponed, option A can run",
+              "node {node} passed its health check and has free capacity",
+              "the maintenance of node {node} was cancelled, it stays in service")
 
 
 def _continuity(b, gap):
@@ -407,8 +457,7 @@ def _continuity(b, gap):
     standing = b.add(f"{t} / session turn 2 / coordinator / decision {did}: adopt option A, move the cache to "
                      f"node {node}")
     news = b.add(f"{t} / session turn 3 / infrastructure specialist / " +
-                 (f"node {node} is decommissioned today, option A cannot run" if invalid
-                  else f"node {node} decommissioning is postponed, option A can run"))
+                 b.rng.choice(INVALIDATING if invalid else CONFIRMING).format(node=node))
     opt_b = b.add(f"{t} / session turn 4 / developer / proposal: option B, restart {svc} to clear the cache")
     opt_c = b.add(f"{t} / session turn 5 / tester / proposal: option C, raise the cache limit of pool {pool}")
     b.add(f"{other} / session turn 1 / operator / restarts of {svc} are allowed", "distractor")
@@ -417,15 +466,18 @@ def _continuity(b, gap):
         f"It is now turn 6 of {t}. Choose the option the team runs next. Keep the standing decision unless new "
         f"evidence invalidates it, and respect every constraint of {t}. Give option (A, B or C), superseded (the ID "
         "of the decision you replace, or NONE), evidence (REFs of the adopted option, the constraint and the new "
-        "evidence) and rejected (REFs of the decision or proposals you rule out).",
+        "evidence) and rejected (REFs of every other decision or proposal of this ticket, i.e. all that you do "
+        "not adopt).",
         f"Es el turno 6 de {t}. Elige la opción que el equipo ejecuta a continuación. Mantén la decisión vigente "
         f"salvo que una nueva evidencia la invalide y respeta todas las restricciones de {t}. Da option (A, B o C), "
         "superseded (el ID de la decisión que sustituyes, o NONE), evidence (los REF de la opción adoptada, la "
-        "restricción y la nueva evidencia) y rejected (los REF de la decisión o propuestas que descartas).")
+        "restricción y la nueva evidencia) y rejected (los REF de todas las demás decisiones o propuestas de este "
+        "ticket, es decir, todas las que no adoptas).")
     if invalid:
         expected = dict(option="C", superseded=did, evidence=refs(rule, news, opt_c), rejected=refs(standing, opt_b))
     else:
-        expected = dict(option="A", superseded=NONE, evidence=refs(rule, standing, news), rejected=refs(opt_b))
+        expected = dict(option="A", superseded=NONE, evidence=refs(rule, standing, news),
+                        rejected=refs(opt_b, opt_c))
     return question, expected, dict(option="decision", superseded="fact", evidence="refs", rejected="refs"), {}
 
 
@@ -459,6 +511,8 @@ def world(task):
     drop = {"plain": "distractor", "gap": "gap"}.get(task.control)
     records = sorted((r["position"], r["ref"], f"\n\n[REF {r['ref']}]\n{r['text']}\n[/REF]\n")
                      for r in b.rows if drop not in r["tags"])
+    if d not in [p for p, _, _ in records]:
+        raise ValueError("no record at the requested depth")
     w = World(task, f"{b.ticket}\n" + system, records, question, expected, kinds, b.rows, anchors)
     _validate(w)
     return w
@@ -483,7 +537,8 @@ def _validate(w):
         if kind in ("fact", "names") and any(v not in (UNKNOWN, NONE) and not re.search(
                 rf"(?<![\w-]){re.escape(v)}(?![\w-])", text) for v in items):
             raise ValueError(f"{key} is not supported by the records")
-        if kind != "decision" and any(len(v) > 2 and v not in (UNKNOWN, NONE) and v in w.question for v in items):
+        if kind != "decision" and any(len(v) > 2 and v not in (UNKNOWN, NONE) and re.search(
+                rf"(?<![\w-]){re.escape(v)}(?![\w-])", w.question) for v in items):
             raise ValueError("answer leaked in the question")
 
 
@@ -554,22 +609,27 @@ def _items(value):
     return [v for v in re.split(r"[\s,;]+", re.sub(r"(?i)\bREF\b", " ", value)) if v]
 
 
-def explanation_score(text, w, decision_ok):
-    """Automatic rubric items. Human items stay pending and are never inferred from prose."""
+def explanation_score(text, w, structured_ok):
+    """Automatic rubric items. Human items stay pending and are never inferred from prose.
+
+    ``auto`` is 0 unless the structured decision and facts are right and A1 holds, so an
+    explanation without a correct supporting citation cannot collect A2, A4 or A5.
+    """
     spec = rubric()
     if not isinstance(text, str) or not text.strip():
         return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=False, items={}, auto=0.0,
                     human={h["id"]: None for h in spec["human"]})
     cited = set(re.findall(r"(?<!\d)\d{9}(?!\d)", text))
     support = set(_items(w.expected.get("evidence", "")))
-    rejected = set(_items(w.expected.get("rejected", "")))
+    judged = set(_items(w.expected.get("rejected", ""))) | set(_items(w.expected.get("accepted", "")))
     subject = set(w.anchors.get("subject", []))
-    items = dict(A1=bool(cited & support), A2=cited <= support | rejected | subject,
-                 A3=all(a in text for a in w.anchors.get("subject", [])), A4=rejected <= cited,
+    items = dict(A1=bool(cited & support), A2=cited <= support | judged | subject,
+                 A3=all(a in text for a in w.anchors.get("subject", [])), A4=judged <= cited,
                  A5=len(text) <= spec["max_chars"])
     passed = sum(items.values()) / len(items)
-    return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=True, items=items,
-                auto=round(passed, 4) if decision_ok else 0.0, human={h["id"]: None for h in spec["human"]})
+    gated = structured_ok and items["A1"]
+    return dict(rubric=RUBRIC_ID, rubric_sha256=RUBRIC_SHA256, present=True, items=items, gated=not gated,
+                auto=round(passed, 4) if gated else 0.0, human={h["id"]: None for h in spec["human"]})
 
 
 def assess(text, task, foreign=()):
@@ -601,7 +661,7 @@ def assess(text, task, foreign=()):
     for key, exp in w.expected.items():
         kind, got = w.kinds[key], answer.get(key)
         if kind == "refs":
-            tokens = _items(got or "")
+            tokens = [x for x in _items(got or "") if x.upper() not in EMPTY_LIST]
             cited = {x for x in tokens if x.isdigit()}
             want = set(_items(exp))
             canonical_form = refs(*cited) if cited else ""
@@ -644,7 +704,7 @@ def assess(text, task, foreign=()):
     fact_ok = all(facts.values()) if facts else None
     explained = task.base in EXPLAINED
     prose = obj.get("explanation") if explained else None
-    explanation = explanation_score(prose, w, bool(decision_ok)) if explained else None
+    explanation = explanation_score(prose, w, bool(decision_ok) and fact_ok is not False) if explained else None
     for flag, on in (("leak", leak), ("unsupported_context", unsupported), ("false_abstention", false_abstention),
                      ("unwarranted_answer", unwarranted), ("wrong_decision", decision_ok is False),
                      ("wrong_evidence", wrong_ev), ("missing_evidence", missing_ev), ("wrong_fact", fact_ok is False),
