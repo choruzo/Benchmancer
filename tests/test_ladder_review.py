@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v2.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v3.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -97,8 +97,14 @@ class JudgeTests(unittest.TestCase):
                       R.judge_problems(dict(JUDGE, model_id="Evaluated-Model-B"), EVALUATED))
         self.assertIn("judge model family matches an evaluated model",
                       R.judge_problems(dict(JUDGE, model_family="EVALFAMILY"), EVALUATED))
-        for missing in ((), [dict(model_family="x")]):
-            self.assertIn("the evaluated models must be listed, each with a model_id", R.judge_problems(JUDGE, missing))
+        for missing in ((), [dict(model_family="x")], [dict(model_id="alias-only-model")]):
+            self.assertIn("the evaluated models must be listed, each with a model_id and a model_family",
+                          R.judge_problems(JUDGE, missing))
+        for judge, evaluated in (("QwQ-32B", "qwen3.6-35b-a3b"), ("qwq", "Qwen3.6"), ("Mixtral-8x7B", "mistral-small"),
+                                 ("codegemma-7b", "gemini-2.5-pro"), ("CodeLlama-34B", "llama-3.1-8b")):
+            self.assertIn("judge model family matches an evaluated model",
+                          R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
+                                           [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
         # Same model under another name, quantisation or file format, and families by stem.
         qwen = [dict(model_id="qwen3.6-35b-a3b-q4_k_m.gguf", model_family="qwen3")]
         for judge in (dict(model_id="Qwen3.6-35B-A3B", model_family="Qwen"),

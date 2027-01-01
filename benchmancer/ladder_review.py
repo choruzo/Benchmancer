@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v2.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v3.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v2.json")
-SPEC_ID = "ladder-review-2"
-SPEC_SHA256 = "510f28858441936cb8bad1203dd628f031a5262f52b4ee487a9a118046b0fe49"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v3.json")
+SPEC_ID = "ladder-review-3"
+SPEC_SHA256 = "fad116aab407d7777226b1e401f09696dcc794618b3c4a9d377a60b2bf769877"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -80,9 +80,16 @@ def normalise_model(model_id):
     return "-".join(t for t in re.split(r"[\s_\-./:@]+", s) if t)
 
 
-def _stem(name):
+def family(name):
+    """Lineage of a model id or family: its alphabetic stem, mapped through the spec's
+    family_aliases (``QwQ-32B`` -> ``qwen``, ``Mixtral-8x7B`` -> ``mistral``)."""
     m = re.match(r"[a-z]+", normalise_model(name))
-    return m[0] if m else ""
+    stem, aliases = (m[0] if m else ""), spec()["judge"]["family_aliases"]
+    for _ in range(len(aliases) + 1):
+        if stem not in aliases:
+            break
+        stem = aliases[stem]
+    return stem
 
 
 def _same_model(a, b):
@@ -95,8 +102,8 @@ def judge_problems(config, evaluated):
     """Reasons a judge configuration may not run. ``evaluated``: a non-empty list of dicts with
     model_id and model_family of every evaluated model."""
     s, problems = spec(), []
-    if not evaluated or any(not m.get("model_id") for m in evaluated):
-        problems.append("the evaluated models must be listed, each with a model_id")
+    if not evaluated or any(not m.get("model_id") or not m.get("model_family") for m in evaluated):
+        problems.append("the evaluated models must be listed, each with a model_id and a model_family")
     for key in s["judge"]["required"]:
         if config.get(key) in (None, ""):
             problems.append(f"missing {key}")
@@ -104,12 +111,12 @@ def judge_problems(config, evaluated):
                     temperature=s["judge"]["temperature"], review=SPEC_ID)
     problems += [f"{k} must be {v!r}" for k, v in expected.items() if k in config and config[k] != v]
     mine_id, mine_family = config.get("model_id") or "", config.get("model_family") or ""
-    judge_stems = {_stem(x) for x in (mine_id, mine_family) if x} - {""}
+    judge_stems = {family(x) for x in (mine_id, mine_family) if x} - {""}
     for model in evaluated or ():
         theirs_id, theirs_family = model.get("model_id") or "", model.get("model_family") or ""
         if mine_id and theirs_id and _same_model(mine_id, theirs_id):
             problems.append("judge model_id matches an evaluated model")
-        if judge_stems & ({_stem(x) for x in (theirs_id, theirs_family) if x} - {""}):
+        if judge_stems & ({family(x) for x in (theirs_id, theirs_family) if x} - {""}):
             problems.append("judge model family matches an evaluated model")
     return sorted(set(problems))
 
@@ -305,9 +312,10 @@ def cohen_kappa(a, b, categories=None, weights=None):
     Returns None (not estimable) when the expected disagreement is zero, e.g. constant ratings."""
     if len(a) != len(b):
         raise ValueError("paired ratings required")
-    a, b = zip(*[(x, y) for x, y in zip(a, b) if x is not None and y is not None]) or ((), ())
-    if not a:
+    pairs = [(x, y) for x, y in zip(a, b) if x is not None and y is not None]
+    if not pairs:
         raise ValueError("no complete pair of ratings")
+    a, b = zip(*pairs)
     categories = list(categories or sorted(set(a) | set(b)))
     if len(categories) < 2:
         return None

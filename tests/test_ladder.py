@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v4-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v5-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -40,9 +40,14 @@ def refs(*items):
     return ",".join(sorted(items, key=int))
 
 
-def solve(task):
-    """A scripted perfect agent. Uses only (prefix, records, question)."""
-    prefix, records, private, question, _ = L.scenario(task)
+def solve(task, counterfactual=False):
+    """A scripted perfect agent. Uses only (prefix, records, question): the reference solver
+    that follows the intended reasoning on the rendered records, never the world object."""
+    if counterfactual:
+        w = L.world(task, counterfactual=True)
+        prefix, records, private, question = w.prefix, w.records, "", w.question
+    else:
+        prefix, records, private, question, _ = L.scenario(task)
     assert private == ""
     t, rows, base = prefix.split("\n", 1)[0], parse(records), task.base
     if base == "chain":
@@ -70,15 +75,17 @@ def solve(task):
         return dict(affected=",".join(sorted(hit)), count=str(len(hit)), evidence=refs(*(graph[c][0] for c in hit)))
     if base == "aggregate":
         reports = {m[1]: (ref, int(m[2])) for ref, m in find(rows, rf"^{t} / release node report / (\S+) / used_mib=(\d+)$")}
-        fixes = {m[1]: (ref, int(m[2])) for ref, m in find(rows, rf"^{t} / correction / (\S+) / used_mib=(\d+) / ")}
+        fixes = {m[1]: (ref, int(m[2])) for ref, m in find(
+            rows, rf"^{t} / correction / (\S+) / used_mib=(\d+) / supersedes the release node report of \1$")}
         final = {n: fixes.get(n, v) for n, v in reports.items()}
         (node,) = fixes
         return dict(total=str(sum(v for _, v in final.values())), max_node=max(final, key=lambda n: final[n][1]),
                     evidence=refs(*(r for r, _ in final.values())), superseded=reports[node][0])
     if base == "conflict":
         comp = re.search(r"svc-[0-9a-f]{6}", question)[0]
-        prod = find(rows, rf"^{t} / production runtime dump / \S+ / {comp} effective queue_depth=(\d+)$") + \
-            find(rows, rf"^{t} / deployed config / production \S+ / {comp} queue_depth=(\d+)$")
+        build = re.search(r"build-[0-9a-f]{6}", question)[0]
+        prod = find(rows, rf"^{t} / runtime dump / production {build} / {comp} effective queue_depth=(\d+)$") + \
+            find(rows, rf"^{t} / deployed config / production {build} / {comp} queue_depth=(\d+)$")
         if not prod:
             return dict(value="UNKNOWN", decision="INSUFFICIENT", evidence="", accepted="", rejected="")
         (value,) = {m[1] for _, m in prod}
@@ -133,35 +140,40 @@ def solve(task):
     if base == "consolidate":
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
         reports = find(rows, rf"^{t} / ([\w ]+) specialist report / {build} / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
-        raw = find(rows, rf"^{t} / raw benchmark log / {build} / area=(\w+) / p95_ms=(\d+) / budget_ms=(\d+)$")
+        raw = find(rows, rf"^{t} / raw benchmark log / {build} / area=(performance) / p95_ms=(\d+) / budget_ms=(\d+)$")
         plain = [r for r, m in reports if m[2] is None]
         timed = [(r, m) for r, m in reports if m[2] is not None]
         if not raw:
-            assert len({m[3] for _, m in timed}) == 2
+            # The latency reports always disagree; without the raw log of this build nothing resolves them.
+            assert len({m[2] for _, m in timed}) == 2
             return dict(decision="INSUFFICIENT", blocking="UNKNOWN", evidence=refs(*plain), rejected="",
-                        explanation=f"The two latency reports REF {timed[0][0]} and REF {timed[1][0]} disagree and no "
-                                    f"raw log for this build resolves them, so the decision cannot be made. The "
+                        explanation=f"The latency reports {', '.join('REF ' + r for r, _ in timed)} disagree and "
+                                    f"no raw log of {build} resolves them, so the decision cannot be made. The "
                                     f"uncontested reports REF {plain[0]} and REF {plain[1]} pass.")
         (log, rm), = raw
         ok = [r for r, m in timed if m[2] == rm[2]]
         bad = [r for r, m in timed if m[2] != rm[2]]
         passing = int(rm[2]) <= int(rm[3]) and all(m[3] == "PASS" for r, m in reports if r in plain)
+        assert ok and bad
+        verdict = f"{', '.join('REF ' + r for r in bad)} are contradicted and REF {ok[0]} stands"
         return dict(decision="RELEASE" if passing else "BLOCK", blocking="NONE" if passing else rm[1],
                     evidence=refs(log, *ok, *plain), rejected=refs(*bad),
-                    explanation=f"The raw log (REF {log}) gives p95 {rm[2]} ms against {rm[3]} ms, so REF {bad[0]} "
-                                f"is contradicted and REF {ok[0]} stands. Check: rerun the benchmark on {build}.")
+                    explanation=f"The raw log of {build} (REF {log}) gives p95 {rm[2]} ms against {rm[3]} ms, so "
+                                f"{verdict}. Check: rerun the benchmark on {build}.")
     if base == "continuity":
         (rule, rm), = find(rows, rf"^{t} / session turn \d+ / operator / constraint: do not restart (\S+) ")
         (standing, dm), = find(rows, rf"^{t} / session turn \d+ / coordinator / decision (D-\d+): adopt option A, "
-                                     r"move the cache to node (\S+)$")
+                                     r"move the cache (to|off) node (\S+), as long as node \3 "
+                                     r"(stays in|is leaving) the cluster$")
         (news, nm), = find(rows, rf"^{t} / session turn 3 / infrastructure specialist / (.*)$")
         # A reader of the paired wordings: the negation decides, not the vocabulary.
-        unavailable = re.search(r"is decommissioned today|was not postponed|is still read-only|check of node \S+ "
-                                r"failed|move to node \S+ was cancelled|was removed; the note that nothing", nm[1])
-        available = re.search(r"is not decommissioned today|was postponed|no longer read-only|check of node \S+ "
-                              r"passed|move to node \S+ was not cancelled|was not removed; the note that something",
-                              nm[1])
-        assert dm[2] in nm[1] and bool(unavailable) != bool(available)
+        leaves = re.search(r"is decommissioned today|was not postponed|was not kept in service|"
+                           r"was removed from the cluster|did not get a reprieve|went ahead", nm[1])
+        stays = re.search(r"is not decommissioned today|was postponed|was kept in service|"
+                          r"was not removed from the cluster|did get a reprieve|did not go ahead", nm[1])
+        assert dm[3] in nm[1] and bool(leaves) != bool(stays)
+        # The decision holds while its condition does.
+        available = bool(stays) == (dm[2] == "to")
         proposals = {m[1]: r for r, m in find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option (\w), (.*)$")}
         (_, bm), = find(rows, rf"^{t} / session turn \d+ / \w+ / proposal: option B, restart (\S+) ")
         allowed = {o for o in proposals if not (o == "B" and bm[1] == rm[1])}
@@ -227,7 +239,13 @@ class OracleTests(unittest.TestCase):
                     self.assertIn(depth, [p for p, _, _ in en.records])
                     if base in L.GAPPED:
                         gap = L.world(L.Task(base + "_gap", seed, depth))
-                        self.assertLess(set(gap.records), set(en.records))
+                        # _gap drops the decisive records and shows a substitute of the same type at the
+                        # same position instead.
+                        subs = {r["ref"] for r in gap.rows if "substitute" in r["tags"]}
+                        kept = {x for x in gap.records if x[1] not in subs}
+                        self.assertLess(kept, set(en.records))
+                        self.assertEqual(sorted(p for p, _, _ in gap.records), sorted(p for p, _, _ in en.records))
+                        self.assertFalse(subs & en.present)
                         self.assertIn("INSUFFICIENT", gap.expected.values())
                         self.assertNotIn("INSUFFICIENT", en.expected.values())
 

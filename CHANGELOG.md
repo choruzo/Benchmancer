@@ -9,31 +9,49 @@
   capabilities that the [coverage review](docs/longserve-ladder.md#coverage-review)
   found partial or missing. Each family has a paired `_plain` distractor control.
   `chain`, `conflict` and `consolidate` also have a `_gap` abstention control.
-- Oracles are computed from a structured world, never from prompt text. Text-only
-  solvers in the tests reproduce every answer key. The grader scores format, facts,
+- Oracles are computed from a structured world, never from prompt text. A reference
+  solver in the tests reads only the prompt, asserts a unique match at every lookup and
+  reproduces every answer key. Counterfactual pairs (`world(task, counterfactual=True)`)
+  change only the decisive record field, and the answer with it. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
-  Explanations use the pinned rubric `ladder-rubric-4`, which scores 0 unless the decision,
+  Explanations use the pinned rubric `ladder-rubric-5`, which scores 0 unless the decision,
   the facts and at least one supporting citation are correct. Its item A6 requires 12 words
   of prose, excluding REFs, labels and generated identifiers. It measures the presence of
   prose, not its quality. `auto` is never reported without
   the human items. Competing hypotheses and reports must be accepted or rejected.
-- A shallow-rule battery (`tests/test_ladder_shallow.py`) tries held-out lexicons,
-  majority/first/last mention, status strings and hypothesis phrasing on every family.
-  It fails if any rule beats its base rate by more than 15 points. In `ladder-3` it
-  found these, now fixed:
-  - the "was already failing" hypothesis and the `FAILED` status decided `regression`;
-  - the majority `queue_depth` value decided `conflict`;
-  - `cannot`, `removed` and `nothing` decided `continuity`.
+- Generators follow one principle: irrelevant surface features (magnitude, frequency,
+  position, order, wording, length, symptoms, number of sources, record types and counts,
+  class distribution) are balanced between the answer and its designed competitor, and
+  `_gap` substitutes share every surface pattern with a base distractor.
+- Adds `benchmancer/integrity.py`, a reusable integrity battery. It has surface feature
+  extractors, rule families (magnitude, co-occurrence, position, length, lexical n-grams,
+  negation, source types, record counts), learned baselines (stump, OR-lexicon, logistic
+  regression, logistic candidate ranker), Wilson intervals and a counterfactual diff.
+  `tests/test_ladder_shallow.py` applies it to every family, pools `_gap` with its
+  positive cases, checks true-vs-competitor symmetry, and keeps every shortcut from the
+  `ladder-2` to `ladder-5` reviews as a regression rule (68 rules). Rules are fitted on
+  tuning seeds and reported on reserved seeds, and none beats its base rate by more than
+  15 points ([report](docs/longserve-ladder-integrity.md)). Passing is not proof that no
+  shortcut exists. Earlier findings, now fixed:
+  - `ladder-3`: the "was already failing" hypothesis and the `FAILED` status decided
+    `regression`, the majority `queue_depth` value decided `conflict`, and a three-word
+    lexicon decided `continuity`.
+  - `ladder-4`: the decoys were the largest values in `aggregate`, the other ticket's
+    symptom decided `regression`, and the raw log sided with the majority in
+    `consolidate`. `_gap` controls were detectable by a phrase or a link count, and a
+    lexicon memorised the `continuity` wordings.
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate
   blocks, and an 8K wave that fails to prepare is skipped, not a stop.
 - Adds the hybrid explanation evaluation ([docs](docs/longserve-ladder-evaluation.md),
-  `ladder_review.py`, `ladder-review-v2.json`, `ladder-judge-prompt-v1.txt`). Deterministic
+  `ladder_review.py`, `ladder-review-v3.json`, `ladder-judge-prompt-v1.txt`). Deterministic
   fields are final. An independent judge, pinned by model, version, prompt SHA-256, rubric
   and temperature 0, gives provisional scores only. A blinded, seeded, stratified human
   sample (family × outcome × judge band) gives the definitive scores, with Krippendorff's α,
   Cohen's κ and Fleiss' κ:
-  - The judge must differ from every listed evaluated model after id and family normalisation.
+  - The judge must differ from every listed evaluated model after id normalisation and by
+    lineage (family stem through an alias table, e.g. QwQ → qwen). Every evaluated model
+    needs a declared family.
   - Raters see records in REF order, so the depth is hidden.
   - Undefined agreement is reported as not estimable.
   - Human effort is estimated at 4.35 h per rater per configuration, and at most 11.6 h
@@ -44,11 +62,12 @@
 - Keeps 10 seeds per cell as an exploratory campaign. A certification subset is
   specified, not frozen: 30 disjoint seeds per cell, a Wilson lower bound ≥ 0.70 on both
   `correct` and `grounded`, and no leak anywhere in the run.
-- Versioned as `ladder-4`, outside `long*.py`. `ladder-1` to `ladder-3` were revised after
+- Versioned as `ladder-5`, outside `long*.py`. `ladder-1` to `ladder-4` were revised after
   independent reviews, before any collection. Earlier rubrics, snapshots and the
   `ladder-review-1` spec stay unchanged. The explanation field `gated` is now `zeroed`. v1 and LS-02 families, module digests and
-  receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
-  The [physical campaign](docs/longserve-ladder-campaign.md) awaits operator approval.
+  receipts are unchanged. Adds a pilot and evaluation plan in [examples/ls03](examples/ls03),
+  frozen as a **candidate** pending an independent review of `ladder-5`. The
+  [physical campaign](docs/longserve-ladder-campaign.md) awaits that review and operator approval.
   No collection has been run.
 
 ### LS-02 diagnostics (design only)

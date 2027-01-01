@@ -1436,6 +1436,20 @@
   "conflict_gap",
   "consolidate_gap"
  ],
+ "integrity_seeds": {
+  "burned": [
+   500000,
+   500300
+  ],
+  "reserved": [
+   600000,
+   600300
+  ],
+  "tuning": [
+   0,
+   300
+  ]
+ },
  "levels": {
   "aggregate": "N2",
   "chain": "N2",
@@ -1447,8 +1461,9 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "9c2a2619eee47391a5519fcdf4cac0b5a1932f337dac7e1913e5cfc6f7038ecf",
-  "ladder_review.py": "7646810495bdc29370ba7e12bf9ab577ebbe59f84fbc6abd470c1d2b05846673",
+  "integrity.py": "ee048ec8733c244f8d2493e61c92ac21fa36453997150663fbbc83bb1022365d",
+  "ladder.py": "447d85dfddc8ba63b2a5ba3091ea72e6b91312a43a198a20f2161129ba4d67b7",
+  "ladder_review.py": "c472f4f7b92cce338e78a8b758f8fcf6440b49017a66074123c9142544c66665",
   "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
@@ -1465,7 +1480,7 @@
     "ext-8k": 0.19,
     "primary": 1.79
    },
-   "cases_sha256": "41881b67afe371c953b8cc46a8a39172529be6cefdb87262d0d2bc73aed02c3f",
+   "cases_sha256": "d4dc4b1de326d6625cf875fa7c5bcfae6a8813768a209d2e1e13d1bd43b59e84",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1516,14 +1531,14 @@
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "0002e7932e99548e756e6e751bc589a4222be6882f92f2656be711e58885ced1",
+   "sha256": "7abe59e594ce7466afcbcf60b39af8d64f4b4288f7eac2e0c356630ffe982f77",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "9dd46031005387b33c1cc0feb635349ef126ea5029494485883735df2cbc9bf9",
+   "cases_sha256": "3e9a43e45eee49636a2601adf47d7599a9645026e4843bc32cfd742c94c20968",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1570,38 +1585,38 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "c8c961a16176dc437e3ddc8c5d407e9b34be86f81fc9ca21206f9d37ef0bb522",
+   "sha256": "2c9af582b1e68bc4f78086ebc8c68a90edeaf3f39cde511dd0c96368ca64bbe7",
    "waves": 46
   }
  },
- "protocol": "ladder-4",
+ "protocol": "ladder-5",
  "reserve": 512,
  "review": {
   "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
-  "ladder-review-v2.json": "510f28858441936cb8bad1203dd628f031a5262f52b4ee487a9a118046b0fe49"
+  "ladder-review-v3.json": "fad116aab407d7777226b1e401f09696dcc794618b3c4a9d377a60b2bf769877"
  },
  "rubric": {
-  "id": "ladder-rubric-4",
-  "sha256": "d3d12bf6fa1c378b8a753bfbdf51160bb046c22bfe34b2f21eccbe4ced59beb1"
+  "id": "ladder-rubric-5",
+  "sha256": "303736c48682cdf960168699f9eb02fbb7062827a4e44a87251e7af327236524"
  },
  "seeds": {
   "eval": [
-   1158619,
-   1964945,
-   3793386,
-   5851505,
-   7220057,
-   8131270,
-   9258660,
-   9326881,
-   9336178,
-   9938251
+   1310314,
+   1737213,
+   3004022,
+   3293676,
+   4420896,
+   5341811,
+   6857893,
+   7352581,
+   7760976,
+   8393034
   ],
   "pilot": [
-   2348937
+   9867156
   ]
  },
  "seeds_per_cell": 10,
  "spacing": 12,
- "status": "pending explicit operator approval; not executed"
+ "status": "candidate: pending an independent review of ladder-5 and explicit operator approval; not executed"
 }

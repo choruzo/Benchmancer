@@ -1,9 +1,9 @@
 # LS-03 explanation evaluation and certification
 
-[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v2.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
+[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v3.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
 
 This is the operator's decision for how LS-03 explanations are evaluated. It is
-preregistered in `ladder-review-v2.json` (`ladder-review-2`, for protocol `ladder-4`), whose SHA-256 is pinned in
+preregistered in `ladder-review-v3.json` (`ladder-review-3`, for protocol `ladder-5`), whose SHA-256 is pinned in
 `ladder_review.SPEC_SHA256` and in the [freeze record](../examples/ls03/ls03-freeze.json),
 together with the judge prompt. Nothing here has run. Running the judge is inference and
 needs its own approval.
@@ -51,18 +51,27 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
   question, the reference answer, the answer and the explanation. It returns H1–H4, an
   `ambiguous` flag and a short rationale. `ladder_review.judge_prompt` renders it offline.
 - Before any judge run, the operator pins `model_id`, `model_version` (a weights digest
-  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-4` with its
-  SHA-256, temperature 0 and `ladder-review-2` are fixed by the spec. `judge_problems`
+  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-5` with its
+  SHA-256, temperature 0 and `ladder-review-3` are fixed by the spec. `judge_problems`
   rejects a configuration with a missing or different value.
-- The judge must not be an evaluated model, and the list of evaluated models is required
-  (an empty list is rejected):
+- The judge must not be an evaluated model, and the list of evaluated models is required.
+  An empty list is rejected, and so is any entry without both `model_id` and `model_family`
+  as declared by the operator: an alias such as `longserve-live` says nothing about lineage.
   - **Ids are normalised before comparing:** case is folded, and the organisation prefix,
     the file extension and quantisation or format tokens (`gguf`, `awq`, `q4_k_m`,
     `iq3_xxs`, `fp16`, …) are removed. `Qwen/Qwen3.6-35B-A3B-AWQ`,
     `qwen3.6-35b-a3b-q4_k_m.gguf` and `Qwen3.6-35B-A3B` are the same model. An id that is
     a token prefix of the other also matches.
-  - **Families are compared by alphabetic stem** (`qwen3`, `Qwen2.5` and `Qwen` are all
-    `qwen`), and the stem of each model id counts as a family.
+  - **Families are compared by lineage:** the alphabetic stem (`qwen3`, `Qwen2.5` and
+    `Qwen` are all `qwen`), mapped through the spec's `family_aliases` table (`QwQ`,
+    `CodeQwen` → `qwen`; `CodeLlama`, `Vicuna` → `llama`; `Mixtral`, `Codestral`,
+    `Devstral` → `mistral`; `CodeGemma`, `Gemma`, `Gemini` → `google`; `GPT`, `o` →
+    `openai`; `Claude` → `anthropic`). The stem of each model id counts as a family too,
+    so `QwQ-32B` is rejected as a judge of `Qwen3.6-35B-A3B` whatever family it declares.
+  - **Limitation:** lineage is only as good as the declared families and the alias table.
+    A fine-tune or merge published under an unrelated name passes unless the operator
+    declares its base family. The operator must declare the base family of every evaluated
+    model and of the judge.
   - Any match rejects the judge.
   - The judge record lists the evaluated models it was checked against (`independent_of`).
 - Every judge record has `status: "provisional"` and `definitive: false`. It also keeps
@@ -94,7 +103,7 @@ discrepant ones, up to 2 per stratum are drawn. A stratum's floor is therefore
 `max(min(size, 3), discrepant drawn + ambiguous drawn)`.
 
 **Determinism:** within each stratum, items are sorted by `response_id` and shuffled with
-`random.Random("ladder-review-2/sample/<stratum>")`. The sample does not depend on input
+`random.Random("ladder-review-3/sample/<stratum>")`. The sample does not depend on input
 order. Tests check that a shuffled input gives the same sample and packets, that every
 stratum gets at least `min(size, 3)` items and an overlap item, and that correct,
 incorrect, ambiguous and discrepant cases are present.
@@ -195,7 +204,7 @@ freeze record and its own window.
 - **Cells:** the 19 variants at 32K, depth 50, `en`: 570 waves, about 1.57 h (2.35 h
   pessimistic) with the LS-03 estimate.
 - **Seeds:** at least 30 distinct seeds per cell, from `<protocol>/certification`
-  (`ladder-4/certification` today). A test checks that they are disjoint from the pilot
+  (`ladder-5/certification` today). A test checks that they are disjoint from the pilot
   and evaluation seeds and absent from the freeze record.
 - **Intervals:**
   - Wilson 95% interval per cell for `correct`, `grounded` and, in `_gap`, correct abstention.
