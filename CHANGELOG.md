@@ -14,6 +14,7 @@
   reproduces every answer key. Counterfactual pairs (`world(task, counterfactual=True)`)
   change only the decisive record field, and the answer with it. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
+  Fabricated non-numeric citations count in the citation total and lower precision.
   Explanations use the pinned rubric `ladder-rubric-5`, which scores 0 unless the decision,
   the facts and at least one supporting citation are correct. Its item A6 requires 12 words
   of prose, excluding REFs, labels and generated identifiers. It measures the presence of

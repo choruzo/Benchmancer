@@ -606,6 +606,18 @@ class ReviewTests(unittest.TestCase):
             self.assertTrue(r["correct"])
             self.assertIn("noncanonical:evidence", r["format"])
 
+    def test_fabricated_nonnumeric_refs_lower_precision(self):
+        task = L.Task("chain", 3, 50)
+        good = solve(task)
+        clean = L.assess(json.dumps(good), task)["justification"]["evidence"]
+        self.assertEqual(clean["precision"], 1.0)
+        r = L.assess(json.dumps(dict(good, evidence=good["evidence"] + ",invented-source")), task)
+        row = r["justification"]["evidence"]
+        self.assertEqual(row["fabricated"], ["invented-source"])
+        self.assertEqual(row["cited"], clean["cited"] + 1)
+        self.assertLess(row["precision"], 1.0)
+        self.assertEqual(row["correct"], clean["correct"])
+
     def test_every_control_has_a_record_at_the_requested_depth(self):
         for family in L.FAMILIES:
             for depth in (5, 50, 95):

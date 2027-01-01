@@ -876,16 +876,19 @@ def assess(text, task, foreign=()):
         if kind == "refs":
             tokens = [x for x in _items(got or "") if x.upper() not in EMPTY_LIST]
             cited = {x for x in tokens if x.isdigit()}
+            # Non-numeric citations are fabricated and count against precision.
+            invented = {x for x in tokens if not x.isdigit()}
             want = set(_items(exp))
             canonical_form = refs(*cited) if cited else ""
             if got is not None and got != canonical_form:
                 issues.append(f"noncanonical:{key}")
-            row = dict(expected=len(want), cited=len(cited), correct=len(cited & want),
+            total = len(cited) + len(invented)
+            row = dict(expected=len(want), cited=total, correct=len(cited & want),
                        missing=sorted(want - cited, key=int),
                        wrong=sorted((cited - want) & w.present, key=int),
-                       fabricated=sorted((cited - w.present) | {x for x in tokens if not x.isdigit()}))
-            row["precision"] = row["correct"] / len(cited) if cited else float(not want)
-            row["recall"] = row["correct"] / len(want) if want else float(not cited)
+                       fabricated=sorted((cited - w.present) | invented))
+            row["precision"] = row["correct"] / total if total else float(not want)
+            row["recall"] = row["correct"] / len(want) if want else float(not total)
             evidence[key] = row
             unsupported |= bool(row["fabricated"])
         elif kind == "names":
