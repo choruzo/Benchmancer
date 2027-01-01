@@ -38,13 +38,16 @@ FAKE = {
     "tools/gguf_reader.py": """
         import json, pathlib
 
+        def self_name(path):
+            return pathlib.Path(path).name
+
         class GGUFFile:
             def __init__(self, path):
                 raw = pathlib.Path(path).read_bytes()
                 try:
                     self.metadata = json.loads(raw)
                 except ValueError:
-                    raise ValueError(f"{path}: not a GGUF file") from None
+                    raise ValueError(f"{self_name(path)}: not a GGUF file (in {path})") from None
                 self.header_end = len(raw)
     """,
     "tools/strata_tokenizer.py": """
@@ -103,7 +106,8 @@ FAKE = {
         TURN_TRACE = False
         B = json.loads((ROOT / "behaviour.json").read_text()) if (ROOT / "behaviour.json").is_file() else {}
         if "print" in B:
-            print("hello from the import")
+            print("hello from the import", ROOT)
+            print("and on stderr", ROOT, file=sys.stderr)
         if "environ" in B:
             os.environ["FAKE_TINTERO_IMPORT"] = "1"
         if "thread" in B:
@@ -166,6 +170,10 @@ FAKE = {
                 return list(req["messages"]), None, kw
 
             def tokenize(self, req):
+                if req.get("content") == "KBINT":
+                    raise KeyboardInterrupt(str(ROOT))
+                if req.get("content") == "EXIT":
+                    raise SystemExit(str(ROOT))
                 if req.get("content") == "SLOW" and "slow" in B:
                     import time
                     time.sleep(30)
@@ -496,6 +504,54 @@ class Redaction(FakeTree):
                     tc.TinteroCodec(root, weights)
                 self.assertClean(str(cm.exception))
 
+    def test_weights_names_without_an_extension_or_behind_a_link(self):
+        root, model = self.tree()
+        secret = self.base / "SECRETDIR"
+        secret.mkdir()
+        plain = secret / "SECRETWEIGHTS"
+        plain.write_text("BADMAGIC")
+        target = secret / "SECRETTARGET"
+        target.write_text("BADMAGIC")
+        link = self.base / "link.gguf"
+        link.symlink_to(target)
+        for weights in (plain, link):
+            with self.subTest(weights=weights.name):
+                with self.assertRaises(ValueError) as cm:
+                    tc.TinteroCodec(root, weights)
+                self.assertIn("not a GGUF file", str(cm.exception))
+                self.assertClean(str(cm.exception))
+                code, out = self.run_cli(["check-tree", "--tintero-src", str(root), "--gguf", str(weights)])
+                self.assertEqual(code, 2)
+                self.assertClean(out)
+
+    def test_path_like_model_names_are_hashed(self):
+        root, model = self.tree()
+        config = self.config(model, model_name="/SECRETDIR/SECRET-model.gguf")
+        with tc.TinteroCodec(root, model, config) as codec:
+            described = json.dumps(codec.describe())
+            self.assertEqual(codec.options["model"], "/SECRETDIR/SECRET-model.gguf")   # still sent as given
+        self.assertClean(described)
+        self.assertIn("<redacted sha256:", described)
+        with tc.TinteroCodec(root, model, model="rel/SECRET-name") as codec:
+            self.assertClean(json.dumps(codec.describe()))
+
+    def test_bad_config_types_are_usage_errors(self):
+        root, model = self.tree()
+        for bad in (dict(args=5), dict(cwd={"x": 1}), dict(args=["--model", 3]), dict(env=[1]),
+                    dict(reasoning_effort=[1])):
+            with self.subTest(bad=bad):
+                config = self.config(model, **bad)
+                code, out = self.run_cli(["check-tree", "--tintero-src", str(root), "--config", str(config)])
+                self.assertEqual(code, 2, out)
+                self.assertNotIn("Traceback", out)
+
+    def test_escaped_forms_are_redacted(self):
+        secrets = tc.secrets_of(names={"SECRET-é-name"})
+        for form in (json.dumps("x/SECRET-é-name"), repr("SECRET-é-name"),
+                     "SECRET-é-name".encode("unicode_escape").decode()):
+            with self.subTest(form=form):
+                self.assertNotIn("SECRET", tc.redact(form, secrets))
+
     def test_missing_files_and_interpreter(self):
         root, weights = self.secret_tree()
         config = self.base / "SECRETDIR" / "SECRET-config.json"
@@ -547,12 +603,86 @@ class Redaction(FakeTree):
                 self.assertEqual(code, 2)
                 self.assertRegex(out, "required: --config|positive integer")
 
+    def test_bench_exits_3_when_the_tree_changes(self):
+        root, model = self.tree()
+        config = self.config(model)
+
+        def touching(corpus, run_dir, codec):
+            (root / f"changed-{codec.proc.pid}").write_text("x")
+            return dict(scope="full", all_match=True, cases=1, seconds=0.0)
+        from contextlib import redirect_stdout
+        import io
+        with unittest.mock.patch.object(tc, "check_run", touching), redirect_stdout(io.StringIO()) as out:
+            code = tc.main(["bench", "--tintero-src", str(root), "--config", str(config), "--corpus", "c", "run"])
+        self.assertEqual(code, 3)
+        rows = json.loads(out.getvalue())
+        self.assertEqual([r["integrity"] for r in rows], [False] * 4)
+        self.assertFalse(any(r["certified"] for r in rows))
+
     def test_redact(self):
         text = "x /a/B/SECRET.gguf: y; ~/c d NAME.gguf 0/125 and/or"
         self.assertEqual(tc.redact(text), "x <path>: y; <path> d <gguf> 0/125 and/or")
         secrets = tc.secrets_of({"a": "rel/secret-value-here", "b": "d/WEIGHTS-NAME.GGUF"})
         self.assertEqual(tc.redact("k rel/secret-value-here WEIGHTS-NAME.GGUF", secrets), "k <redacted> <redacted>")
         self.assertEqual(tc.redact("tintero_codec python3.14 ok", secrets), "tintero_codec python3.14 ok")
+
+
+class Interrupts(FakeTree):
+    """KeyboardInterrupt, SystemExit, SIGINT and stray output never reveal the Tintero root."""
+
+    SCRIPT = textwrap.dedent("""
+        import sys
+        from benchmancer import tintero_codec as tc
+        codec = tc.TinteroCodec(sys.argv[1], sys.argv[2])
+        for probe in ("KBINT", "EXIT"):
+            try:
+                codec.text(probe)
+            except (tc.WorkerError, ValueError) as exc:
+                print("refused", type(exc).__name__, exc)
+            codec.close()
+            codec = tc.TinteroCodec(sys.argv[1], sys.argv[2])
+        codec.close()
+    """)
+
+    def test_interrupts_and_prints_are_redacted(self):
+        root, model = self.tree(behaviour=dict(print=1))
+        proc = subprocess.run([sys.executable, "-c", self.SCRIPT, str(root), str(model)], capture_output=True,
+                              text=True, cwd=Path(__file__).resolve().parents[1])
+        out = proc.stdout + proc.stderr
+        self.assertEqual(proc.returncode, 0, out)
+        self.assertIn("refused WorkerError <redacted>", out)                 # KeyboardInterrupt
+        self.assertIn("refused ValueError <redacted>", out)                  # SystemExit, as Tintero's own
+        self.assertIn("hello from the import", out)
+        self.assertIn("and on stderr", out)
+        self.assertNotIn(str(root), out)
+        self.assertNotIn(self.tmp.name, out)
+
+    def test_ctrl_c_in_the_cli_closes_and_exits_130(self):
+        root, model = self.tree()
+        closed = []
+        real_close = tc.TinteroCodec.close
+
+        def close(codec):
+            closed.append(True)
+            return real_close(codec)
+
+        from contextlib import redirect_stderr
+        import io
+        with unittest.mock.patch.object(tc.TinteroCodec, "chat", side_effect=KeyboardInterrupt), \
+                unittest.mock.patch.object(tc.TinteroCodec, "close", close), redirect_stderr(io.StringIO()) as err:
+            code = tc.main(["check-tree", "--tintero-src", str(root), "--gguf", str(model)])
+        self.assertEqual((code, err.getvalue()), (130, "interrupted\n"))
+        self.assertTrue(closed)
+
+    def test_sigint_is_ignored_by_the_worker(self):
+        import signal
+        root, model = self.tree()
+        with tc.TinteroCodec(root, model) as codec:
+            os.kill(codec.proc.pid, signal.SIGINT)
+            __import__("time").sleep(0.2)
+            self.assertIsNone(codec.proc.poll())
+            self.assertEqual(codec.text("ok"), list(b"ok"))
+        self.assertTrue(codec.integrity["ok"])
 
 
 class Timeout(FakeTree):

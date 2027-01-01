@@ -121,15 +121,22 @@ module level for GPU telemetry that the tokenizer never calls. That import opens
 the interpreter's own symbols. After it, any library load, symbol lookup or
 foreign call is refused.
 
+Threads started by Tintero code run under the same hook. The worker ignores
+SIGINT, so Ctrl-C is handled by the caller, which stops the worker. An
+interrupt or `SystemExit` raised inside Tintero is returned as a redacted error
+and never as a traceback.
+
 Not covered:
 
-- C extensions doing their own I/O, such as `mmap`, or the `regex` and
-  `_ctypes` internals;
+- C extensions doing their own I/O, or the `regex` and `_ctypes` internals;
+- memory writes through ctypes objects that already exist (`from_address`,
+  `ctypes.cdata`), because no library can be loaded or called;
+- anonymous or file-backed `mmap`;
+- signals sent with `os.kill`;
 - raw system calls;
 - writes to descriptors that were already open: the worker's stdout pipe and
   stderr;
-- `os.mkfifo` and `os.mknod`, which raise no audit event;
-- threads started by Tintero code, which run under the same hook.
+- `os.mkfifo` and `os.mknod`, which raise no audit event.
 
 After the worker ends, the codec checks:
 
@@ -157,21 +164,39 @@ tree mounted read-only. Options:
 
 Every error text is redacted before it is printed:
 
-- in the worker: messages and the optional `BENCHMANCER_TINTERO_DEBUG`
-  traceback, which goes to local stderr only;
+- in the worker: messages, including interrupts, and the probe's error;
+- on the worker's stderr: it is captured and re-emitted redacted line by line,
+  which covers anything Tintero prints at import and the optional
+  `BENCHMANCER_TINTERO_DEBUG` traceback;
 - in the CLI: missing `--config`, `--corpus`, run directory or `--python`, and
-  refusals.
+  refusals. A config with a field of the wrong type, such as `args`, `cwd`,
+  `env`, `model_name` or `reasoning_effort`, is a usage error with exit status 2.
 
 Redaction removes:
 
 - every absolute path;
 - every `*.gguf` name;
-- the Tintero root, the GGUF, the config and the interpreter as given and as
+- the Tintero root, the GGUF, the config and the interpreter, as given and as
   resolved;
+- the GGUF's basename as given and as resolved, with or without an extension
+  and through symlinks;
+- the config's model value;
 - every path-like string value of the config.
 
-Tintero's own frontend errors, such as "missing tokenizer.chat_template" or
-"not a GGUF file", therefore never show the weights name.
+Known secrets are also removed in their JSON-escaped, `repr` and
+`unicode_escape` forms. They are replaced as whole tokens, so a short name never
+mangles the words around it.
+
+With that, Tintero's own frontend errors, such as "missing
+tokenizer.chat_template" or "not a GGUF file", do not show the weights name.
+
+Limitation: redaction works on text. A secret in another encoding, or split
+across lines, can still leak a fragment, for example a bytes repr with `\x`
+escapes or a path broken by wrapping. The known forms above are covered.
+
+A model name (`model_name`, `--model`) that looks like a path or a file name is
+shown in `effective` as `<redacted sha256:…>`. The real value is still sent in
+the requests.
 
 Each answer from the worker has a deadline, `--timeout` (600 s by default). A
 silent worker is stopped and reported as `WorkerError`.

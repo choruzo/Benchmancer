@@ -62,6 +62,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections import Counter
 from pathlib import Path
@@ -111,9 +112,13 @@ _ABS_PATH = re.compile(r"(?<![\w.>])(?:~|/)(?:[^\s'\"\\:,;()<>\[\]{}|]+/?)*[^\s'
 _GGUF_NAME = re.compile(r"[^\s'\"/\\]*\.gguf\b", re.I)
 
 
-def secrets_of(*values):
-    """Strings that must never be printed: paths as given and resolved, their names, config strings."""
-    out = set()
+def secrets_of(*values, names=()):
+    """Strings that must never be printed: paths as given and resolved, GGUF names, config strings.
+
+    ``names`` are added verbatim (e.g. the GGUF's basename as given and as resolved, with or without an
+    extension). Escaped forms (JSON, repr, unicode_escape) of every secret are added too.
+    """
+    out = set(str(n) for n in names if n)
 
     def add(v):
         if isinstance(v, dict):
@@ -136,14 +141,18 @@ def secrets_of(*values):
     for v in values:
         add(v)
     out.add(str(Path.home()))
-    return sorted((s for s in out if len(s) >= 3), key=len, reverse=True)
+    escaped = set()
+    for s in out:
+        escaped.update((json.dumps(s)[1:-1], repr(s)[1:-1], s.encode("unicode_escape").decode("ascii")))
+    return sorted((s for s in out | escaped if len(s) >= 3), key=len, reverse=True)
 
 
 def redact(text, secrets=(), limit=500):
     """Replace known secrets, absolute paths and GGUF file names in a message."""
     text = str(text)
     for s in secrets:
-        text = text.replace(s, "<redacted>")
+        # whole tokens only, so a short name cannot mangle the words around it
+        text = re.sub(r"(?<![\w.-])" + re.escape(s) + r"(?![\w-])", "<redacted>", text)
     text = _ABS_PATH.sub("<path>", text)
     text = _GGUF_NAME.sub("<gguf>", text)
     return text[:limit] if limit else text
@@ -316,6 +325,8 @@ def _worker():
     null = os.open(os.devnull, os.O_RDONLY)
     os.dup2(null, 0)
     os.dup2(2, 1)
+    import signal
+    signal.signal(signal.SIGINT, signal.SIG_IGN)      # the parent handles interruption and teardown
     blocked, secrets = [], []
     install_guard(blocked)
     try:
@@ -336,8 +347,10 @@ def _worker():
             return
         try:
             _send(proto_out, dict(ok=_serve(state, msg)))
-        except Exception as exc:  # noqa: BLE001
+        except BaseException as exc:  # noqa: BLE001 - KeyboardInterrupt/SystemExit too: never an unredacted trace
             _report(proto_out, exc, blocked, secrets)
+            if not isinstance(exc, Exception):
+                return
 
 
 def _report(stream, exc, blocked, secrets):
@@ -351,6 +364,8 @@ def _report(stream, exc, blocked, secrets):
 def _error_name(exc):
     if isinstance(exc, SystemExit):
         return "ValueError"
+    if isinstance(exc, KeyboardInterrupt):
+        return "WorkerError"
     return next((c.__name__ for c in type(exc).__mro__ if c.__name__ in ERRORS), "WorkerError")
 
 
@@ -443,7 +458,7 @@ def _load(msg, blocked):
     try:
         probe = svc.chat_prompt(dict(msg["options"], messages=[dict(role="user", content=".")]))[2]
     except ValueError as exc:   # the server answers such a request with a 400; chat() will raise it
-        probe = dict(error=str(exc)[:200])
+        probe = dict(error=redact(exc, msg.get("secrets", []), limit=200))
     ready = dict(
         timings={k: round(v, 4) for k, v in timings.items()},
         side_effects=effects,
@@ -541,6 +556,14 @@ def read_config(path):
     cfg = json.loads(Path(path).read_text(encoding="utf-8-sig"))
     if not isinstance(cfg, dict):
         raise ValueError("the server config must be a JSON object")
+    kinds = dict(args=list, cwd=str, env=dict, model_name=str, tokenizer=str)
+    for key, kind in kinds.items():
+        if cfg.get(key) is not None and not isinstance(cfg[key], kind):
+            raise ValueError(f"the server config's {key} must be a {kind.__name__}")
+    if not all(isinstance(a, str) for a in cfg.get("args") or []):
+        raise ValueError("the server config's args must be strings")
+    if cfg.get("reasoning_effort") is not None and type(cfg["reasoning_effort"]) not in (str, int, float):
+        raise ValueError("the server config's reasoning_effort must be a string or a number")
     return cfg
 
 
@@ -552,6 +575,12 @@ def config_model(cfg, root):
     path = Path(cfg.get("cwd") or ".") / args[args.index("--model") + 1]
     # A relative cwd is the service's working directory; the service unit runs in the Tintero tree.
     return path if path.is_absolute() else Path(root) / path
+
+
+def _public_name(value):
+    if isinstance(value, str) and ("/" in value or "\\" in value or value.lower().endswith(".gguf")):
+        return "<redacted sha256:" + sha(value)[:16] + ">"
+    return value
 
 
 class TinteroCodec:
@@ -590,7 +619,13 @@ class TinteroCodec:
         if gguf is None or not Path(gguf).is_file():
             raise ValueError("give --gguf or a config whose model exists")
         self.root, self.gguf, self.config = root, Path(gguf), Path(config) if config else None
-        self.secrets = secrets_of(tintero_src, root, self.gguf, self.config, cfg, python)
+        model_value = (cfg.get("args") or [None])[(cfg.get("args") or []).index("--model") + 1] \
+            if "--model" in (cfg.get("args") or [])[:-1] else None
+        names = {self.gguf.name, Path(os.path.realpath(self.gguf)).name}
+        if model_value:
+            names |= {model_value, Path(model_value).name}
+        self.secrets = secrets_of(tintero_src, root, self.gguf, self.config, cfg, python, names=names)
+        self._stderr_thread = None
         self.check_integrity = check_integrity
         self._before = (snapshot(root), file_stat(self.gguf), file_stat(self.config) if config else None) \
             if check_integrity else None
@@ -598,14 +633,19 @@ class TinteroCodec:
         self.options = dict(model=model or cfg.get("model_name", "inkling-2-mini"), temperature=0,
                             reasoning_effort=effort, loop_guard=False)
         try:
-            self.scratch = Path(tempfile.mkdtemp(prefix="tintero-codec-"))
+            self.scratch = tempfile.mkdtemp(prefix="tintero-codec-")   # assigned at once: close() removes it
+            self.scratch = Path(self.scratch)
             env = {"PATH": os.environ.get("PATH", "/usr/bin:/bin"),
                    **{k: v for k, v in os.environ.items() if k == "BENCHMANCER_TINTERO_DEBUG"},
                    "HOME": str(self.scratch), "TMPDIR": str(self.scratch), "XDG_CACHE_HOME": str(self.scratch),
                    "LANG": "C.UTF-8", "PYTHONDONTWRITEBYTECODE": "1", "PYTHONNOUSERSITE": "1"}
             self.proc = subprocess.Popen(
                 [str(python or sys.executable), "-I", "-B", "-c", _BOOT, str(Path(__file__).resolve())],
-                stdin=subprocess.PIPE, stdout=subprocess.PIPE, cwd=self.scratch, env=env, bufsize=0)
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, cwd=self.scratch, env=env,
+                bufsize=0)
+            self._stderr_thread = threading.Thread(target=self._relay_stderr, name="tintero-codec-stderr",
+                                                   daemon=True)
+            self._stderr_thread.start()
             t = time.perf_counter()
             self.ready = self._call(None, dict(root=str(root), gguf=str(Path(gguf).resolve()), config=cfg,
                                                options=self.options, prompt_memo=prompt_memo,
@@ -619,6 +659,15 @@ class TinteroCodec:
         except BaseException:
             self.close()
             raise
+
+    def _relay_stderr(self):
+        """Everything the worker writes to stderr (Tintero's prints, tracebacks) is redacted, line by line."""
+        for line in iter(self.proc.stderr.readline, b""):
+            try:
+                sys.stderr.write(redact(line.decode("utf-8", "replace").rstrip("\n"), self.secrets, limit=None) + "\n")
+                sys.stderr.flush()
+            except (OSError, ValueError):
+                pass
 
     # longhttp.Client.configure, with the engine dict it reads from /metrics
     def configure(self, engine):
@@ -701,6 +750,9 @@ class TinteroCodec:
                         self.proc.kill()
                         self.proc.wait()
                     self.proc.stdout.close()
+                    if self._stderr_thread is not None:
+                        self._stderr_thread.join(timeout=10)
+                    self.proc.stderr.close()
         finally:
             if self.scratch is not None:
                 scratch = sorted(p.relative_to(self.scratch).as_posix() for p in self.scratch.rglob("*"))
@@ -730,9 +782,12 @@ class TinteroCodec:
             proc.kill()
 
     def effective(self):
-        return dict(request=self.options, rendered_suffix_ids=self.suffix, engine_kind=self.engine_kind,
+        """The settings in use; a model name that looks like a path or a file name is shown as a hash."""
+        service = dict(self.ready["service"], model_name=_public_name(self.ready["service"]["model_name"]))
+        request = dict(self.options, model=_public_name(self.options["model"]))
+        return dict(request=request, rendered_suffix_ids=self.suffix, engine_kind=self.engine_kind,
                     model_matches_config=self.model_matches_config,
-                    engine_kind_source=self.engine_kind_source, **self.ready["service"])
+                    engine_kind_source=self.engine_kind_source, **service)
 
     def describe(self):
         """Public facts only: hashes, counts and settings. No paths, no file names."""
@@ -887,7 +942,8 @@ def bench(corpus, run_dir, make_codec):
             codec.close()
         for row in rows[-2:]:
             checked = certify(row.pop("result"), codec)
-            row.update(certified=checked["certified"], certification=checked["certification"])
+            row.update(certified=checked["certified"], certification=checked["certification"],
+                       integrity=codec.integrity["ok"])
     return rows
 
 
@@ -910,6 +966,15 @@ def _fail(parser, exc, args):
 
 
 def main(argv=None):
+    """The CLI. Ctrl-C closes the codec (the finally blocks below) and exits 130 without a traceback."""
+    try:
+        return _main(argv)
+    except KeyboardInterrupt:
+        sys.stderr.write("interrupted\n")
+        return 130
+
+
+def _main(argv=None):
     parser = argparse.ArgumentParser(prog="python -m benchmancer.tintero_codec", description=__doc__.split("\n")[0])
     sub = parser.add_subparsers(dest="command", required=True)
     for name, text in (("render-ls02", "LS-02 render: matched-variant parity with the exact tokenizer"),
@@ -950,7 +1015,9 @@ def main(argv=None):
         except (OSError, ValueError, KeyError, RuntimeError) as exc:
             _fail(parser, exc, args)
         print(json.dumps(rows, indent=1, sort_keys=True))
-        return 0 if all(r["certified"] for r in rows) and all(r.get("integrity_ok", True) for r in rows) else 1
+        if any(r["integrity"] is False for r in rows):
+            return 3
+        return 0 if all(r["certified"] for r in rows) else 1
     try:
         codec = _codec(args)
     except (OSError, ValueError, KeyError, RuntimeError) as exc:
