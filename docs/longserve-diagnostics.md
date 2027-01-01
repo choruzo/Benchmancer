@@ -75,7 +75,9 @@ The first draft's `_mirror` variants (p → 100 − p) remain in the case genera
 a primacy effect. `longdiag.competitor_side()` reports the side of the exact-ticket
 competitor per family and depth. The [tests](../tests/test_longdiag.py) reject any
 paired contrast whose pooled depths change that orientation. `longdiag.keyed_sides()`
-goes further and lists the side of **every** keyed non-target record. In
+goes further and lists the side of **every** keyed non-target record. It detects
+records by their `key=` field only; the `K0=` and `free=` fields of the multi and join
+families are not covered. In
 `lookup_unrelated`, for example, the renamed staging and `-B` keys lie after the target
 at 5 and 25% and before it at 75 and 95%. The primary position and length contrasts
 therefore use `lookup_keyless`, where that list is empty at every depth, and a test
@@ -285,7 +287,10 @@ Mechanism 2 has two primaries. The #30 audit traced every lookup miss to the
 exact-ticket staging record, so 2a tests the failure that was observed. Question 2 of
 the operator's brief asks about partial identifier matches, and 2b tests that. The
 two hypotheses differ and neither implies the other. 2b removes only the `T-X-B`
-suffix match, keeping everything else fixed. Mechanisms 3 and 4 use `lookup_keyless`,
+suffix match, keeping everything else fixed. Its pairs pool both sides of the `-B`
+record: at 50% it lies after the target, at 75% and 95% before it
+(`keyed_sides("lookup_nostaging", depth)`). Read 2b together with its per-depth
+results and the per-depth sizes in `cells`, not as a single position-free effect. Mechanisms 3 and 4 use `lookup_keyless`,
 the only family with no competing key at any depth. `lookup_unrelated` still has keys
 that cross the target with the depth, so it is a secondary comparison
 (`target_depth/lookup_unrelated/32k`, `renamed_keys/lookup/32k`).
@@ -461,7 +466,9 @@ unchanged.
 
 `longserve run` **always** refuses port 8086 on any host (`DENIED_PORTS`) before it
 connects, because that is the production Tintero endpoint. `--deny-url URL`
-(repeatable) refuses further endpoints, compared by host and port. There is no
+(repeatable) refuses further endpoints, compared by lower-cased host and port. Host
+aliases are not resolved, so `localhost` and `127.0.0.1` are different entries; list
+each spelling you need to deny. There is no
 override. Use a different port for the dedicated instance. This is the only default
 behaviour that changes. The runner already accepts loopback addresses only.
 
