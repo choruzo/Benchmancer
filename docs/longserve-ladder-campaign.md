@@ -40,7 +40,7 @@ The campaign must use a tagged release that contains the integration.
 | **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.72 h** | **4.08 h** |
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
-  `ladder-1/eval` and `ladder-1/pilot` and disjoint from each other. Pilot and evaluation
+  `ladder-2/eval` and `ladder-2/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
 - The order is shuffled with `ORDER_SEED`. Waves that share a background order (the same
   instance with different controls or languages) are more than 12 waves apart. This
@@ -65,16 +65,19 @@ The campaign must use a tagged release that contains the integration.
 
 ## Resources and production impact
 
-- **VRAM.** The sweep peaked at about 28.9 of 32 GB with windows up to 128K, and this
-  plan does not exceed 128K. Stop above 31 GB.
-- **Host memory and swap.** Follow the LS-02 limits. Start only with swap activity under
-  control. Stop if available memory falls below 2 GB or swap use grows by more than
-  256 MiB. The collector itself needs a few hundred MB.
+- **VRAM.** During the sweep, VRAM used was 28,926,263,296 B (26.9 GiB) at rest and
+  peaked at 30,448,824,320 B (28.36 GiB), out of 34,208,743,424 B (31.9 GiB). This plan
+  stays at or below 128K. **Stop above 32,212,254,720 B (30.0 GiB)**, the same limit as
+  LS-02.
+- **Host memory and swap.** Use the LS-02 limits. **Stop if `MemAvailable` falls below
+  2 GiB or the server's `VmSwap` rises above 0.** The 4 GiB swap stayed practically full
+  during the sweep. The collector itself needs a few hundred MB.
 - **Disk.** At the sweep's 37.6 KB per wave plus 8.5 MB per hour of host samples,
   expect about 56 MB for the evaluation (168 MB at three times that) and 2.4 MB for the pilot. Add 12.5 MB of corpus and
   any optional host samples. Reserve at least 1 GB.
 - **Dedicated instance.** The runner needs an idle server with no other traffic. Never
-  point it at production (`127.0.0.1:8086`). A second instance does not fit in the
+  point it at production (`127.0.0.1:8086`). Since LS-02 `ls02-diagnostics-3`, `longserve run`
+  refuses port 8086 before it connects. A second instance does not fit in the
   remaining VRAM, so production must be stopped during each window. Do not change the
   power cap (250 W), memory, swap or services. Record them as found.
 - **Windows.**

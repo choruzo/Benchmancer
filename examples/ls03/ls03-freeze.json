@@ -1447,13 +1447,13 @@
  },
  "modules": {
   "ladder.py": "c1b05b400b738e82e22ebcec347961d3e0b9f4ef0ede775e6c9b52eb354d4d31",
-  "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
+  "longcases.py": "e033bd9aa7248c561e28f51de8ce955ab61f52ee1cdecaca70cdf4559bdd4c02",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
-  "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
+  "longdiag.py": "10a14bdc846b6899c30b605d3bbb878af92be4bcf58cc3a16b936451695396e7",
   "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
   "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
   "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
-  "longserve.py": "b55b89a50a5a5a887aceb8bc910b3abce51e2566e45d2bce1068f0532f7318ca"
+  "longserve.py": "f6bca650e661b06d35db31d9b770efa06161d620ee2ceacd13050a691e6a358c"
  },
  "order_seed": 3220270101,
  "plans": {

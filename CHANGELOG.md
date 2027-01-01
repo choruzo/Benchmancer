@@ -12,8 +12,11 @@
 - Oracles are computed from a structured world, never from prompt text. Text-only
   solvers in the tests reproduce every answer key. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
-  Explanations use the pinned rubric `ladder-rubric-1`.
-- Versioned as `ladder-1`, outside `long*.py`. v1 and LS-02 families, module digests and
+  Explanations use the pinned rubric `ladder-rubric-2`, which scores 0 unless the decision,
+  the facts and at least one supporting citation are correct. Competing hypotheses and reports
+  must be accepted or rejected.
+- Versioned as `ladder-2`, outside `long*.py`. `ladder-1` was revised after an independent
+  review, before any collection. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
   The [physical campaign](docs/longserve-ladder-campaign.md) awaits operator approval.
   No collection has been run.
