@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased
+
+### LS-02 diagnostics (design only)
+
+- Adds matched variants `lookup_nostaging`, `lookup_mirror`, `absent_nostaging`,
+  `absent_unrelated` and `absent_mirror`. They separate the same-ticket staging
+  competitor, suffix near-matches, true absence and the competitor's position.
+  Existing families are byte-identical to 0.2.0, with a regression snapshot.
+- Adds `benchmancer.longdiag` and a frozen pilot and evaluation plan in
+  [examples/ls02](examples/ls02). The analysis runs offline and reports outcome
+  categories (including format errors), paired McNemar and unpaired Wilson and
+  Newcombe contrasts, and tokenization parity. See the [design](docs/longserve-diagnostics.md).
+  No collection has been run.
+- Verify runs recorded with 0.2.0 using the `v0.2.0` release. The module set has changed.
+
 ## 0.2.0 — 2026-12-27
 
 ### LongServe v1
