@@ -1,6 +1,6 @@
 # LongServe v1
 
-[Methodology](methodology.md) · [Collector](../benchmancer/longserve.py) · [Cases](longserve-cases.md) · [Client](longserve-http.md) · [Metrics](longserve-report.md) · [Sensors](longserve-sensors.md) · [LS-02 diagnostics](longserve-diagnostics.md)
+[Methodology](methodology.md) · [Collector](../benchmancer/longserve.py) · [Cases](longserve-cases.md) · [Client](longserve-http.md) · [Metrics](longserve-report.md) · [Sensors](longserve-sensors.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [LS-03 ladder](longserve-ladder.md)
 
 Use this opt-in suite to test a **dedicated local Tintero server**. It makes real Chat Completions requests, including concurrent generations. It uses Python 3.10+ and the standard library. The [longctx v1](longctx.md) fixtures and scoring remain independent.
 
@@ -196,6 +196,8 @@ different report digests. The analysis module is also part of the recorded modul
 set. Use the matching collector for earlier runs and never rewrite their manifests.
 Runs recorded with 0.2.0 must be verified with the `v0.2.0` release because later
 releases change the module set ([compatibility](longserve-diagnostics.md#compatibility)).
+The offline [LS-03 ladder](longserve-ladder.md) lives in `ladder.py`, outside this set,
+and cannot be collected until a separate integration step ([campaign](longserve-ladder-campaign.md)).
 
 From the repository root, run `python3 -m unittest discover -s tests -p test_longserve.py`
 to exercise receipt reproduction and negative controls offline.

@@ -1,0 +1,271 @@
+# LS-03: evidence-grounded task ladder (offline)
+
+[LongServe](longserve.md) · [Cases](longserve-cases.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Proposed campaign](longserve-ladder-campaign.md) · [Module](../benchmancer/ladder.py) · [Rubric](../benchmancer/ladder-rubric-v1.json)
+
+LS-03 ([#32](https://github.com/choruzo/Benchmancer/issues/32)) adds harder LongServe
+tasks that matter for software engineering and multi-agent work. Each one needs
+evidence from several records, a rule and a decision. Longer prompts or more
+distractors alone do not make a task harder. This phase is **offline only**. No
+inference ran and no server was contacted. No GPU, power cap, memory, swap or
+service setting was touched. The [physical campaign](longserve-ladder-campaign.md)
+is a proposal that needs explicit operator approval.
+
+The ladder is an optional LongServe extension. It does not renumber or rewrite
+M11 ([#14](https://github.com/choruzo/Benchmancer/issues/14)), M12
+([#15](https://github.com/choruzo/Benchmancer/issues/15)) or M13
+([#18](https://github.com/choruzo/Benchmancer/issues/18)). See [coordination](#coordination-with-the-roadmap).
+
+## Difficulty ladder
+
+| Level | Capabilities |
+|---|---|
+| N1 Retrieval | exact retrieval; multiple independent values |
+| N2 Relational | joins across documents; aggregation and calculation; dependencies between components; indirect references |
+| N3 Contradictions | incompatible versions of a configuration; obsolete documentation against current evidence; contradictory reports; unsupported claims; abstention when evidence is insufficient |
+| N4 Technical diagnosis | logs, code and documentation together; incorrect configurations; cause of a functional regression; selecting the supporting evidence; discarding hypotheses that the evidence contradicts |
+| N5 Continuity between agents | handoff; consolidating specialist reports; contradictions between reports; recovering earlier decisions; adapting to new evidence; keeping constraints across turns |
+
+## Coverage review
+
+The review covers the 20 families on the PR base, the 15 of LongServe v1 and the 5 LS-02
+variants ([#35](https://github.com/choruzo/Benchmancer/pull/35)).
+Line numbers refer to `benchmancer/longcases.py` at the PR base (`fb1fc6c`).
+A capability counts as **covered** if an existing family's oracle *scores* it.
+Prose that is only checked for presence, as in `diagnose`, does not count.
+
+| Level | Capability | Existing families | Status | Evidence in code | LS-03 |
+|---|---|---|---|---|---|
+| N1 | Exact retrieval | `lookup`, `lookup_distinct`, `lookup_nostaging`, `lookup_mirror` | covered | `scenario` L267–274; `_variant` L403–429 | — |
+| N1 | Multiple independent values | `multi2`, `multi4`, `multi8` | covered | L285–291 (release vs debug per key) | — |
+| N2 | Join across documents | `join` | covered (one hop, two records) | L292–301 (`cluster` in ticket and inventory) | `chain` extends it to three hops |
+| N2 | Aggregation and calculation | `join` (one subtraction) | partial | L301 `free = total − reserved`. No sum, count or argmax over a set | **`aggregate`** |
+| N2 | Dependencies between components | — | not covered | No family has a dependency graph | **`impact`** |
+| N2 | Indirect references | `join`; `manual`/`code` (label → variable) | partial | L296–301, L302–318. One hop at most, no competing path | **`chain`** |
+| N3 | Incompatible configuration versions | `revision`; `manual`/`code` (stale vs approved exception) | covered | L275–284 (cancel of rev 4 only), L311–312 | — |
+| N3 | Obsolete documentation vs current evidence | `manual`/`code` | partial | L311 `stale settings` is a record, not documentation disagreeing with runtime evidence | **`conflict`** |
+| N3 | Contradictory reports | — | not covered | No family has two reports with incompatible claims | **`conflict`**, **`consolidate`** |
+| N3 | Unsupported claims | — | not covered | No oracle labels a claim as unsupported | **`claims`** |
+| N3 | Abstention with insufficient evidence | `absent`, `absent_distinct`, `absent_nostaging`, `absent_unrelated`, `absent_mirror` | partial (retrieval only) | L267–274 (`UNKNOWN`); no abstention in reasoning tasks | `_gap` controls of `chain`, `conflict`, `consolidate`; `UNSUPPORTED` in `claims` |
+| N4 | Logs, code and docs together | `diagnose` | partial | L319–355. Manual and parser lines plus an incident description, no logs | **`regression`** |
+| N4 | Incorrect configuration | `diagnose` | covered | L348–355 (variable, default, minimum value, both REFs) | — |
+| N4 | Cause of a functional regression | — | not covered | — | **`regression`** |
+| N4 | Selecting supporting evidence | `diagnose`, `manual`, `code`, `revision` | partial | A fixed pair of REFs, scored by exact equality only | Every LS-03 family scores an evidence *set* with precision, recall, wrong and fabricated REFs |
+| N4 | Discarding contradicted hypotheses | `diagnose` | partial | L329 and L336 (reviewer idea). Only in unscored prose (`grade(explain=True)`, L451–453) | `regression` `rejected` field and a versioned rubric |
+| N5 | Handoff | `handoff` | covered | L356–374 (own build, peer `next_build`, private receipt) | — |
+| N5 | Consolidating specialist reports | `agents`, `handoff` | not covered | Each role reads only its own record (L375–383) | **`consolidate`** |
+| N5 | Contradictions between reports | — | not covered | — | **`consolidate`** |
+| N5 | Recovering earlier decisions | `handoff` (`next_build`), `edit` | partial | L373 retrieves a peer value; L260–266 replaces a value. No decision is recovered | **`continuity`** |
+| N5 | Adapting to new evidence | `edit` | partial | L263: the second turn changes one record. Nothing earlier has to be revised | **`continuity`** |
+| N5 | Keeping constraints across turns | — | not covered | — | **`continuity`** (as an in-context transcript, see [limitations](#limitations)) |
+
+Every N1 capability is already covered. The ladder adds no retrieval family.
+
+## New families
+
+Each new family targets a capability marked *partial* or *not covered*. The last
+column explains why an existing family could not simply be extended. Extending one
+would change its bytes, and v1 and LS-02 families must stay byte-identical.
+
+| Family | Level | Records | Keys (string values) | Decision labels | Why a new family |
+|---|---|---|---|---|---|
+| `chain` | N2 | 3 links: production manifest → profile catalog → pool registry. Also a staging path for the same service (3 records) | `decision`, `pool`, `owner`, `evidence` | `RESOLVED`, `INSUFFICIENT` | `join` has one hop and no competing path that shares the queried identifier |
+| `impact` | N2 | 6–8 component records. 2–3 transitive dependents and an optional branch. A dev-only edge and a removed edge are the decoys | `affected`, `count`, `evidence` | — | No family has a graph |
+| `aggregate` | N2 | 4 release node reports, 1 correction and 2 debug reports | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. The corrected node's old value is always above the true maximum, so skipping the correction changes both answers |
+| `conflict` | N3 | Runtime dump, deployed config, obsolete manual, reviewer report, draft config and another component's dump | `value`, `decision`, `evidence`, `rejected` | `UPDATE_DOCS`, `DOCS_OK`, `INSUFFICIENT` | `manual`/`code` never make documentation disagree with runtime evidence and have no abstention. The manual is right in one third of the seeds |
+| `claims` | N3 | A summary with 4 claims, plus measurements of the same build or of an older build | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has at least one claim of each label |
+| `regression` | N4 | CI logs of r and r+1, three commit diffs, a manual line and a reviewer hypothesis | `decision`, `commit`, `evidence`, `rejected`, `explanation` | `REGRESSION`, `PREEXISTING` | `diagnose` has no logs, no regression and no scored hypothesis. The asked test is a regression in half the seeds and already failed in r in the other half. The hypothesis always blames the wrong commit |
+| `consolidate` | N5 | A raw benchmark log, four current specialist reports (two contradict each other), a stale report and a private note | `decision`, `blocking`, `evidence`, `rejected`, `explanation` | `RELEASE`, `BLOCK`, `INSUFFICIENT` | `agents`/`handoff` never consolidate. Also tests that a private token is not forwarded |
+| `continuity` | N5 | Turns 1–5 of one session: a constraint at turn 1, a standing decision, new evidence and two proposals. Two turns of another ticket are the decoys | `option`, `superseded`, `evidence`, `rejected` | `A`, `B`, `C` | `edit` swaps a value. Here the new evidence either invalidates the standing decision (→ `C`) or confirms it (→ `A`, `superseded=NONE`), and `B` always breaks the turn-1 constraint |
+
+Every family and control is generated for both split values and both languages.
+The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
+`regression`, `consolidate`, `continuity`, each base with `_plain`, and `_gap` for
+`chain`, `conflict` and `consolidate`: 19 variants in total.
+
+## Construction
+
+- **Stable identity.** `Task(family, seed, depth, lang, split)` has a protocol-qualified
+  `key`. Its `instance` is shared by both languages and all controls of the same base, seed,
+  depth and split, and seeds every random choice (`random.Random("ladder-1/<instance>")`).
+  `salt` selects the background order from the pinned corpus, as in LongServe v1.
+  `split` is part of the instance, so pilot and evaluation tasks share no values, REFs or
+  background files (the corpus splits files by digest).
+- **World first.** Each generator builds structured entities (graph, values, verdicts,
+  turns) and computes the answer key from them. The records are then written from the same
+  entities. The oracle never parses rendered text. `tests/test_ladder.py` has separate
+  *text-only* solvers that see only `(prefix, records, question)`. For 60 seeds × 3 depths
+  × 19 variants (3,420 tasks, mixed languages and splits), their answers equal the oracle.
+  That shows each answer can be derived from the prompt and is unique under the stated rules.
+- **Exact references.** REFs are 9-digit numbers drawn per instance. Expected evidence is
+  a set of REFs, written ascending and comma-separated. `_validate` rejects any answer key
+  that cites a record missing from the prompt, fact values not present as a whole token in
+  the records, answers or REFs leaked in the question, duplicate records and records
+  containing a REF marker. The renderer rejects any generated identifier that also occurs
+  in the background. `longcases` already rejects ambiguous or mispositioned REF anchors.
+- **Positions.** The primary record (the decisive one) sits at `depth`. The others fill
+  the LongServe v1 slots at least 5 points away (8, 20, …, 92), in a per-instance shuffled
+  order. This varies the relative order of evidence and decoys across seeds.
+- **Paired controls.** `_plain` removes only records tagged `distractor`. Its records, REFs,
+  positions and oracle are otherwise those of the base, so the difference is the
+  distractor effect. `_gap` removes the decisive records: the second chain link, the
+  production dump and config, or the raw log. Its oracle is the abstention
+  (`INSUFFICIENT`/`UNKNOWN`), computed explicitly by the generator. The text-only solver
+  reaches it independently.
+- **Bilingual equivalence.** Records, REFs, positions and oracle are identical in `en` and
+  `es`. Only the system text and the question are translated. Labels and keys stay in
+  English. Tests assert equal records and oracle. A translated question changes prompt
+  length, so the language contrast is paired by instance, not by token count.
+- **Simple and distractor controls.** Beyond `_plain`, each family keeps a same-identifier
+  decoy: the staging path, a dev-only edge, debug reports, a draft config, an older build,
+  a stale report or another ticket's turns. `claims`, `conflict`, `regression`,
+  `consolidate` and `continuity` vary their decision label across seeds. A test requires
+  more than 10 of 200 seeds for each label, so a constant answer cannot pass.
+
+## Grading
+
+`ladder.assess(text, task, foreign=())` returns separate dimensions and one primary
+`category`. Every triggered flag is also listed in `flags`.
+
+| Dimension | Field | Rule |
+|---|---|---|
+| Format | `format`, `parsed` | One JSON object, no duplicate keys. `fenced`, `non_string`, `wrong_keys` and `noncanonical:<key>` (REF list not ascending/without spaces) are recorded but do not change content scores |
+| Factual quality | `factual` | Correct copied or computed fields (`pool`, `total`, `max_node`, `affected`, …) |
+| Decision | `decision` | All decision labels equal the oracle |
+| Justification | `justification[evidence \| rejected \| superseded]` | Per REF field: `correct`, `missing`, `wrong` (present in the prompt, not expected), `fabricated` (not in the prompt), precision and recall |
+| Explanation | `explanation` | `regression` and `consolidate` only. [Rubric](#explanation-rubric) |
+| Leak | `leak` | A foreign receipt, or the `consolidate` private token, anywhere in the text |
+
+The primary category is the first that applies, in this order:
+
+1. `leak`
+2. `format_invalid`: unparseable
+3. `unsupported_context`: a fabricated REF or identifier that is not in the prompt
+4. `false_abstention`: `INSUFFICIENT`/`UNSUPPORTED`/`UNKNOWN` where the records decide
+5. `unwarranted_answer`: any other answer where abstention was expected
+6. `wrong_decision`
+7. `wrong_evidence`: cites a decoy, or a supporting record as rejected
+8. `missing_evidence`
+9. `wrong_fact`
+10. `missing_explanation`
+11. `format`: recoverable issues only, content correct
+12. `exact`
+
+`strict` means exactly the expected JSON object with string values, a nonblank
+explanation where required and no leak. It matches `longcases.grade(..., explain=...)`
+on the same fields, and tests check the two agree. `correct` ignores recoverable format issues.
+
+Scripted agents in the tests cover both directions. A perfect answer passes every
+dimension, including the automatic rubric items. Each family is tested with answers
+that have missing, decoy and fabricated REFs, a wrong decision, a wrong fact from a
+decoy record, false abstention and unwarranted answers on `_gap`. Other tests cover a
+missing explanation, fences, numbers instead of strings, reordered lists, extra keys,
+prose and duplicate keys, and a leaked canary. Each fails in its own category.
+
+### Explanation rubric
+
+[`ladder-rubric-v1.json`](../benchmancer/ladder-rubric-v1.json) (`ladder-rubric-1`) is
+fixed before generation, and its SHA-256 is pinned in `ladder.RUBRIC_SHA256` and in the
+freeze record. The automatic items are:
+
+- A1: cites at least one expected evidence REF
+- A2: cites no REF outside the evidence, the rejected records and the anchors
+- A3: names the anchor (the culprit commit, the baseline log REF, the raw log REF, or both conflicting reports)
+- A4: cites every rejected REF
+- A5: is at most 1,200 characters
+
+`auto` is the fraction of items passed, or 0 if the structured decision is wrong. The
+human items H1–H4 (causal chain, refuted hypothesis, falsifiable check, no unsupported
+claims) are returned as `null` for a blinded reviewer. They are never inferred from
+prose or merged with `auto`. An explanation cannot change the factual, decision or
+justification scores. A test gives a wrong decision a perfect explanation and still
+gets `auto = 0`. A vague explanation with no REFs scores below 0.5.
+
+## Rendering and offline checks
+
+`ladder.Renderer` runs the **same code object** as `longcases.Renderer._render`, with
+`scenario` bound to the ladder. Layout, fitting, the 0.5% length tolerance and the
+one-point anchor tolerance are therefore those of LongServe v1. No `long*.py` file
+changes. A test asserts that the code objects are identical.
+
+`ladder.WordCodec` tokenizes into digit runs, letter runs, whitespace and single
+characters, about 2.4 bytes per token on the corpus. That is more tokens than a typical BPE tokenizer produces for code, so the check is conservative. It is the default for `ladder render`.
+With the pinned corpus (`3b8f4784…`) it prepares all 46 pilot and 890 evaluation
+waves. The one-ID-per-byte codec of LS-02 prepares every 32K and 128K wave. At 8K it
+fails for 88 of 187 waves: the long N3–N5 questions do not fit after a record at 92–95%
+when every byte is a token. A real tokenizer needs far fewer tokens than bytes, but only
+the server tokenizer in the pilot can confirm the 8K waves. A preparation failure there stops the 8K block
+([stopping criteria](longserve-ladder-campaign.md#stopping-criteria)).
+
+`longcases._position` matches token arrays byte by byte. It reports an ambiguous anchor
+when a match is unaligned, instead of searching on. With a large vocabulary this can
+reject a valid prompt, though it never accepts a wrong one. `WordCodec` IDs avoid it by
+construction: the low byte is always 0xFF and no other byte is. The collector uses the
+server tokenizer and can hit this limitation as a preparation error. Fixing it requires
+a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-decisions)).
+
+## Compatibility and versioning
+
+- The ladder lives in `benchmancer/ladder.py` and `benchmancer/ladder-rubric-v1.json`. The
+  name deliberately does not match `long*.py`. `verify_longserve` and the LS-02 freeze
+  record pin the digest of every `long*.py`, so earlier receipts and the LS-02 plan are
+  unaffected. No existing file changes apart from documentation, the CHANGELOG and the
+  package data entry for the rubric.
+- v1 and LS-02 families are byte-identical. `test_longcases_compat.py` still passes
+  unchanged. `test_ladder.py` also asserts that the `long*.py` digests equal the LS-02
+  freeze record, that `lc.FAMILIES` contains no ladder family and that the glob misses
+  `ladder.py`.
+- The additions have their own version. The protocol is `ladder-1`, used in every key,
+  instance and value seed. The rubric is `ladder-rubric-1`. `tests/fixtures/ladder-v1-snapshot.json`
+  pins all 19 variants across 4 seeds, 5 depths, 2 languages and 2 splits. The background
+  corpus and its digest are LongServe v1's. Any change to a generator needs `ladder-2`,
+  never a fixture rewrite.
+- The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
+  pins `ladder.py`, all `long*.py`, the rubric, the corpus, seeds, cells, contrasts and a
+  fingerprint of every planned scenario. `ladder check` fails if any of these changes. After
+  LS-02 ([#35](https://github.com/choruzo/Benchmancer/pull/35)) changes its modules,
+  refreeze this record in the same merge, because it pins the module set it was reviewed with.
+- Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
+  verified with the module set in the LS-02 freeze record. This PR does not change either.
+- The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only
+  `longcases.FAMILIES`. Integration changes `long*.py` and is a separate, approved step
+  (see the [campaign](longserve-ladder-campaign.md#prerequisite-collector-integration)).
+
+## Commands (offline)
+
+```sh
+python3 -m unittest discover -s tests -p test_ladder.py
+python3 -m benchmancer.ladder check examples/ls03
+python3 -m benchmancer.ladder show conflict --seed 3 --depth 50 --lang es   # pilot split by default
+python3 -m benchmancer.ladder render --corpus "$work/sources.json" --plan examples/ls03/ls03-eval.json
+python3 -m benchmancer.ladder score responses.jsonl   # rows: {"task": {...}, "text": "..."}
+```
+
+`show` prints one task, including its answer key. Use it only on pilot seeds. Never
+paste evaluation prompts or keys into shared places.
+
+## Coordination with the roadmap
+
+- **M11 (#14)** evaluates live multi-agent coordination with isolated specialist
+  contexts, tools and cost accounting. `consolidate` and `continuity` are *static
+  replays* inside one long prompt. They do not meet M11's acceptance criteria and do
+  not replace it. M11 may reuse their generators as scripted evidence oracles.
+- **M12 (#15)** covers long-horizon autonomous engineering with real tool calls and
+  milestones. `regression` and `continuity` only measure reasoning over a fixed context.
+- **M13 (#18)** (Hexmancer) is unrelated. The ladder contains no security exercises.
+  Its synthetic logs and diffs are benign and never executed.
+
+## Limitations
+
+- `continuity` keeps a constraint across *transcript turns quoted as records*, not across
+  real chat turns. LongServe multi-turn support covers only `edit`, `agents` and `handoff`,
+  and adding more would change `longserve.py`. Real multi-turn persistence belongs to M12.
+- Records are short, structured English lines. The background is real code and
+  documentation, but the evidence is synthetic so that the oracle stays exact. The
+  ladder measures reasoning over located evidence, not parsing of free-form logs.
+- The text-only solvers show that an answer is derivable and unique under the stated
+  rules. They cannot show that a human would read an ambiguous phrase the same way.
+  The pilot review should read a sample of prompts in both languages.
+- `claims` compares values for exact equality. `regression` has a single bug class
+  (lowercased header values) with varying identifiers. Both are deliberately narrow, so
+  that the decision is unambiguous.
+- Human rubric items require a blinded reviewer. No reviewer is defined in this phase.

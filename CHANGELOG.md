@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### LS-03 evidence-grounded task ladder (offline)
+
+- Adds `benchmancer.ladder` with eight families (`chain`, `impact`, `aggregate`,
+  `conflict`, `claims`, `regression`, `consolidate`, `continuity`). They cover the N2–N5
+  capabilities that the [coverage review](docs/longserve-ladder.md#coverage-review)
+  found partial or missing. Each family has a paired `_plain` distractor control.
+  `chain`, `conflict` and `consolidate` also have a `_gap` abstention control.
+- Oracles are computed from a structured world, never from prompt text. Text-only
+  solvers in the tests reproduce every answer key. The grader scores format, facts,
+  decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
+  Explanations use the pinned rubric `ladder-rubric-1`.
+- Versioned as `ladder-1`, outside `long*.py`. v1 and LS-02 families, module digests and
+  receipts are unchanged. Adds a frozen pilot and evaluation plan in [examples/ls03](examples/ls03).
+  The [physical campaign](docs/longserve-ladder-campaign.md) awaits operator approval.
+  No collection has been run.
+
 ### LS-02 diagnostics (design only)
 
 - Adds matched variants `lookup_nostaging`, `lookup_mirror`, `absent_nostaging`,
