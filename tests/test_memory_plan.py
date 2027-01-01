@@ -5,10 +5,10 @@ import unittest
 from pathlib import Path
 
 SAMPLE = Path(__file__).resolve().parents[1] / "examples" / "ls04" / "memory-plan.sample.json"
-LOSSLESS = {"prefix_reuse", "slot_park_mib", "system_prefix_mib"}
+LOSSLESS = {"prefix_reuse", "slot_park_mib"}
 LOSSY = {"kv_mode"}
 FACTOR_KEYS = {"kv_mode": {"TINTERO_QWEN4_KV"}, "prefix_reuse": {"TINTERO_QWEN4_PREFIX"},
-               "slot_park_mib": {"TINTERO_QWEN4_SLOT_PARK_MIB"}, "system_prefix_mib": {"TINTERO_QWEN4_SYSTEM_PREFIX_MIB"}}
+               "slot_park_mib": {"TINTERO_QWEN4_SLOT_PARK_MIB"}}
 
 
 def hours(c, a):
@@ -20,7 +20,9 @@ def hours(c, a):
         cached = s * (a["cached_turn_s_per_session"] + a["decode_s_per_session"])
         arm = []
         for spec in c["arms"]:
-            full = c["factor"] == "prefix_reuse" and spec["env"].get("TINTERO_QWEN4_PREFIX") == "0"
+            # Without reuse, or with park 0 (4 cache slots for 8 sessions), later turns pay full prefill.
+            full = ((c["factor"] == "prefix_reuse" and spec["env"].get("TINTERO_QWEN4_PREFIX") == "0")
+                    or (c["factor"] == "slot_park_mib" and spec["env"].get("TINTERO_QWEN4_SLOT_PARK_MIB") == "0"))
             arm.append(first + (c["turns"] - 1) * (first if full else cached) + a["margin_s_per_wave"])
         n = len(c["families"]) * len(c["depths"]) * c["seeds"]
         out[w] = n * (c["repeats"]["A"] * arm[0] + c["repeats"]["B"] * arm[1])
@@ -62,8 +64,10 @@ class SamplePlan(unittest.TestCase):
             self.assertGreater(int(arm["env"]["TINTERO_QWEN4_CACHE_SLOTS"]),
                                int(self.plan["fixed"]["env"]["TINTERO_QWEN4_BATCH"]))
         self.assertGreater(park["sessions"], int(self.plan["fixed"]["env"]["TINTERO_QWEN4_BATCH"]))
-        for arm in plans["sysprefix-off-on"]["arms"]:
-            self.assertEqual(arm["env"]["TINTERO_QWEN4_BATCH"], "1")
+        self.assertTrue(all(arm["env"]["TINTERO_QWEN4_BATCH_TRACE"] == "1" for arm in park["arms"]))
+        self.assertTrue(any("blocked" in rule for rule in park["preconditions"]))
+        self.assertNotIn("sysprefix-off-on", plans)
+        self.assertIn("system_prefix", self.plan["excluded"])
         self.assertEqual(self.plan["fixed"]["env"]["TINTERO_QWEN4_PREFIX"], "1")
 
     def test_estimate_matches_plan(self):

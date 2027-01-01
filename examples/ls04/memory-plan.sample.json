@@ -1,7 +1,7 @@
 {
-  "version": 2,
+  "version": 3,
   "status": "sample, not approved, not runnable",
-  "protocol": "longserve-memory-draft-2",
+  "protocol": "longserve-memory-draft-3",
   "order": {
     "design": "ABBA blocks per comparison, one engine start per block, fixed shuffle inside blocks",
     "blocks": [
@@ -48,7 +48,14 @@
       "TINTERO_QWEN4_BATCH": "4"
     },
     "env_rule": "every arm uses this env; a comparison overrides only the keys in its own 'env' entries",
-    "engine_log": "REQUIRED: dedicated-instance config sets 'log' so the engine's stderr start-up lines are kept"
+    "engine_log": "REQUIRED: dedicated-instance config sets 'log' so the engine's stderr start-up lines are kept",
+    "args": [
+      "--model",
+      "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+      "--max-context",
+      "260096"
+    ],
+    "config_sha256": "REQUIRED"
   },
   "comparisons": [
     {
@@ -148,14 +155,16 @@
           "label": "0",
           "env": {
             "TINTERO_QWEN4_SLOT_PARK_MIB": "0",
-            "TINTERO_QWEN4_CACHE_SLOTS": "8"
+            "TINTERO_QWEN4_CACHE_SLOTS": "8",
+            "TINTERO_QWEN4_BATCH_TRACE": "1"
           }
         },
         {
           "label": "8192",
           "env": {
             "TINTERO_QWEN4_SLOT_PARK_MIB": "8192",
-            "TINTERO_QWEN4_CACHE_SLOTS": "8"
+            "TINTERO_QWEN4_CACHE_SLOTS": "8",
+            "TINTERO_QWEN4_BATCH_TRACE": "1"
           }
         }
       ],
@@ -163,11 +172,13 @@
         "TINTERO_QWEN4_PREFIX=1",
         "CACHE_SLOTS (8) > BATCH (4)",
         "sessions (8) > active slots (4)",
-        "engine reports slot_park_mib=8192 and cache_slots=8 in the 'on' arm, slot_park_mib=0 in the 'off' arm"
+        "engine reports slot_park_mib=8192 and cache_slots=8 in the 'on' arm; the 'off' arm reports cache_slots=4 (cached = active when park is 0)",
+        "parking budget sized from the logged per-slot size at 32K, and MemAvailable > budget + 4 GiB; with the 2027-01-01 host (10.1-10.5 GiB available, swap exhausted) this comparison is blocked"
       ],
       "evidence": [
         "engine.slot_park_mib and cache_slots",
-        "per-request park/unpark events once reported natively"
+        "stderr 'qwen4 prefix: parked_bytes=... restored_bytes=...' with TINTERO_QWEN4_BATCH_TRACE=1 in both arms (instance log)",
+        "tier predicted from source only: host pageable memory (std::vector<uint8_t>)"
       ],
       "families": [
         "agents"
@@ -186,55 +197,8 @@
       "repeats": {
         "A": 2,
         "B": 2
-      }
-    },
-    {
-      "id": "sysprefix-off-on",
-      "factor": "system_prefix_mib",
-      "kind": "parity",
-      "arms": [
-        {
-          "label": "0",
-          "env": {
-            "TINTERO_QWEN4_BATCH": "1",
-            "TINTERO_QWEN4_SYSTEM_PREFIX_MIB": "0"
-          }
-        },
-        {
-          "label": "512",
-          "env": {
-            "TINTERO_QWEN4_BATCH": "1",
-            "TINTERO_QWEN4_SYSTEM_PREFIX_MIB": "512"
-          }
-        }
-      ],
-      "preconditions": [
-        "TINTERO_QWEN4_PREFIX=1",
-        "BATCH=1 in both arms: the engine ignores the system prefix with batching",
-        "engine reports system_prefix > 0 only in the 'on' arm"
-      ],
-      "evidence": [
-        "engine.system_prefix",
-        "per-request shared-prefix hit and size once reported natively"
-      ],
-      "families": [
-        "agents"
-      ],
-      "windows": [
-        32768
-      ],
-      "depths": [
-        50
-      ],
-      "seeds": 10,
-      "sessions": 4,
-      "concurrent": false,
-      "turns": 1,
-      "cache": "observe",
-      "repeats": {
-        "A": 2,
-        "B": 2
-      }
+      },
+      "latency": "not reported: BATCH_TRACE writes a stderr line per decode and verify step"
     }
   ],
   "assumptions": {
@@ -249,7 +213,9 @@
     "blocks": 4,
     "margin_factor": 1.5,
     "source": "median cold TTFT at concurrency 1 from the 2027-01-01 sweep; decode = 512 reserve at ~217 tok/s; engine start not measured",
-    "concurrency": "prefill charged once per session (compute-bound, not validated beyond concurrency 1)"
+    "concurrency": "prefill charged once per session (compute-bound, not validated beyond concurrency 1)",
+    "decode_note": "ceiling: full 512-token reserve at ~217 tok/s; sweep answers took 0.07-0.3 s after TTFT",
+    "uncached_later_turns": "prefix-off arm, and park-off arm (4 cache slots for 8 sessions in fixed order, LRU)"
   },
   "excluded": {
     "kv_offload_nvme": "TINTERO_QWEN4_SLOT_DISK_MIB exists only in another Tintero revision (75685722); switching revision breaks matching",
@@ -257,7 +223,8 @@
     "ple_and_embedding_cache": "no native runtime report; TINTERO_QWEN4_PLE_STATS prints to stderr only",
     "adaptive_expert_manager": "TINTERO_QWEN4_ADAPT_*: expert swapping, not KV; needs expert-residency deltas per request",
     "checkpoint_restore": "no native restore-point report; covered indirectly by prefix-off-on",
-    "cancellation_recovery": "runs inside each comparison as a sub-check, not a factor"
+    "cancellation_recovery": "runs inside each comparison as a sub-check, not a factor",
+    "system_prefix": "the engine uses the shared system prefix only when it spans at least one prefill chunk (1024 tokens on HIP); LongServe system blocks are about 40 tokens, so the 'on' arm would report system_prefix=1024 and never use it. Needs a new case family with a long system block, which changes long*.py digests"
   },
   "stop": [
     "any safety incident or thermal pause",
@@ -271,13 +238,13 @@
   ],
   "parity_rule": "do not stop at the first parity failure: finish the subset, publish the failure rate with a Clopper-Pearson interval, then apply the gate; A/A failures void the B comparison",
   "estimate": {
-    "waves": 480,
-    "requests": 1360,
-    "wave_hours": 4.95,
-    "engine_starts": 16,
-    "start_hours": 0.53,
-    "total_hours": 5.48,
-    "with_margin_hours": 8.22,
+    "waves": 440,
+    "requests": 1200,
+    "wave_hours": 4.73,
+    "engine_starts": 12,
+    "start_hours": 0.4,
+    "total_hours": 5.13,
+    "with_margin_hours": 7.7,
     "by_comparison": [
       {
         "id": "kv-f16-q8",
@@ -317,16 +284,15 @@
         "instances": 10,
         "waves": 40,
         "requests": 640,
-        "hours": 1.28
-      },
-      {
-        "id": "sysprefix-off-on",
-        "window": 32768,
-        "instances": 10,
-        "waves": 40,
-        "requests": 160,
-        "hours": 0.46
+        "hours": 1.52
       }
     ]
-  }
+  },
+  "confirmatory": [
+    "prefix-off-on (parity gate)",
+    "park-0-on (parity gate, when unblocked)"
+  ],
+  "exploratory": [
+    "kv-f16-q8 (about 60 paired instances per window)"
+  ]
 }

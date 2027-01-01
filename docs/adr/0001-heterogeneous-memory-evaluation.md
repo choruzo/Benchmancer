@@ -19,8 +19,9 @@ residency, slots, parking, MTP and context. It reports no KV mode, KV tier or PL
 collector asks for `kv`, but Qwen4 never reports it.
 
 The engine prints its effective KV mode, the mapped size and the elastic state on stderr at
-start-up. With this model's head dimension of 256 and `BATCH=4`, that line is always printed, and
-the source predicts Q8. The server, however, sends the engine's stderr to `/dev/null` unless its
+start-up. With this model's head dimension of 256 and elastic mapping on, which needs VMM support
+plus either `BATCH>1` or a KV larger than 128 MiB, that line is printed, and the source
+predicts Q8. The server, however, sends the engine's stderr to `/dev/null` unless its
 config sets `log`, and the production config does not set it. The KV format used in the sweep is
 therefore predicted by the source but not recorded.
 
@@ -39,7 +40,7 @@ therefore predicted by the source but not recorded.
    latency may still be published, but never attributed to the factor. A cache hit (`cache_n`)
    shows reuse, not where the reused state was stored.
 3. **Separate parity gates from quality comparisons.** Changes that are lossless by construction
-   (prefix reuse, checkpoints and restore, slot parking, system prefix) must agree with arm A at
+   (prefix reuse, checkpoints and restore, slot parking) must agree with arm A at
    least as often as arm A agrees with itself. That A/A baseline is measured in the same ABBA
    blocks, because MTP, batching and chunked prefill can make a single arm irreproducible. Logits
    are compared only where both arms produce the same native dump. Lossy changes (KV Q8/Q4) are

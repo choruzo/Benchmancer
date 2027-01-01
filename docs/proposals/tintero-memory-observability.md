@@ -19,8 +19,10 @@ points:
   `Qwen4 KV cache: <mode> (…)` on stderr when the mode is not F16 or elastic mapping is on.
 - `serve/server.py` sends the engine's stderr to `/dev/null` unless the config sets `log`, so that
   line is usually lost. `serve/doctor.py` (`_RE_KV`) can already parse it from a log.
-- Per-request timings expose `cache_n` and the expert upload and disk MiB, but no park,
-  unpark, restore or tier events.
+- Per-request timings expose `cache_n` and the expert upload and disk MiB. Park and restore
+  events exist only as stderr lines (`qwen4 prefix: parked_bytes=… restored_bytes=…`) under
+  `TINTERO_QWEN4_BATCH_TRACE=1`. That switch also writes a line per decode and verify step, so it
+  is unsuitable for latency runs. No structured field carries these events or the tier.
 
 As a result, a run cannot show which KV mode or tier it used. The 2027-01-01 sweep is the
 concrete case: its setting said `q8`, its label said `kvf16`, and the effective mode is unknown.
@@ -30,7 +32,8 @@ concrete case: its setting said `q8`, its label said `kvf16`, and the effective 
 On the dedicated benchmark instance only, set `log` in the Tintero config, and capture the file
 with the run (or only its start-up lines). Benchmancer parses the KV line as `doctor.py` does.
 That gives the effective KV mode, the mapped GiB and the elastic state at start-up. Setting
-`TINTERO_QWEN4_PLE_STATS` adds PLE statistics in the same log. Production is not touched.
+`TINTERO_QWEN4_PLE_STATS` adds PLE statistics in the same log, and `TINTERO_QWEN4_BATCH_TRACE`
+adds park and restore bytes, though not for latency runs. Production is not touched.
 
 ## Proposed fields
 
@@ -55,7 +58,7 @@ These are additive and read-only. Existing clients ignore unknown keys.
 | `kv_restore` | `none`, `slot`, `checkpoint` or `system_prefix`, plus the token offset restored |
 | `kv_park_events` | a list of `{direction, bytes, tier, ms}` while the request ran |
 | `kv_tier_bytes` | the KV bytes in each tier at completion: `{vram, host, disk}` |
-| `logits_trace` | optional and opt-in: a digest, or the top-k logits for the first N generated tokens, for parity gates. The existing `TINTERO_QWEN4_DUMP_LOGITS` covers only the last prompt position, is overwritten on every request, works only in `Session::generate` and disables the compact top-20 path. |
+| `logits_trace` | optional and opt-in: a digest, or the top-k logits for the first N generated tokens, for parity gates. The existing `TINTERO_QWEN4_DUMP_LOGITS` covers only the last prompt position, writes one file that every request and slot overwrites, and disables the compact top-20 path for that prompt row. |
 
 ## Requirements
 

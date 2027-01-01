@@ -16,7 +16,7 @@ behaviour predicted from the source is labelled as such.
 | GPU | AMD Radeon AI PRO R9700, 31.9 GiB VRAM, **250 W configured power cap** read from `power1_cap` |
 | Model | Qwen4 35B-A3B IQ3_XXS as served on 2027-01-01. The attention head dimension is 256 (`qwen4exp.attention.key_length`). The weights digest must be recorded before any run. |
 | Engine | Tintero `qwen4-native`, HIP, 260,096-token context |
-| Production settings | `KV=q8`, `BATCH=4`, `PREFIX=1`, `MTP=1` with 3 steps, `PLE_VRAM_CACHE_MIB=512`. Elastic KV mapping switches itself on when `BATCH>1` on Linux. |
+| Production settings | `KV=q8`, `BATCH=4`, `PREFIX=1`, `MTP=1` with 3 steps, `PLE_VRAM_CACHE_MIB=512`. On Linux, elastic KV mapping switches itself on when VMM is supported and either `BATCH>1` or the full KV exceeds 128 MiB. At 260K context the KV exceeds 128 MiB, so elastic mapping is on even with `BATCH=1`. |
 | Host | On 2027-01-01, swap was exhausted and about 10 GiB of RAM was available. |
 
 The cap is a limit, not a measured draw. Each block records the cap it reads at its start. If the
@@ -27,7 +27,7 @@ cap differs from 250 W, the run is not comparable with this profile.
 - **Native evidence in the 2027-01-01 sweep: none.** The Qwen4 `INFO` line, which feeds the
   `/metrics` engine block, has no KV field. The collector asks for `kv`, but nothing comes back.
 - **Evidence from the source (static).** With a head dimension of 256, `TINTERO_QWEN4_KV=q8` selects
-  Q8. With `BATCH=4` elastic mapping is on, so the engine prints
+  Q8. When VMM is supported, elastic mapping is on, so the engine prints
   `Qwen4 KV cache: <mode> (<GiB> mapped for <ctx>/<max> ctx, elastic=vmm)` on stderr at start-up.
   The server sends the engine's stderr to `/dev/null` unless the config sets `log`. The production
   config does not set it, so the line was lost. The profile label `kvf16` is probably wrong. This is
@@ -42,19 +42,19 @@ A factor is evaluable only when the running backend reports its **effective** st
 
 | Factor | Tintero setting (engine-read) | Native evidence available | Status |
 |---|---|---|---|
-| KV in VRAM, F16 baseline | `TINTERO_QWEN4_KV=f16`. This is not the production setting. | start-up stderr line, if `log` is set | evaluable with a log |
+| KV in VRAM, F16 baseline | `TINTERO_QWEN4_KV=f16`. This is not the production setting. | the start-up stderr line, if `log` is set. For F16 the line appears only when elastic mapping is on, so without VMM the F16 arm stays `unverified`. | evaluable with a log |
 | KV quantisation Q8/Q4 | `TINTERO_QWEN4_KV`, `_KV_Q8`, `_KV_Q4` | same stderr line | evaluable with a log |
 | Elastic KV mapping | `TINTERO_QWEN4_ELASTIC`. `_ELASTIC_KV` is read only by `doctor.py`, not by the engine. | `elastic=` in the same line | excluded from the sample (see below) |
-| KV parking in host RAM | `TINTERO_QWEN4_SLOT_PARK_MIB`, which takes effect only with `PREFIX=1` and `CACHE_SLOTS > BATCH` | `slot_park_mib` and `cache_slots` in `INFO`, with no per-request events | partial: budget only |
+| KV parking in host RAM | `TINTERO_QWEN4_SLOT_PARK_MIB`, which takes effect only with `PREFIX=1` and `CACHE_SLOTS > BATCH`. With park 0, cache slots equal the active slots. | `slot_park_mib` and `cache_slots` in `INFO`. With `TINTERO_QWEN4_BATCH_TRACE=1`, stderr also logs `parked_bytes` and `restored_bytes` per event, but it adds a line per decode step. | events logged. The tier comes only from the source: pageable host memory. |
 | KV offload to NVMe | `TINTERO_QWEN4_SLOT_DISK_MIB` exists only in Tintero `75685722`, the corpus revision, not the deployed one | none | excluded: a different revision breaks matching |
 | Prefix reuse and checkpoints | `TINTERO_QWEN4_PREFIX*` | `cache_n` per request shows reuse, but not the restore point or its tier | partial: reuse only |
-| Shared system prefix | `TINTERO_QWEN4_SYSTEM_PREFIX_MIB`, which takes effect only with `PREFIX=1` and no batching | `system_prefix` in `INFO`: the prefill chunk size when enabled, otherwise 0 | partial |
+| Shared system prefix | `TINTERO_QWEN4_SYSTEM_PREFIX_MIB`, which takes effect only with `PREFIX=1`, no batching, and a system block of at least one prefill chunk (1024 tokens on HIP) | `system_prefix` in `INFO`: the chunk size when enabled, even if no request qualifies | excluded: LongServe system blocks are about 40 tokens |
 | PLE caches | `TINTERO_QWEN4_PLE_*` | stderr statistics only, with `TINTERO_QWEN4_PLE_STATS` | unverified |
 | Embedding cache | `TINTERO_QWEN4_HOST_EMBD` (embeddings on host instead of device) | none at runtime | unverified |
 | Adaptive memory manager | `TINTERO_QWEN4_ADAPT_EVERY`, `_ADAPT_MAX_SWAPS`, `_ADAPT_MIN_FREQ` (expert swapping) | expert residency in `INFO`, `expert_upload_mib` and `expert_disk_mib` per request | partial. It concerns experts, not KV. |
 | Expert residency (context) | start-up placement | `experts_vram/ram/disk`, `expert_cache_mib` | native |
 | Concurrent sessions, shared prefix | `BATCH`, `CACHE_SLOTS` | `cache_slots`, `active_slots`, queue counters | native for load, not for memory |
-| Logit parity | `TINTERO_QWEN4_DUMP_LOGITS` dumps FP32 logits of the last prompt position. It is overwritten on every request, works only in `Session::generate`, and disables the compact top-20 path. | partial: first token, no batching | usable only in both arms, after an A/A check |
+| Logit parity | `TINTERO_QWEN4_DUMP_LOGITS` dumps the FP32 logits of the last prompt position to one file, overwritten on every request by every slot. It disables the compact top-20 path for that prompt row only. | partial: first token, serial requests only | usable only in both arms, after an A/A check |
 
 `slot_disk_mib` and `adaptive_rdna4` are keys requested by Benchmancer's collector. They do not
 occur in the deployed Tintero source.
@@ -94,7 +94,7 @@ occur in the deployed Tintero source.
 | Logit parity | max abs and KL of the dumped logits | only when both arms enable the dump and A/A shows it changes no tokens; otherwise `not_available` |
 | Latency | TTFT, prefill tok/s, server decode tok/s, aggregate decode | paired median difference with a bootstrap CI over instances; the block-to-block difference is reported too |
 | Memory | VRAM and GTT peak, server RSS and swap, host `MemAvailable` minimum | sampler peaks per block; a tier claim needs a native field |
-| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the LS-01 audit method ([#34](https://github.com/choruzo/Benchmancer/pull/34)); the configured cap is stated |
+| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the LS-01 audit method ([#34](https://github.com/choruzo/Benchmancer/pull/34), not yet merged); the configured cap is stated |
 | Sessions | cross-session canaries, history `ok` | any leak fails the comparison |
 | Cancellation | prefill and decode cancel, then an immediate identical request | the follow-up must equal the uncancelled run of the same arm |
 | Concurrency | per-session pass, Jain fairness, start skew | reported per load level |
@@ -105,35 +105,39 @@ failure rate is published with a Clopper-Pearson interval before the gate is app
 voids the B comparison. Lossy factors (KV Q8/Q4) have no parity gate. Their quality difference is
 reported with its interval, and it is never called "no effect" when that interval is wide.
 
-**Multiplicity.** One confirmatory test per comparison (strict pass, all windows stratified) uses
-Holm correction. Everything else is exploratory. With about 60 paired instances per window, the
-KV comparison is exploratory. Certification needs at least 30 distinct seeds per cell and the
+**Multiplicity.** The confirmatory tests are the parity gates of `prefix-off-on` and of `park-0-on`,
+the latter once it is unblocked. They use Holm correction across the two. Everything else is
+exploratory, including the KV quality comparison, which has about 60 paired instances per window. Certification needs at least 30 distinct seeds per cell and the
 Wilson gate documented in LongServe.
 
 ## Sample plan and cost
 
-The [sample](../examples/ls04/memory-plan.sample.json) holds four comparisons. It assumes an
-instance log for the KV line and, where listed, native fields.
+The [sample](../examples/ls04/memory-plan.sample.json) holds three comparisons. It assumes an instance
+log for the engine's start-up and trace lines.
 
 | Comparison | Preconditions | Instances | Waves | Requests | Hours |
 |---|---|---:|---:|---:|---:|
-| KV f16 → q8_0: `lookup`/`multi4`/`revision` at depths 25 and 75, windows 32K and 128K | instance `log` | 120 | 240 | 240 | 1.57 |
+| KV f16 → q8_0: `lookup`/`multi4`/`revision` at depths 25 and 75, windows 32K and 128K | instance `log`; VMM for the F16 line | 120 | 240 | 240 | 1.57 |
 | Prefix reuse off → on: `agents`/`handoff`, 2 turns, windows 32K and 128K | — | 40 | 160 | 320 | 1.63 |
-| Slot park 0 → 8 GiB: `agents`, 8 sessions × 2 turns, 32K | `PREFIX=1`, 8 cache slots, `BATCH=4` | 10 | 40 | 640 | 1.28 |
-| System prefix 0 → 512 MiB: `agents`, 4 serial sessions, 32K | `PREFIX=1`, `BATCH=1` in both arms | 10 | 40 | 160 | 0.46 |
-| **Total** (16 engine starts) | | 180 | 480 | 1,360 | 5.48 (8.22 with 50 % margin) |
+| Slot park 0 → 8 GiB: `agents`, 8 sessions × 2 turns, 32K | `PREFIX=1`, 8 cache slots, `BATCH=4`, `BATCH_TRACE=1` in both arms; **blocked on the 2027-01-01 host's RAM headroom** | 10 | 40 | 640 | 1.52 |
+| **Total** (12 engine starts) | | 170 | 440 | 1,200 | 5.13 (7.70 with 50 % margin) |
 
 **Assumptions.** These are recorded in the sample, and the tests recompute the table from them.
 - **TTFT:** the 2027-01-01 sweep medians, 7.4 s at 32K and 31.1 s at 128K, measured with one
   cold session. For concurrent sessions, prefill is charged once per session. This is a ceiling
   for compute-bound prefill, but it has not been measured beyond one session.
-- **Decode:** 2.4 s per session (512 tokens at about 217 tok/s).
-- **Later turns:** 2 s per session when cached. With prefix reuse off, a later turn pays the
-  full prefill again.
+- **Decode:** 2.4 s per session, which is a ceiling (the full 512-token reserve at about 217
+  tok/s). Answers in the sweep took 0.07–0.3 s after TTFT.
+- **Later turns:** 2 s per session when cached. They pay the full prefill in the prefix-off arm,
+  and in the park-off arm, where 8 sessions share 4 cache slots.
 - **Margin:** 2 s per wave.
 - **Engine start:** 120 s, which has not been measured.
+- **Latency:** `park-0-on` reports none, because its trace adds a stderr line per decode step.
 
 **Excluded from the sample, with reasons:**
+- *Shared system prefix:* LongServe system blocks are shorter than one prefill chunk, so the
+  comparison would pass parity while measuring nothing. It needs a case family with a long
+  system block, which would change the `long*.py` digests.
 - *NVMe offload:* the setting exists only in another revision.
 - *Forced elastic off:* it changes allocation for every factor and needs its own design.
 - *PLE, embedding cache and the adaptive manager:* there is no native runtime report.
@@ -149,7 +153,9 @@ Each of these needs explicit operator approval for a specific window:
 - **Evidence.** Native or logged evidence exists for every factor to be run. Until it does, only
   the claims that the available evidence supports are made.
 - **Headroom.** Before the window: VRAM free of at least 1 GiB after load, `MemAvailable` above the
-  parking budget plus 4 GiB, and server swap at 0. Swap, limits, the power cap and thermal
+  parking budget plus 4 GiB, and server swap at 0. The parking budget must be sized from the
+  logged per-slot size at 32K, since 4 slots are parked. With the 2027-01-01 host, which had
+  10.1–10.5 GiB available and swap exhausted, the parking comparison is blocked. Swap, limits, the power cap and thermal
   protections are not changed to make room.
 - **Approval package.** The frozen plan digests, the expected request count and duration, the
   disk space (about 0.05–0.1 MB per wave plus 12.5 MB of corpus), the review status and the stop
