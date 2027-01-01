@@ -1446,7 +1446,7 @@
   "regression": "N4"
  },
  "modules": {
-  "ladder.py": "fd241bfa370a66c4f8644aa856c0c908c6de43e995cf3362cbb4fa981adf1ccf",
+  "ladder.py": "0f30117d3312e86b80ee5ec77084465ce725f43a504cd7fa6f6bd546823a3a01",
   "longcases.py": "13f690fe28a13ccf02b049b8c32d22579acbb6c1b9f8f581e53774251f02c3c2",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "deb73467b46a2b104ea16c20ba43ef154c957093777131bd37622db45a3a0529",
@@ -1462,7 +1462,7 @@
     "extension": 0.94,
     "primary": 1.79
    },
-   "cases_sha256": "f5102b14837be0619a14732d23abdd60878fd119c7be5004ac94d7765a6f89b2",
+   "cases_sha256": "9fc5c8cf280200bf26efa9109daf625df903fd5432b57a0794307f982e1fd093",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1520,7 +1520,7 @@
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "bb3b286a3e82ef00c4fa756e0ddf2ae3250e7aefe7df0cee039beec649386a94",
+   "cases_sha256": "0191351905a35c5a800b3f3a3d317cd9d0fef4697e1f3bc951513801c155822e",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,

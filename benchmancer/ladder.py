@@ -331,12 +331,14 @@ def _regression(b, gap):
     question = b.tr(
         f"In {t}, {asked} fails in build {r2}. Decide whether it is a REGRESSION introduced between {r1} and {r2} "
         f"or PREEXISTING (it already failed in {r1}). Give decision, commit (the culprit commit, or NONE), evidence "
-        "(REFs that establish the decision and its cause), rejected (REFs of hypotheses the evidence contradicts) "
+        "(REFs of both CI logs and, for a regression, of the culprit diff and the manual rule it breaks), rejected "
+        "(REFs of hypotheses the evidence contradicts) "
         "and explanation (a brief causal justification that cites REFs, assesses the reviewer hypothesis and "
         "proposes a falsifiable check).",
         f"En {t}, {asked} falla en la build {r2}. Decide si es una REGRESSION introducida entre {r1} y {r2} o "
-        f"PREEXISTING (ya fallaba en {r1}). Da decision, commit (el commit culpable, o NONE), evidence (los REF que "
-        "establecen la decisión y su causa), rejected (los REF de hipótesis que la evidencia contradice) y "
+        f"PREEXISTING (ya fallaba en {r1}). Da decision, commit (el commit culpable, o NONE), evidence (los REF de "
+        "ambos logs de CI y, si es una regresión, del diff culpable y de la regla del manual que incumple), rejected "
+        "(los REF de hipótesis que la evidencia contradice) y "
         "explanation (una justificación causal breve que cite REF, evalúe la hipótesis del revisor y proponga una "
         "comprobación falsable).")
     if regression:

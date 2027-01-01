@@ -39,7 +39,7 @@
   "continuity_plain": "0054ee22a1dc4eb756ae322bacdb5ae76923dd89d362cea859c4492d764e113b",
   "impact": "240434a5095d1382e337872e456da9598dc5a8ac73475a9b0693d18023421284",
   "impact_plain": "de61a59bfff81bf0a1b36932527a52fd402d9259b3a77b6a03d494b81df7d1db",
-  "regression": "a5404c855f95c61eb76d101c4cece4bbf4eb75dae97894c2a07ccae12b395b3e",
-  "regression_plain": "d2b06e4aa696d2ba8cfbcc615065c336684eccabace67d593a757aeb495d7fac"
+  "regression": "db4be26e304e87aff1f53a99d0ab613014c02dde18648db983505c3fcd45cd7e",
+  "regression_plain": "c5bcce4442fb059aff62b9979ba8bf22a8d900b43123ee46e6660762d76bda0d"
  }
 }
