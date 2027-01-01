@@ -30,8 +30,8 @@ cap differs from 250 W, the run is not comparable with this profile.
   Q8. When VMM is supported, elastic mapping is on, so the engine prints
   `Qwen4 KV cache: <mode> (<GiB> mapped for <ctx>/<max> ctx, elastic=vmm)` on stderr at start-up.
   The server sends the engine's stderr to `/dev/null` unless the config sets `log`. The production
-  config does not set it, so the line was lost. The profile label `kvf16` is probably wrong. This is
-  still a prediction, not a runtime record.
+  config does not set it, so the line was lost. Q8 is therefore the predicted format, not
+  a verified one: the 2027-01-01 results claim neither Q8 nor F16.
 - **Tier.** The KV buffers are device allocations. Nothing reported shows whether any of the KV was
   parked in host memory or written to disk during a request. A cache hit (`cache_n`) shows reuse,
   not where the reused state was kept.

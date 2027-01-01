@@ -18,7 +18,7 @@
   },
   "fixed": {
     "model": "qwen4",
-    "weights": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS (2-part GGUF)",
+    "weights": "Qwen4-35B-A3B · IQ3_XXS (2-part GGUF); exact file name in the private instance config",
     "weights_sha256": "REQUIRED",
     "engine": "tintero qwen4-native",
     "engine_revision": "01594f53",
@@ -51,7 +51,7 @@
     "engine_log": "REQUIRED: dedicated-instance config sets 'log' so the engine's stderr start-up lines are kept",
     "args": [
       "--model",
-      "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS-00001-of-00002.gguf",
+      "<weights part 1 of 2, from the private instance config>",
       "--max-context",
       "260096"
     ],
