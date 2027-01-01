@@ -34,16 +34,25 @@
   competitors. `lookup_keyless` and `absent_keyless` remove competing keys. `_before`
   and `_after` place the same-ticket competitor 20 points from the target.
   `lookup_alias` (`live`) and `lookup_lexical` (`products`) change one record's wording.
+  `lookup_aliasdef` defines `live` as production in its instructions, and
+  `lookup_glossary` adds the same sentence to the unchanged case as a control.
   The first draft's `_mirror` variants remain but are not planned. Existing families
   are byte-identical to 0.2.0, pinned by a regression snapshot.
-- Adds `benchmancer.longdiag` and the frozen protocol `ls02-diagnostics-3` in
-  [examples/ls02](examples/ls02). It has a pilot of 62 waves and an evaluation of 1,320
-  waves in two self-contained blocks, with run identity, parity limits and 42 contrasts
-  (6 primary).
+- Adds `benchmancer.longdiag` and the frozen protocol `ls02-diagnostics-4` in
+  [examples/ls02](examples/ls02). It has a pilot of 68 waves (66 cold, 2 in a separate
+  `cache-reuse` block), an evaluation of 1,380 waves in two self-contained blocks
+  (4.20 h estimated) and a separate paired ES/EN subset of 560 waves (1.49 h), with run
+  identity, parity limits, a cold-cache gate and 64 contrasts (6 primary, 37 secondary,
+  21 exploratory ES/EN). The campaign is exploratory with 10 seeds per cell and is
+  **not a statistical certification**. A certification subset (at least 30 disjoint
+  seeds per cell, preregistered acceptance criteria) is specified but not frozen or run.
 - Adds `benchmancer.ls02_analysis`, versioned separately. It covers outcome categories
   (including `format`, `value_format` and `calculation`), Holm and Benjamini–Hochberg
   adjustment, McNemar with Newcombe's paired interval, Fisher, and checks of run
-  identity and parity. See the [design](docs/longserve-diagnostics.md). No collection
+  identity and parity. An `UNKNOWN` for an undefined `live` alias is
+  `alias_convention`, and a cold wave without per-request cold-cache evidence is
+  `cache_mismatch`; neither is scored. `drift` and `cache-gate` check ES/EN matching and
+  the pilot's cache evidence offline. See the [design](docs/longserve-diagnostics.md). No collection
   has been run.
 - `longserve run --approved-plan SHA256` optionally refuses any other plan file.
   `longserve run` always refuses port 8086, the production endpoint, and `--deny-url`

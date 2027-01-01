@@ -26,10 +26,14 @@ FAMILIES = ("lookup", "revision", "multi2", "multi4", "multi8", "join", "absent"
             # LS-02 diagnostics. Each one rewrites only distractor records of its base family.
             "lookup_nostaging", "lookup_mirror", "absent_nostaging", "absent_unrelated", "absent_mirror",
             "lookup_unrelated", "lookup_before", "lookup_after", "absent_before", "absent_after",
-            "absent_keyless", "lookup_alias", "lookup_lexical", "lookup_keyless")
+            "absent_keyless", "lookup_alias", "lookup_lexical", "lookup_keyless", "lookup_aliasdef",
+            "lookup_glossary")
 # Matched transforms of lookup and absent. They share the base salt, values and oracle.
 VARIANTS = ("_distinct", "_nostaging", "_unrelated", "_mirror", "_before", "_after", "_keyless",
-            "_alias", "_lexical")
+            "_alias", "_lexical", "_aliasdef", "_glossary")
+# The explicit domain definition used by _aliasdef and its control _glossary.
+ALIAS_DEFINITION = {"en": " In this registry, the environment label live means production.",
+                    "es": " En este registro, la etiqueta de entorno live significa producción."}
 # Fixed distance, in percentage points, between the target and the competitor of _before/_after.
 SIDE_GAP = 20
 ROLES = ("coordinator", "reviewer", "developer", "tester", "operator", "analyst", "owner", "auditor")
@@ -415,7 +419,10 @@ def _variant(case, facts):
     before or after the target and rename the ``-B`` record. ``_keyless`` is
     ``_unrelated`` with keyless records: for absent the one at the requested depth,
     for lookup every distractor, so that no competing key remains anywhere.
-    ``_alias`` labels the target environment ``live`` instead of ``production``.
+    ``_alias`` labels the target environment ``live`` instead of ``production``
+    without defining it. ``_aliasdef`` does the same and states in the system
+    instructions that ``live`` means production. ``_glossary`` adds only that
+    statement, keeping ``production``, as the matched control.
     ``_lexical`` labels the staging record ``products``: lexical overlap, no meaning.
     """
     suffix = next(s for s in VARIANTS if case.family.endswith(s))
@@ -426,6 +433,8 @@ def _variant(case, facts):
     ticket = prompt.split("\n", 1)[0]
     other = unrelated(ticket[2:])
     target = f"registry / {ticket} / production /"
+    if suffix in ("_aliasdef", "_glossary"):
+        prompt += ALIAS_DEFINITION[case.lang]
     changed = []
     for pos, ref, block in records:
         staging = "/ staging /" in block
@@ -435,7 +444,7 @@ def _variant(case, facts):
             pos = case.depth + (SIDE_GAP if suffix == "_after" else -SIDE_GAP)
             if not 4 <= pos <= 96:
                 raise ValueError("no room for the competitor at this depth")
-        elif suffix == "_alias" and target in block:
+        elif suffix in ("_alias", "_aliasdef") and target in block:
             block = block.replace(target, f"registry / {ticket} / live /", 1)
         elif suffix == "_lexical" and staging:
             block = block.replace("/ staging /", "/ products /", 1)
