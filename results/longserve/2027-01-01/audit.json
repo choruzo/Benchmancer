@@ -1,0 +1,66 @@
+{
+  "activity": {
+    "between_samples": 34,
+    "max_in_flight_between_waves": 0,
+    "max_in_flight_in_waves": 1,
+    "samples": 6040
+  },
+  "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+  "counts": {
+    "passed": 69,
+    "planned": 125,
+    "status": {
+      "ok": 125
+    },
+    "submitted": 125,
+    "valid": 125
+  },
+  "excursions": {
+    "fraction_above_cap": 0.33298013245033115,
+    "longest_run_above_cap": [
+      6,
+      0.499979272
+    ],
+    "longest_run_above_cap_plus_10w": [
+      2,
+      0.10100754
+    ],
+    "peak_w": 327.0,
+    "samples_above_cap": 5028
+  },
+  "host": {
+    "max_swap_free_bytes": 1409024,
+    "max_vram_used_bytes": 30448824320,
+    "min_mem_available_bytes": 10798272512,
+    "min_swap_free_bytes": 0,
+    "vram_total_bytes": 34208743424
+  },
+  "idle": {
+    "median_w": 10.0,
+    "rule": "samples more than 1 s from every request interval",
+    "samples": 84
+  },
+  "integration": {
+    "max_relative_difference": 7.336966918817735e-16,
+    "method": "trapezoid over the request interval, edges linearly interpolated",
+    "waves": 125
+  },
+  "plan_sha256": "88d74a6bd03e20bc4f15af0325ceeaa1868717324b62df8d31e6b38e1fea0d0f",
+  "protocol": "longserve-1",
+  "run_id": "run-01",
+  "schema": "longserve-sweep-audit-1",
+  "sensor": {
+    "all_whole_watts": true,
+    "device": "0x7551",
+    "interval_s": 0.1,
+    "name": "power1_average",
+    "power_cap_w": 250.0,
+    "samples": 15100,
+    "span_s": 1509.868220428,
+    "step_ms": {
+      "maximum": 110.038152,
+      "median": 100.008545
+    },
+    "unit": "microwatt"
+  }
+}

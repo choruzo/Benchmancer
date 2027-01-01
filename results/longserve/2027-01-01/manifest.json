@@ -1,0 +1,140 @@
+{
+  "version": 1,
+  "name": "longserve-sweep-2027-01-01",
+  "purpose": "Exploratory LongServe retrieval sweep on the R9700. Not a certification.",
+  "collected_utc": "2027-01-01T13:16:28.045920+00:00",
+  "protocol": "longserve-1",
+  "benchmancer": {
+    "release": "0.2.0",
+    "wheel_sha256": "a1d2e87786c7751e7a06bfdee360dc3e4e28d0aa84a0d08993a1167b01b815d4",
+    "base_commit": "1c33903272d459e685135d280851744678f947d9",
+    "python": "3.14.4",
+    "modules_sha256": {
+      "longcases.py": "8bb8fcf0a49449ba3e936f31bdd9c28916eb05f47726831d9ae22ffdbffb0817",
+      "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
+      "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
+      "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
+      "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
+      "longserve.py": "89a69106665c78ec6c176bdc120577a8a5c51645db65b12562f283fa23ae3a1a"
+    }
+  },
+  "inputs": {
+    "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+    "plan_sha256": "88d74a6bd03e20bc4f15af0325ceeaa1868717324b62df8d31e6b38e1fea0d0f",
+    "waves": 125,
+    "windows": [
+      8192,
+      16384,
+      32768,
+      65536,
+      131072
+    ],
+    "reserve": [
+      512
+    ],
+    "families": [
+      "absent",
+      "lookup",
+      "multi4"
+    ],
+    "cache": "cold",
+    "sessions_per_wave": 1,
+    "lang": "en",
+    "padding_s": 5,
+    "timeout_s": 900
+  },
+  "request": {
+    "loop_guard": false,
+    "model": "qwen4",
+    "reasoning_effort": "none",
+    "temperature": 0
+  },
+  "receipt": {
+    "recorded_sha256": "037977286516dabe74fe7eebeffa7c7eb5bd6562a0ef2f0a8f0b32f97e181ba1",
+    "report_sha256": "553ee2e3963f50d33bfa6450aaa82ebaed569c95e9ecb93b5ef7f9660ba2e63c",
+    "verifier_sha256": "143c00f57a046bbbffd8f96096201466d107c9f074967a294dc03beefb82be5c",
+    "plan_sha256": "88d74a6bd03e20bc4f15af0325ceeaa1868717324b62df8d31e6b38e1fea0d0f",
+    "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+    "planned_requests": 125,
+    "submitted": 125,
+    "valid_groups": 125,
+    "passed": 69,
+    "group_status_counts": {
+      "complete": 125
+    },
+    "status_counts": {
+      "ok": 125
+    }
+  },
+  "evaluated": {
+    "source": "run manifest (recorded by the runner from the server)",
+    "health": {
+      "model": "qwen4",
+      "version": "0.4.1",
+      "max_context": 260096,
+      "active_slots": 4,
+      "cache_slots": 4,
+      "ready": true
+    },
+    "engine": {
+      "active_slots": 4,
+      "cache_slots": 4,
+      "ctx": 260096,
+      "dflash": 0,
+      "engine_kind": "qwen4",
+      "expert_cache_mib": 0,
+      "experts_disk": 0,
+      "experts_ram": 0,
+      "experts_total": 10496,
+      "experts_vram": 10496,
+      "model": "Qwen4",
+      "mtp": 1,
+      "slot_park_mib": 0,
+      "system_prefix": 0,
+      "version": "qwen4-native"
+    },
+    "profile_label": {
+      "value": "iq3xxs-ngramq8-kvf16-mtp3",
+      "note": "Operator-typed label checked by the verifier as a string only. Not derived from the server."
+    }
+  },
+  "server_configuration": {
+    "source": "operator capture of the service configuration at collection time; not part of the signed run files",
+    "engine": "Tintero",
+    "backend": "hip",
+    "weights_file": "Qwen4-35B-A3B-GSQ-RCO-IQ3_XXS (2-part GGUF)",
+    "weights_sha256": null,
+    "quantization": "IQ3_XXS (from the weights file name)",
+    "max_context": 260096,
+    "temperature": 0.0,
+    "top_p": 1.0,
+    "reasoning_effort": "none",
+    "thinking_budget": 0,
+    "settings": {
+      "kv": "q8",
+      "ple_vram_cache_mib": 512,
+      "mtp": 1,
+      "mtp_steps": 3,
+      "prefix": 1,
+      "batch": 4
+    },
+    "notes": [
+      "The weights digest was not recorded.",
+      "The KV setting reads q8 while the profile label contains kvf16. The manifest carries no native KV format or tier, so the KV format actually used is unverified.",
+      "The instance was the production Qwen4 service, not a dedicated instance."
+    ]
+  },
+  "hardware": {
+    "gpu": "AMD Radeon AI PRO R9700",
+    "pci_device": "0x7551",
+    "pci_address": "0000:03:00.0",
+    "vram_bytes": 34208743424,
+    "link": "32.0 GT/s PCIe x16",
+    "power_cap_w": 250.0,
+    "power_cap_source": "power1_cap, read by the sampler at start",
+    "power_sensor": "power1_average",
+    "sampling_interval_s": 0.1,
+    "pcie_bytes": null,
+    "os": "Linux 7.0.0-48-generic"
+  }
+}

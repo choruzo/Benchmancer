@@ -35,3 +35,19 @@ an edge farther than one period away, or missing power leaves energy unavailable
 A sampled peak can miss short spikes. These measurements do not establish whole-system
 energy, per-session energy or PCIe bytes. Compare against a run with sampling disabled
 before drawing conclusions about overhead.
+
+## Offline audit
+
+[sweep_audit.py](../benchmancer/sweep_audit.py) audits a closed run without changing it. It
+integrates the power samples again with its own code and fails if coverage disagrees with the
+collector. It then separates total GPU energy from energy above an idle reference, labels each
+single-key or multi-value answer from the records in its own context, and writes sanitized rows.
+The published tables are rebuilt from those rows alone:
+
+```sh
+python3 -m benchmancer.sweep_audit audit RUN_DIR --corpus CORPUS --out NEW_DIR
+python3 -m benchmancer.sweep_audit analyze NEW_DIR
+```
+
+The module name deliberately avoids `long*.py`, so existing receipts still verify. See the
+[2027-01-01 sweep](../results/longserve/2027-01-01/README.md) for an example.

@@ -38,6 +38,9 @@ jobs:
           python -m benchmancer.audit report "$root/qwen4" "$root/nemochonk-nano" > audit.md
           diff -u "$root/audit.md" audit.md
           python -m benchmancer.dashboard "$root/qwen4" "$root/nemochonk-nano" --out index.html
+          sweep="$OLDPWD/results/longserve/2027-01-01"
+          python -m benchmancer.sweep_audit analyze "$sweep" > sweep.md
+          diff -u "$sweep/analysis.md" sweep.md
       - name: Test offline filtering and PNG exports in Chrome
         if: matrix.python == '3.12'
         run: |

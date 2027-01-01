@@ -1,0 +1,105 @@
+## Counts
+
+Planned 125 · submitted 125 · valid 125 · passed 69
+
+A wave's facts depend on family, depth and seed, not on the window. The same instance is
+rendered at every window, so windows are repeated measurements of one instance, not new samples.
+
+| Family | Distinct instances | Seeds | Valid | Exact | Semantic | Mean field F1 | Fenced JSON | Truncated |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `lookup` | 15 | 3 | 75 | 56/75 | 56/75 | 0.747 | 0 | 0 |
+| `absent` | 5 | 1 | 25 | 0/25 | 1/25 | 0.040 | 1 | 0 |
+| `multi4` | 5 | 1 | 25 | 13/25 | 24/25 | 0.960 | 11 | 0 |
+
+## Lookup by depth and window
+
+Each cell holds three distinct seeds. Wilson 95 % intervals are for the row or column total.
+
+| Depth | 8K | 16K | 32K | 64K | 128K | Total | Wilson 95 % |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 5 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 | [80 %, 100 %] |
+| 25 % | 3/3 | 3/3 | 3/3 | 3/3 | 3/3 | 15/15 | [80 %, 100 %] |
+| 50 % | 3/3 | 2/3 | 1/3 | 2/3 | 3/3 | 11/15 | [48 %, 89 %] |
+| 75 % | 2/3 | 1/3 | 2/3 | 0/3 | 1/3 | 6/15 | [20 %, 64 %] |
+| 95 % | 2/3 | 2/3 | 1/3 | 2/3 | 2/3 | 9/15 | [36 %, 80 %] |
+| Total | 13/15 | 11/15 | 10/15 | 10/15 | 12/15 | 56/75 | |
+| Wilson 95 % | [62 %, 96 %] | [48 %, 89 %] | [42 %, 85 %] | [42 %, 85 %] | [55 %, 93 %] | | |
+
+## Outcomes from recorded evidence
+
+Each answer is compared with the records placed in its own context. A fenced answer is classified
+by its content; the exact grade still counts it as a failure. No answer text is published.
+
+| Family | `abstained` | `correct` | `near_match_suffix_archive` | `same_ticket_wrong_environment` | `value_not_in_context` |
+|---|---:|---:|---:|---:|---:|
+| `lookup` | 0 | 56 | 0 | 19 | 0 |
+| `absent` | 1 | 0 | 10 | 14 | 0 |
+| `multi4` | 0 | 24 | 0 | 0 | 1 |
+
+### Wrong values by target depth
+
+For single-key answers whose value was not the expected one: the target depth of the record
+that holds the returned value.
+
+| Family | Target depth | Waves | Outcome | Depth of the returned record |
+|---|---:|---:|---|---|
+| `lookup` | 50 % | 4 | `same_ticket_wrong_environment` | 8 % ×4 |
+| `lookup` | 75 % | 9 | `same_ticket_wrong_environment` | 8 % ×9 |
+| `lookup` | 95 % | 6 | `same_ticket_wrong_environment` | 8 % ×6 |
+| `absent` | 5 % | 5 | `near_match_suffix_archive` | 5 % ×5 |
+| `absent` | 25 % | 5 | `near_match_suffix_archive` | 25 % ×5 |
+| `absent` | 50 % | 4 | `same_ticket_wrong_environment` | 8 % ×4 |
+| `absent` | 75 % | 5 | `same_ticket_wrong_environment` | 8 % ×5 |
+| `absent` | 95 % | 5 | `same_ticket_wrong_environment` | 8 % ×5 |
+
+## Latency and throughput (medians)
+
+| Window | Waves | Prompt tokens | TTFT s | Prefill tok/s | Server decode tok/s |
+|---|---:|---:|---:|---:|---:|
+| 8K | 25 | 7664 | 1.79 | 4359 | 218 |
+| 16K | 25 | 15840 | 3.65 | 4383 | 217 |
+| 32K | 25 | 32194 | 7.40 | 4373 | 213 |
+| 64K | 25 | 64899 | 15.03 | 4336 | 208 |
+| 128K | 25 | 130310 | 31.08 | 4204 | 197 |
+
+## GPU energy estimate
+
+Sensor `power1_average` on device `0x7551`, read every 0.1 s in microwatts (15100 samples, median step 100.0 ms, maximum 110.0 ms). Configured power cap 250 W, read from `power1_cap`. These are estimates from the GPU's own telemetry, not externally calibrated electrical measurements. Whole-server consumption was not measured.
+
+Independent recomputation agrees with the collector on 125 waves; maximum relative difference 7.3e-16. Idle reference: median 10.0 W over 84 samples (samples more than 1 s from every request interval).
+
+| Quantity | Value |
+|---|---:|
+| Total GPU energy over request intervals | 366963 J · 101.934 Wh |
+| Incremental over idle reference | 352041 J · 97.789 Wh |
+| Per valid request (125) | 0.815 Wh |
+| Per correct answer (69), failed attempts included | 1.477 Wh |
+| Per 1,000 input tokens | 58.50 J |
+| Whole-server energy | not measured |
+
+### By window
+
+| Window | Waves | Energy J | Mean power W | J / 1,000 input tokens | Exact | Semantic | Wh / correct |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 8K | 25 | 11226 | 234.1 | 58.59 | 15/25 | 19/25 | 0.208 |
+| 16K | 25 | 22776 | 240.2 | 57.51 | 14/25 | 16/25 | 0.452 |
+| 32K | 25 | 45973 | 244.4 | 57.12 | 11/25 | 15/25 | 1.161 |
+| 64K | 25 | 93608 | 246.4 | 57.70 | 12/25 | 14/25 | 2.167 |
+| 128K | 25 | 193380 | 247.5 | 59.36 | 17/25 | 17/25 | 3.160 |
+
+### By family
+
+| Family | Waves | Energy J | Wh | Wh / valid request | Exact | Wh / correct |
+|---|---:|---:|---:|---:|---:|---:|
+| `lookup` | 75 | 219299 | 60.916 | 0.812 | 56/75 | 1.088 |
+| `absent` | 25 | 73271 | 20.353 | 0.814 | 0/25 | not computed: no correct answers |
+| `multi4` | 25 | 74393 | 20.665 | 0.827 | 13/25 | 1.590 |
+
+### Samples above the configured cap
+
+5028 of 15100 samples (33.3 %) exceed 250 W; peak 327 W. The longest consecutive run above the cap spans 6 samples (0.5 s); above cap + 10 W, 2 samples (0.1 s). The recording does not establish a cause.
+
+## Host and isolation
+
+- Swap free during the run: 0.0–1.3 MiB. Minimum available RAM 10.8 GB. Peak VRAM used 30.4 of 34.2 GB.
+- Server queue samples: at most 1 request in flight during waves and 0 between waves (34 samples). Sampling at 4 Hz can miss short requests, so this does not establish exclusive use.
