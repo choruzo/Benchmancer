@@ -14,11 +14,12 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 from .configs import mcnemar, wilson
-from .longcases import VERSION, Case, Corpus, Renderer, canonical, scenario, sha
-from .longdiag import PARITY, _plan_bytes, _select, base, contrasts, pairs
+from .longcases import ALIAS_DEFINITION, VERSION, Case, Corpus, Renderer, canonical, scenario, sha
+from .longdiag import (CACHE_CHECK, CACHE_REUSE_BLOCK, PARITY, _plan_bytes, _select, base, contrasts,
+                       pairs)
 from .longserve import read_plan
 
-ANALYSIS_VERSION = "ls02-analysis-1"
+ANALYSIS_VERSION = "ls02-analysis-2"
 TERMINAL = ("ok", "truncated", "empty", "unexpected_tool")
 INSTANCE_FILE = "ls02-instance.json"
 
@@ -78,7 +79,7 @@ class ByteCodec:
         return self.text("\n".join(f"{r['role']}\n{r['content']}" for r in messages))
 
 
-def render(corpus, plan, codec=None, windows=None):
+def _metas(corpus, plan, codec=None, windows=None):
     renderer = Renderer(corpus, codec or ByteCodec())
     metas = []
     for w in read_plan(plan):
@@ -86,7 +87,55 @@ def render(corpus, plan, codec=None, windows=None):
             continue
         for case in w.cases():
             metas.append(renderer.prepare(case, w.window, w.reserve).meta)
-    return parity(metas)
+    return metas
+
+
+def render(corpus, plan, codec=None, windows=None):
+    return parity(_metas(corpus, plan, codec, windows))
+
+
+def language_drift(metas):
+    """Per cell, how far the ES rendering of an instance moves from its EN twin.
+
+    Reports the target anchor shift in tokens and in points of the window, the
+    largest shift of any evidence anchor, the prompt length difference, whether the
+    answer key and the ordered list of repository excerpts are identical, and how many
+    filler tokens the renderer removed to absorb the longer translated instructions.
+    """
+    twins = defaultdict(dict)
+    for m in metas:
+        twins[(m["family"], m["window"], m["depth"], m["seed"], m["split"])][m["lang"]] = m
+    cells_out = defaultdict(list)
+    for (family, window, depth, _, _), pair in sorted(twins.items()):
+        if {"en", "es"} <= set(pair):
+            en, es = pair["en"], pair["es"]
+            target = lambda m: next(x["token"] for x in m["evidence"] if x["target"] == m["depth"])
+            anchors = {x["ref"]: x["token"] for x in en["evidence"]}
+            cells_out[(family, window, depth)].append(dict(
+                target_shift=target(es) - target(en),
+                anchor_shift_max=max((abs(x["token"] - anchors[x["ref"]]) for x in es["evidence"] if x["ref"] in anchors),
+                                     default=None),
+                prompt_delta=es["prompt_n"] - en["prompt_n"], same_expected=es["expected"] == en["expected"],
+                same_sources=[s for s, _ in es["sources"]] == [s for s, _ in en["sources"]],
+                filler_delta=sum(n for _, n in es["sources"]) - sum(n for _, n in en["sources"])))
+    rows = []
+    for (family, window, depth), items in sorted(cells_out.items()):
+        shifts = [abs(i["target_shift"]) for i in items]
+        rows.append(dict(family=family, window=window, depth=depth, pairs=len(items),
+                         target_shift_mean=sum(i["target_shift"] for i in items) / len(items),
+                         target_shift_abs_max=max(shifts), target_shift_abs_max_pp=round(100 * max(shifts) / window, 3),
+                         anchor_shift_abs_max=max(i["anchor_shift_max"] or 0 for i in items),
+                         prompt_delta_min=min(i["prompt_delta"] for i in items),
+                         prompt_delta_max=max(i["prompt_delta"] for i in items),
+                         filler_delta_min=min(i["filler_delta"] for i in items),
+                         filler_delta_max=max(i["filler_delta"] for i in items),
+                         oracle_mismatches=sum(not i["same_expected"] for i in items),
+                         source_mismatches=sum(not i["same_sources"] for i in items)))
+    return dict(cells=rows, pairs=sum(r["pairs"] for r in rows),
+                oracle_mismatches=sum(r["oracle_mismatches"] for r in rows),
+                source_mismatches=sum(r["source_mismatches"] for r in rows),
+                target_shift_abs_max_pp=max((r["target_shift_abs_max_pp"] for r in rows), default=None),
+                prompt_delta_abs_max=max((max(-r["prompt_delta_min"], r["prompt_delta_max"]) for r in rows), default=None))
 
 
 # --- outcome categories ------------------------------------------------------------------------------
@@ -97,7 +146,15 @@ SELECTED = re.compile(r"selected cluster=(V\d+) / reserved=(\d+)")
 INVENTORY = re.compile(r"inventory / cluster=(V\d+) / total=(\d+)")
 CATEGORIES = ("exact", "format", "value_format", "false_abstention", "calculation", "distractor",
               "false_positive", "fabricated", "wrong_keys", "unparseable", "truncated", "invalid",
-              "cache_mismatch", "unsent")
+              "cache_mismatch", "alias_convention", "unsent")
+# Neither a pass nor a failure: left out of every rate and pair, and counted apart.
+# A cold wave without cold-cache evidence measured something else (cache_mismatch).
+NOT_SCORED = ("unsent", "alias_convention", "cache_mismatch")
+
+
+def alias_defined(case):
+    """Whether the system instructions state that `live` means production."""
+    return ALIAS_DEFINITION[case.lang] in scenario(case, {})[0]
 
 
 def _records(case):
@@ -207,6 +264,10 @@ def classify(family, seed, depth, lang, split, expected, row):
         return dict(category="wrong_keys", fields={}, positions={})
     case = Case(family, seed, depth, lang, split=split)
     known = {_loose(v): role for v, role in roles(case).items()}
+    # The target record says `live` and nothing defines it: answering UNKNOWN follows
+    # a naming convention, not a retrieval error. Kept apart from every rate.
+    undefined_alias = any(f"registry / {_records(case)[0]} / live /" in b for _, _, b in _records(case)[1]) \
+        and not alias_defined(case)
     labels = {}
     for key, want in expected.items():
         got = answer[key]
@@ -228,6 +289,8 @@ def classify(family, seed, depth, lang, split, expected, row):
             labels[key] = "fabricated"
     kinds = {v.split(":")[0] for v in labels.values()}
     positions = field_positions(case)
+    if undefined_alias and kinds == {"false_abstention"}:
+        return dict(category="alias_convention", fields=labels, positions=positions)
     for category in ("fabricated", "false_positive", "distractor", "calculation", "false_abstention", "value_format"):
         if category in kinds:
             return dict(category=category, fields=labels, positions=positions)
@@ -372,18 +435,76 @@ def collect(plan, runs, expected=None):
     return waves, seen, repeats
 
 
-def _outcome(wave, attempt):
+def cache_evidence(wave, attempt, check=CACHE_CHECK):
+    """Per-request proof that a cold wave was prefilled from scratch. Spacing is no proof.
+
+    Returns the reasons a submitted request fails the gate, an empty list when it
+    passes, or None when there is nothing to check (unsent, or not a cold wave).
+    """
+    row, meta = (attempt or {}).get("request"), (attempt or {}).get("case") or {}
+    if wave.get("cache", "cold") != "cold" or not row or not row.get("submitted", row.get("status") in TERMINAL):
+        return None
+    timings, usage = row.get("timings") or {}, row.get("usage") or {}
+    reasons = []
+    if timings.get("cache_n") != check["cache_n"]:
+        reasons.append("cache_n")
+    cached = (usage.get("prompt_tokens_details") or {}).get("cached_tokens")
+    if cached is not None and cached != check["cached_tokens"]:
+        reasons.append("cached_tokens")
+    rendered = meta.get("prompt_n")
+    if check["prompt_n_equals_rendered"] and not (rendered and timings.get("prompt_n") == rendered
+                                                   and usage.get("prompt_tokens") in (None, rendered)):
+        reasons.append("prompt_n")
+    ceiling = check["max_prefill_tokens_per_s"]
+    rate = timings.get("prompt_per_second")
+    if not isinstance(rate, (int, float)) or rate > ceiling:
+        reasons.append("prefill_rate")
+    first, start = row.get("first_ns"), row.get("start_ns")
+    if not (rendered and first and start and first > start and rendered / ((first - start) / 1e9) <= ceiling):
+        reasons.append("ttft")
+    return reasons
+
+
+def cache_gate(plan, runs, check=CACHE_CHECK):
+    """The pilot's cache check: every cold wave must pass, probes are only reported."""
+    waves, attempts, _ = collect(plan, runs)
+    cold, failures, probes = 0, [], []
+    for wid, w in waves.items():
+        if w.get("cache", "cold") != "cold":
+            row = (attempts.get(wid) or {}).get("request") or {}
+            probes.append(dict(id=wid, block=w["block"], cache_n=(row.get("timings") or {}).get("cache_n"),
+                               prompt_per_second=(row.get("timings") or {}).get("prompt_per_second")))
+            continue
+        reasons = cache_evidence(w, attempts.get(wid), check)
+        if reasons is None:
+            continue
+        cold += 1
+        if reasons:
+            failures.append(dict(id=wid, reasons=reasons))
+    return dict(cold_checked=cold, failures=failures, probes=probes, thresholds=check,
+                passed=bool(cold) and len(failures) <= check["pilot_max_failures"],
+                on_failure=check["on_failure"])
+
+
+def _reuse(wave):
+    return wave["block"] in (CACHE_REUSE_BLOCK, "cache-probe") or wave.get("cache", "cold") != "cold"
+
+
+def _outcome(wave, attempt, check=CACHE_CHECK):
     expected = scenario(Case(wave["family"], wave["seed"], wave["depth"], wave["lang"], split=wave["split"]), {})[-1]
     case = (attempt or {}).get("case")
     if case and case["expected"] != expected:
         raise ValueError(f"recorded answer key differs for {wave['id']}")
     result = classify(wave["family"], wave["seed"], wave["depth"], wave["lang"], wave["split"], expected,
                       (attempt or {}).get("request"))
+    reasons = cache_evidence(wave, attempt, check)
+    if reasons and result["category"] not in ("unsent", "truncated", "invalid"):
+        result = dict(category="cache_mismatch", fields={}, positions={}, cache_reasons=reasons)
     score = ((attempt or {}).get("request") or {}).get("score", {})
     category = result["category"]
     result.update(strict=category == "exact", content=category in ("exact", "format"),
                   lenient=category in ("exact", "format", "value_format"),
-                  f1=score.get("f1") if category != "unsent" else None, meta=case)
+                  f1=score.get("f1") if category not in NOT_SCORED else None, meta=case)
     return result
 
 
@@ -402,9 +523,10 @@ def summarize_cell(items):
             if key in o["fields"]:
                 by_position[pos][0] += o["fields"][key] == "exact"
                 by_position[pos][1] += 1
-    submitted = [o for o in items if o["category"] != "unsent"]
+    submitted = [o for o in items if o["category"] not in NOT_SCORED]
     f1 = [o["f1"] for o in submitted if o["f1"] is not None]
-    return dict(planned=len(items), unsent=counts["unsent"], submitted=len(submitted),
+    return dict(planned=len(items), unsent=counts["unsent"], alias_convention=counts["alias_convention"],
+                submitted=len(submitted),
                 categories=dict(sorted(counts.items())), field_labels=dict(sorted(fields.items())),
                 field_exact_by_position={str(p): dict(exact=v[0], fields=v[1]) for p, v in sorted(by_position.items())},
                 exact=_rate(len(submitted), sum(o["strict"] for o in submitted)),
@@ -413,15 +535,18 @@ def summarize_cell(items):
                 format_only=counts["format"], value_format=counts["value_format"],
                 false_positive=counts["false_positive"], fabricated=counts["fabricated"],
                 calculation=counts["calculation"], truncated=counts["truncated"],
-                invalid=counts["invalid"] + counts["cache_mismatch"], mean_f1=sum(f1) / len(f1) if f1 else None)
+                invalid=counts["invalid"], cache_mismatch=counts["cache_mismatch"], mean_f1=sum(f1) / len(f1) if f1 else None)
 
 
 def _paired(spec, waves, outcomes, metric, limits, use_parity):
-    table, missing, excluded = Counter(), 0, 0
+    table, missing, excluded, not_scored = Counter(), 0, 0, 0
     for i, j in pairs(spec, list(waves.values())):
         x, y = outcomes[i], outcomes[j]
         if "unsent" in (x["category"], y["category"]):
             missing += 1
+            continue
+        if {x["category"], y["category"]} & set(NOT_SCORED):
+            not_scored += 1
             continue
         if use_parity and x["meta"] and y["meta"] and not pair_parity(x["meta"], y["meta"], limits)["within"]:
             excluded += 1
@@ -429,7 +554,7 @@ def _paired(spec, waves, outcomes, metric, limits, use_parity):
         table[_metric(x, metric), _metric(y, metric)] += 1
     n = sum(table.values())
     both, only_a, only_b, neither = table[True, True], table[True, False], table[False, True], table[False, False]
-    return dict(pairs=n, missing=missing, excluded_parity=excluded, both_pass=both, only_a=only_a, only_b=only_b,
+    return dict(pairs=n, missing=missing, excluded_parity=excluded, not_scored=not_scored, both_pass=both, only_a=only_a, only_b=only_b,
                 both_fail=neither, a=_rate(n, both + only_a), b=_rate(n, both + only_b),
                 difference=(only_b - only_a) / n if n else None,
                 difference_ci95=newcombe_paired(both, only_a, only_b, neither),
@@ -441,7 +566,7 @@ def _contrast(spec, waves, outcomes, limits):
     metrics = [spec["metric"]] + [m for m in ("strict", "content", "lenient") if m != spec["metric"]]
 
     def side(selector):
-        return [o for i, o in outcomes.items() if _select(waves[i], selector) and o["category"] != "unsent"]
+        return [o for i, o in outcomes.items() if _select(waves[i], selector) and o["category"] not in NOT_SCORED]
 
     for metric in metrics:
         if spec["kind"] == "binomial":
@@ -468,8 +593,12 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
     if record and sha(Path(plan).read_bytes()) not in {p["sha256"] for p in record["plans"].values()}:
         raise ValueError("plan is not part of this freeze record")
     limits = record["parity"] if record else PARITY
+    check = record.get("cache_check", CACHE_CHECK) if record else CACHE_CHECK
     waves, attempts, repeats = collect(plan, runs, record["expected_run"] if record else None)
-    outcomes = {wid: _outcome(w, attempts.get(wid)) for wid, w in waves.items()}
+    # Cache-reuse probes are reported on their own and never enter a quality cell or contrast.
+    reuse = {wid: w for wid, w in waves.items() if _reuse(w)}
+    waves = {wid: w for wid, w in waves.items() if wid not in reuse}
+    outcomes = {wid: _outcome(w, attempts.get(wid), check) for wid, w in waves.items()}
     cells_out, pooled = defaultdict(list), defaultdict(list)
     for wid, w in waves.items():
         cells_out[(w["block"], w["split"], w["family"], w["window"], w["depth"])].append(outcomes[wid])
@@ -478,7 +607,8 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
     specs = contrast_list if contrast_list is not None else (record["contrasts"] if record else contrasts())
     present = [s for s in specs if any(_select(w, s["a"]) for w in waves.values())]
     results = [_contrast(s, waves, outcomes, limits) for s in present]
-    for tier, adjust in (("primary", holm), ("secondary", benjamini_hochberg)):
+    # Each tier is its own family. Exploratory (ES/EN) results never enter the other two.
+    for tier, adjust in (("primary", holm), ("secondary", benjamini_hochberg), ("exploratory", benjamini_hochberg)):
         chosen = [r for r in results if r.get("tier", "secondary") == tier]
         for r, p in zip(chosen, adjust([r[r["metric"]]["p"] for r in chosen])):
             r["p_adjusted"] = p
@@ -502,7 +632,15 @@ def analyze(plan, runs, contrast_list=None, freeze=None):
                        for k, v in sorted(cells_out.items())],
                 pooled_over_depth=[dict(block=k[0], split=k[1], family=k[2], window=k[3], **summarize_cell(v))
                                    for k, v in sorted(pooled.items())],
-                contrasts=results, heterogeneity=heterogeneity, parity={k: v for k, v in parity(metas, limits).items() if k != "details"})
+                contrasts=results, heterogeneity=heterogeneity,
+                parity={k: v for k, v in parity(metas, limits).items() if k != "details"},
+                cache=dict(cold_failures=sorted((wid, o["cache_reasons"]) for wid, o in outcomes.items()
+                                                if o.get("cache_reasons")),
+                           reuse_probes=[dict(id=wid, block=w["block"], cache=w.get("cache"),
+                                              cache_n=(((attempts.get(wid) or {}).get("request") or {})
+                                                       .get("timings") or {}).get("cache_n"))
+                                         for wid, w in reuse.items()]),
+                statistical_claim=record.get("statistical_claim") if record else None)
 
 
 def tail(plan, runs, block=None):
@@ -519,6 +657,12 @@ def main(argv=None):
     rend.add_argument("--corpus", type=Path, required=True)
     rend.add_argument("--plan", type=Path, required=True)
     rend.add_argument("--window", type=int, action="append")
+    drift = sub.add_parser("drift", help="render an ES/EN plan with a byte tokenizer and compare the twins")
+    drift.add_argument("--corpus", type=Path, required=True)
+    drift.add_argument("--plan", type=Path, required=True)
+    gate = sub.add_parser("cache-gate", help="check the cold-cache evidence of closed pilot runs")
+    gate.add_argument("--plan", type=Path, required=True)
+    gate.add_argument("runs", type=Path, nargs="+")
     for name, text in (("tail", "write unsent waves of a frozen plan to a new file"),
                        ("analyze", "grade closed runs against a frozen plan")):
         cmd = sub.add_parser(name, help=text)
@@ -532,6 +676,13 @@ def main(argv=None):
     args = parser.parse_args(argv)
     if args.cmd == "render":
         print(canonical(render(Corpus(args.corpus), args.plan, windows=args.window)))
+    elif args.cmd == "drift":
+        print(canonical(language_drift(_metas(Corpus(args.corpus), args.plan))))
+    elif args.cmd == "cache-gate":
+        result = cache_gate(args.plan, args.runs)
+        print(canonical(result))
+        if not result["passed"]:
+            parser.exit(1, "cache gate failed: stop before the evaluation\n")
     elif args.cmd == "tail":
         rest = tail(args.plan, args.runs, args.block)
         if not rest:

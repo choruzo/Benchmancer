@@ -16,8 +16,18 @@ from benchmancer.longserve import read_plan
 from tests.test_longcases import Codec, fixtures
 
 FROZEN = Path(__file__).resolve().parents[1] / "examples" / "ls02"
-NEW = ("lookup_nostaging", "lookup_unrelated", "lookup_keyless", "lookup_before", "lookup_after", "lookup_alias", "lookup_lexical",
-       "absent_nostaging", "absent_unrelated", "absent_keyless", "absent_before", "absent_after")
+NEW = ("lookup_nostaging", "lookup_unrelated", "lookup_keyless", "lookup_before", "lookup_after", "lookup_alias",
+       "lookup_aliasdef", "lookup_glossary", "lookup_lexical", "absent_nostaging", "absent_unrelated", "absent_keyless",
+       "absent_before", "absent_after")
+ES = [vars(w) for w in read_plan(Path(__file__).resolve().parents[1] / "examples" / "ls02" / "ls02-es.json")]
+
+
+def cold(meta, rate=4300.0):
+    """Timings of a request prefilled from scratch, like every request of the sweep."""
+    n = meta["prompt_n"]
+    return dict(timings=dict(cache_n=0, prompt_n=n, prompt_per_second=rate),
+                usage=dict(prompt_tokens=n, prompt_tokens_details=dict(cached_tokens=0)),
+                start_ns=1_000_000_000, first_ns=1_000_000_000 + int(n / rate * 1e9) + 1)
 
 
 def depths_of(selector):
@@ -42,14 +52,17 @@ class VariantTests(unittest.TestCase):
                         original = lc.replace(case, family=ld.base(family))
                         prefix, records, _, question, expected = lc.scenario(case, {})
                         bprefix, brecords, _, bquestion, bexpected = lc.scenario(original, {})
-                        self.assertEqual((prefix, question, expected), (bprefix, bquestion, bexpected))
+                        defined = lc.ALIAS_DEFINITION["en"]
+                        self.assertEqual(prefix.endswith(defined), family in ("lookup_aliasdef", "lookup_glossary"))
+                        self.assertEqual((prefix.removesuffix(defined), question, expected),
+                                         (bprefix, bquestion, bexpected))
                         self.assertEqual(case.salt, original.salt)
                         self.assertNotEqual(case.key, original.key)
                         self.assertEqual(sorted(r for _, r, _ in records), sorted(r for _, r, _ in brecords))
                         ticket = prefix.split("\n")[0]
                         text = "".join(b for _, _, b in records)
                         target = f"registry / {ticket} / production /"
-                        if ld.base(family) == "lookup" and family != "lookup_alias":
+                        if ld.base(family) == "lookup" and family not in ("lookup_alias", "lookup_aliasdef"):
                             self.assertEqual([b for _, _, b in records if target in b],
                                              [b for _, _, b in brecords if target in b])
                         if family in ("lookup_nostaging", "absent_nostaging", "lookup_unrelated", "absent_unrelated",
@@ -69,9 +82,11 @@ class VariantTests(unittest.TestCase):
                             staging = next(p for p, _, b in records if f"{ticket} / staging" in b)
                             self.assertEqual(staging, depth + (20 if family.endswith("_after") else -20))
                             self.assertNotIn(f"{ticket}-B", text)
-                        if family == "lookup_alias":
+                        if family in ("lookup_alias", "lookup_aliasdef"):
                             self.assertIn(f"registry / {ticket} / live / key={expected['key']}", text)
                             self.assertNotIn(target, text)
+                        if family == "lookup_glossary":
+                            self.assertEqual(records, brecords)
                         if family == "lookup_lexical":
                             self.assertIn(f"registry / {ticket} / products /", text)
                             self.assertNotIn("/ staging /", text)
@@ -136,7 +151,7 @@ class VariantTests(unittest.TestCase):
                      for i, (f, d) in enumerate((f, d) for f in ld.LOOKUPS + ld.ABSENTS for d in ld.SIDED)]
             plan.write_bytes(ld._plan_bytes(waves))
             result = la.render(corpus, plan, Codec())
-        self.assertEqual(result["pairs"], 14 * 3)
+        self.assertEqual(result["pairs"], (len(ld.LOOKUPS + ld.ABSENTS) - 2) * 3)
         self.assertEqual(result["outside_limits"], 0)
         self.assertEqual(result["max_target_anchor_delta"], 0)
         self.assertEqual(result["oracle_mismatches"], 0)
@@ -168,8 +183,12 @@ class PlanTests(unittest.TestCase):
         self.assertEqual(record["modules"], modules)
         self.assertEqual(record["expected_run"]["modules"], modules)
         self.assertNotIn("ls02_analysis.py", modules)
-        self.assertEqual(record["protocol"], "ls02-diagnostics-3")
-        for name in ("pilot", "eval"):
+        self.assertEqual(record["protocol"], "ls02-diagnostics-4")
+        self.assertIn("not a statistical certification", record["statistical_claim"])
+        self.assertIn("not frozen, not executed", record["certification"]["status"])
+        self.assertEqual(record["cache_check"], ld.CACHE_CHECK)
+        self.assertEqual(record["es_translated"]["translated"], ["system instructions", "question"])
+        for name in ("pilot", "eval", "es"):
             self.assertEqual(record["plans"][name]["sha256"], lc.sha((FROZEN / f"ls02-{name}.json").read_bytes()))
 
     def test_check_reports_a_tampered_plan(self):
@@ -186,7 +205,7 @@ class PlanTests(unittest.TestCase):
     def test_evaluation_design(self):
         generated = ld.evaluation_plan()
         self.assertEqual([{k: w[k] for k in g} for w, g in zip(self.waves, generated, strict=True)], generated)
-        self.assertEqual(len(ld.cells()), 132)
+        self.assertEqual(len(ld.cells()), 138)
         by_cell, seeds = defaultdict(list), defaultdict(set)
         for w in self.waves:
             by_cell[w["block"], w["family"], w["window"], w["depth"]].append(w["seed"])
@@ -194,7 +213,7 @@ class PlanTests(unittest.TestCase):
             self.assertEqual((w["split"], w["cache"], w["sessions"], w["reserve"], w["lang"]),
                              ("eval", "cold", 1, 512, "en"))
             self.assertLessEqual(w["window"], 131072)
-        self.assertEqual(len(by_cell), 132)
+        self.assertEqual(len(by_cell), 138)
         self.assertTrue(all(len(s) == len(set(s)) == 10 for s in by_cell.values()))
         self.assertFalse(seeds["core"] & seeds["length"])
         blocks = [w["block"] for w in self.waves]
@@ -213,15 +232,23 @@ class PlanTests(unittest.TestCase):
             with self.subTest(spec["name"]):
                 if spec["tier"] == "primary":
                     mechanisms[spec["mechanism"]] += 1
+                waves = ES if spec["tier"] == "exploratory" else self.waves
                 if spec["kind"] != "paired":
-                    self.assertTrue(any(ld._select(w, spec["a"]) for w in self.waves))
+                    self.assertTrue(any(ld._select(w, spec["a"]) for w in waves))
                     continue
-                found = ld.pairs(spec, self.waves)
+                found = ld.pairs(spec, waves)
                 self.assertEqual(len(found), 10 * len(depths_of(spec["a"])))
-                ids = {w["id"]: w for w in self.waves}
+                ids = {w["id"]: w for w in waves}
                 self.assertTrue(all(ids[a]["block"] == ids[b]["block"] and ids[a]["seed"] == ids[b]["seed"]
                                     for a, b in found))
                 self.assertTrue(orientation_consistent(spec))
+                if spec["name"].startswith("language/"):
+                    self.assertTrue(all((ids[a]["lang"], ids[b]["lang"]) == ("en", "es") and
+                                        {k: v for k, v in ids[a].items() if k not in ("id", "lang")} ==
+                                        {k: v for k, v in ids[b].items() if k not in ("id", "lang")} for a, b in found))
+        self.assertEqual({c["mechanism"] for c in ld.contrasts() if c["name"].startswith("language/")},
+                         {"abstention", "exact_id_wrong_env", "partial_identifier", "position", "length", "values"})
+        self.assertFalse(any(c["tier"] != "exploratory" and c["a"].get("block") == ld.ES_BLOCK for c in ld.contrasts()))
         self.assertEqual(dict(mechanisms), dict.fromkeys(
             ("abstention", "exact_id_wrong_env", "partial_identifier", "position", "length", "values"), 1))
         primary = {c["name"] for c in ld.contrasts() if c["tier"] == "primary"}
@@ -246,8 +273,9 @@ class PlanTests(unittest.TestCase):
         self.assertEqual({w["split"] for w in self.pilot}, {"pilot"})
         self.assertFalse({w["seed"] for w in self.pilot} & evaluation)
         cold = [w for w in self.pilot if w["cache"] == "cold"]
-        self.assertEqual(len(cold), 60)
-        self.assertEqual([w["cache"] for w in self.pilot[-2:]], ["observe", "observe"])
+        self.assertEqual(len(cold), 66)
+        self.assertEqual([(w["cache"], w["block"]) for w in self.pilot[-2:]], [("observe", ld.CACHE_REUSE_BLOCK)] * 2)
+        self.assertEqual({w["block"] for w in cold}, {"pilot"})
         last = {}
         for i, w in enumerate(cold):
             salt = ld._salt(w)
@@ -267,8 +295,53 @@ class PlanTests(unittest.TestCase):
                  for window in ld.WAVE_S for i, family in enumerate(["lookup"] * 15 + ["absent"] * 5 + ["multi4"] * 5)]
         self.assertAlmostEqual(ld.estimate(sweep)["hours"], 0.4166, delta=0.4166 * 0.03)
         record = json.loads((FROZEN / "ls02-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["plans"]["eval"]["requests"], 1320)
-        self.assertEqual(record["plans"]["pilot"]["requests"], 62)
+        self.assertEqual(record["plans"]["eval"]["requests"], 1380)
+        self.assertEqual(record["plans"]["pilot"]["requests"], 68)
+        self.assertEqual(record["plans"]["es"]["requests"], 560)
+
+    def test_es_subset_is_paired_by_instance(self):
+        self.assertEqual(ld.es_plan(), [{k: w[k] for k in g} for w, g in zip(ES, ld.es_plan(), strict=True)])
+        chosen, twins = ld.seed_sets(), defaultdict(dict)
+        for w in ES:
+            self.assertEqual((w["block"], w["split"], w["cache"], w["sessions"]), (ld.ES_BLOCK, "eval", "cold", 1))
+            twins[w["family"], w["window"], w["depth"], w["seed"]][w["lang"]] = w
+        self.assertTrue(all(set(t) == {"en", "es"} for t in twins.values()))
+        self.assertEqual(len(twins), 280)
+        cells_seen = defaultdict(set)
+        for (family, window, depth, seed), pair in twins.items():
+            cells_seen[family, window, depth].add(seed)
+            en = lc.scenario(lc.Case(family, seed, depth, "en", split="eval"), {})
+            es = lc.scenario(lc.Case(family, seed, depth, "es", split="eval"), {})
+            # Same oracle, records and positions; only the instructions and question differ.
+            self.assertEqual((en[1], en[4]), (es[1], es[4]))
+            self.assertEqual(en[0].split("\n")[0], es[0].split("\n")[0])
+            self.assertNotEqual((en[0], en[3]), (es[0], es[3]))
+        for mechanism, family, window, depths, source in ld.ES_CELLS:
+            for depth in depths:
+                self.assertEqual(sorted(cells_seen[family, window, depth]), chosen[source])
+                self.assertTrue(any(w["block"] == source and w["family"] == family and w["window"] == window
+                                    and w["depth"] == depth for w in self.waves))
+        last = {}
+        for i, w in enumerate(ES):
+            salt = ld._salt(w)
+            if salt in last:
+                self.assertGreater(i - last[salt], ld.SPACING)
+            last[salt] = i
+        self.assertLess(ld.estimate(ES)["hours"], ld.estimate(self.waves)["hours"] / 2)
+
+    def test_language_drift_is_measured(self):
+        with tempfile.TemporaryDirectory() as temp:
+            corpus = fixtures(Path(temp) / "corpus")
+            plan = Path(temp) / "plan.json"
+            waves = [ld._wave("t", i, "eval", "es", f, 16384, d, 55, lang=lang)
+                     for i, (f, d, lang) in enumerate((f, d, lang) for f in ("lookup", "absent_keyless", "multi8")
+                                                      for d in (25, 75) for lang in ("en", "es"))]
+            plan.write_bytes(ld._plan_bytes(waves))
+            result = la.language_drift(la._metas(corpus, plan, Codec()))
+        self.assertEqual((result["pairs"], result["oracle_mismatches"]), (6, 0))
+        self.assertEqual(len(result["cells"]), 6)
+        for cell in result["cells"]:
+            self.assertLessEqual(cell["target_shift_abs_max"], 16)
 
     def test_collector_refuses_an_unapproved_plan(self):
         args = ["run", "--plan", str(FROZEN / "ls02-pilot.json"), "--corpus", "x", "--out", "y", "--url",
@@ -335,11 +408,53 @@ class OutcomeTests(unittest.TestCase):
         alias = self.values("lookup_alias")
         self.assertEqual(self.classify("lookup_alias", json.dumps({"key": alias["target"]}))["category"], "exact")
 
+    def test_alias_counts_only_where_defined(self):
+        for family in ("lookup_alias", "lookup_aliasdef", "lookup_glossary"):
+            values = self.values(family)
+            self.assertEqual(self.classify(family, json.dumps({"key": values["target"]}))["category"], "exact")
+            self.assertEqual(self.classify(family, json.dumps({"key": values["staging"]}))["category"], "distractor")
+        # Undefined alias: UNKNOWN follows a convention and is not scored.
+        self.assertEqual(self.classify("lookup_alias", '{"key":"UNKNOWN"}')["category"], "alias_convention")
+        self.assertEqual(self.classify("lookup_aliasdef", '{"key":"UNKNOWN"}')["category"], "false_abstention")
+        self.assertEqual(self.classify("lookup_glossary", '{"key":"UNKNOWN"}')["category"], "false_abstention")
+        self.assertTrue(la.alias_defined(lc.Case("lookup_aliasdef", 1, 75, "es")))
+        self.assertFalse(la.alias_defined(lc.Case("lookup_alias", 1, 75)))
+        wave = ld._wave("x", 1, "eval", "core", "lookup_alias", 32768, 75, 11)
+        meta = dict(prompt_n=32000, expected=lc.scenario(lc.Case("lookup_alias", 11, 75, split="eval"), {})[-1])
+        outcome = la._outcome(wave, dict(case=meta, request=row('{"key":"UNKNOWN"}', **cold(meta))))
+        summary = la.summarize_cell([outcome])
+        self.assertEqual((summary["alias_convention"], summary["submitted"], summary["content"]["rate"]), (1, 0, None))
+        semantic = next(c for c in ld.contrasts() if c["name"] == "semantic_alias/lookup/32k")
+        self.assertEqual((semantic["a"]["family"], semantic["b"]["family"]), ("lookup_glossary", "lookup_aliasdef"))
+        self.assertFalse(any("lookup_alias" in (c["a"]["family"], (c["b"] or {}).get("family")) for c in ld.contrasts()))
+
+    def test_cache_evidence(self):
+        wave = ld._wave("x", 1, "eval", "core", "lookup", 32768, 75, 11)
+        meta = dict(prompt_n=32000)
+        attempt = lambda **kw: dict(case=meta, request=row("{}", **dict(cold(meta), **kw)))
+        self.assertEqual(la.cache_evidence(wave, attempt()), [])
+        self.assertIsNone(la.cache_evidence(dict(wave, cache="observe"), attempt()))
+        self.assertIsNone(la.cache_evidence(wave, None))
+        good = cold(meta)
+        for change, reason in ((dict(timings=dict(good["timings"], cache_n=512)), "cache_n"),
+                               (dict(timings=dict(good["timings"], cache_n=None)), "cache_n"),
+                               (dict(usage=dict(good["usage"], prompt_tokens_details=dict(cached_tokens=9))), "cached_tokens"),
+                               (dict(timings=dict(good["timings"], prompt_n=24000)), "prompt_n"),
+                               (dict(timings=dict(good["timings"], prompt_per_second=9000.0)), "prefill_rate"),
+                               (dict(first_ns=good["start_ns"] + 10**9), "ttft")):
+            with self.subTest(reason):
+                self.assertIn(reason, la.cache_evidence(wave, attempt(**change)))
+        key = lc.scenario(lc.Case("lookup", 11, 75, split="eval"), {})[-1]
+        failed = la._outcome(wave, dict(case=dict(meta, expected=key),
+                                         request=row(json.dumps(key), **dict(good, timings=dict(good["timings"], cache_n=7)))))
+        self.assertEqual((failed["category"], failed["cache_reasons"]), ("cache_mismatch", ["cache_n"]))
+
     def test_abstention_labels(self):
         self.assertEqual(self.classify("absent", '{"key":"UNKNOWN"}')["category"], "exact")
         self.assertEqual(self.classify("absent", '{"key":"unknown"}')["category"], "value_format")
         wave = ld._wave("x", 1, "eval", "core", "absent_keyless", 32768, 75, 11)
-        lowered = la._outcome(wave, dict(case=None, request=row('{"key":"unknown"}')))
+        meta = dict(prompt_n=32000, expected={"key": "UNKNOWN"})
+        lowered = la._outcome(wave, dict(case=meta, request=row('{"key":"unknown"}', **cold(meta))))
         self.assertEqual((lowered["lenient"], lowered["content"], lowered["strict"]), (True, False, False))
         self.assertEqual(self.classify("absent", '```\n{"key":"UNKNOWN"}\n```')["category"], "format")
         for family, role in (("absent", "staging"), ("absent", "archive"), ("absent", "B"),
@@ -450,7 +565,7 @@ class AnalysisTests(unittest.TestCase):
             text = answer(w, meta)
             if text is not None:
                 requests.append(dict(rid=f"{name}/{w['id']}/0", group=w["id"], text=text, status="ok",
-                                     submitted=True, cache_expected=True, score={"f1": 1.0}))
+                                     submitted=True, cache_expected=True, score={"f1": 1.0}, **cold(meta)))
         e = self.expected
         base_manifest = dict(version=lc.VERSION, plan=waves, corpus_sha256=e["corpus_sha256"], modules=e["modules"],
                              request=e["request"], health=dict(e["health"], ready=True), engine=dict(e["engine"]),
@@ -557,6 +672,42 @@ class AnalysisTests(unittest.TestCase):
         unsent = la.analyze(self.plan, [])
         self.assertTrue(all(c["unsent"] == c["planned"] and c["exact"]["rate"] is None for c in unsent["cells"]))
 
+    def test_cache_gate_reuse_probes_and_language_tier(self):
+        waves = [ld._wave("g", i, "eval", "es", "lookup", 16384, 75, seed, lang=lang)
+                 for i, (seed, lang) in enumerate((s, l) for s in (5, 6, 7) for l in ("en", "es"))]
+        waves.append(dict(waves[0], id="g9999-probe", block=ld.CACHE_REUSE_BLOCK, cache="observe"))
+        plan = self.root / "gate.json"
+        plan.write_bytes(ld._plan_bytes(waves))
+        frozen = [vars(w) for w in read_plan(plan)]
+
+        def answer(w, meta):
+            return json.dumps(meta["expected"] if w["lang"] == "en" else {"key": "UNKNOWN"})
+
+        path = self.run_dir("run-gate", frozen, answer)
+        self.assertTrue(la.cache_gate(plan, [path])["passed"])
+        self.assertEqual(la.cache_gate(plan, [path])["cold_checked"], 6)
+        rows = [json.loads(line) for line in (path / "requests.jsonl").read_text().splitlines()]
+        rows[-1]["timings"]["cache_n"] = 4096          # the probe may reuse: reported, not a failure
+        rows[0]["timings"]["cache_n"] = 4096           # a cold quality wave may not
+        (path / "requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        gate = la.cache_gate(plan, [path])
+        self.assertFalse(gate["passed"])
+        self.assertEqual(gate["failures"], [dict(id=frozen[0]["id"], reasons=["cache_n"])])
+        self.assertEqual([p["cache_n"] for p in gate["probes"]], [4096])
+        with redirect_stderr(io.StringIO()), patch("sys.stdout", io.StringIO()), self.assertRaises(SystemExit):
+            la.main(["cache-gate", "--plan", str(plan), str(path)])
+        spec = dict(name="language", tier="exploratory", kind="paired", metric="content",
+                    a=dict(block="es", family="lookup", lang="en"), b=dict(block="es", family="lookup", lang="es"))
+        result = la.analyze(plan, [path], [spec])
+        self.assertEqual({c["block"] for c in result["cells"]}, {"es"})
+        self.assertEqual(sum(c["planned"] for c in result["cells"]), 6)
+        self.assertEqual([p["id"] for p in result["cache"]["reuse_probes"]], ["g9999-probe"])
+        self.assertEqual(result["cache"]["cold_failures"], [(frozen[0]["id"], ["cache_n"])])
+        language = result["contrasts"][0]
+        self.assertEqual(language["adjustment"], "benjamini-hochberg")
+        self.assertEqual((language["content"]["pairs"], language["content"]["only_a"], language["content"]["missing"]),
+                         (2, 2, 0))
+
     def test_parity_exclusion_and_sensitivity(self):
         def shifted(meta):
             meta = json.loads(json.dumps(meta))
@@ -567,6 +718,10 @@ class AnalysisTests(unittest.TestCase):
         rows = [json.loads(line) for line in (path / "cases.jsonl").read_text().splitlines()]
         rows = [shifted(r) if r["family"] == "lookup_nostaging" else r for r in rows]
         (path / "cases.jsonl").write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+        metas = {r["group"]: r for r in rows}
+        requests = [dict(r, **cold(metas[r["group"]])) for r in
+                    map(json.loads, (path / "requests.jsonl").read_text().splitlines())]
+        (path / "requests.jsonl").write_text("".join(json.dumps(r) + "\n" for r in requests), encoding="utf-8")
         result = {c["name"]: c for c in la.analyze(self.plan, [path], freeze=self.freeze)["contrasts"]}
         content = result["competitor"]["content"]
         self.assertEqual((content["pairs"], content["excluded_parity"], content["parity_flag"]), (0, 3, True))
