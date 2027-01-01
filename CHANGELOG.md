@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### LongServe results
+
+- Publishes the exploratory 2027-01-01 R9700 sweep under `results/longserve/2027-01-01/`
+  as aggregate rows only. The energy figures are GPU telemetry estimates with a 250 W
+  configured power cap. `benchmancer.sweep_audit` recomputes energy independently,
+  classifies failures from recorded evidence and rebuilds the public tables. It is
+  not a `long*.py` module, so it leaves the verifier's module digests unchanged.
+
+### LongServe memory design
+
+- Adds [ADR 0001](docs/adr/0001-heterogeneous-memory-evaluation.md), a draft
+  [heterogeneous-memory protocol](docs/longserve-memory.md) with a non-runnable sample plan, and a
+  separate [Tintero observability proposal](docs/proposals/tintero-memory-observability.md).
+  It records that the current Qwen4 backend reports no native KV format or tier; the source
+  predicts Q8 for the sweep, but nothing recorded it. Design
+  only: no Tintero change and no inference.
+
 ### LS-02 diagnostics (design only)
 
 - Adds matched variants of lookup and absent. `_nostaging` and `_unrelated` rename
@@ -23,7 +40,7 @@
 - Adds `benchmancer.ls02_analysis`, versioned separately. It covers outcome categories
   (including `format`, `value_format` and `calculation`), Holm and Benjamini–Hochberg
   adjustment, McNemar with Newcombe's paired interval, Fisher, and checks of run
-  identity and parity. An `UNKNOWN` for an undefined `live` alias is
+  identity and parity. A non-answer (`UNKNOWN`, `N/A`, empty…) for an undefined `live` alias is
   `alias_convention`, and a cold wave without per-request cold-cache evidence is
   `cache_mismatch`; neither is scored, and a cell with more than 10% `cache_mismatch` is
   flagged. `drift` and `cache-gate` check ES/EN matching and the cache evidence of the
@@ -34,6 +51,10 @@
 - `longserve run --approved-plan SHA256` optionally refuses any other plan file.
   `longserve run` always refuses port 8086, the production endpoint, and `--deny-url`
   adds further endpoints.
+- A request whose collector group is not `complete` (contaminated or unavailable history,
+  guard events, no group row) is `group_invalid`: a failed attempt kept in the
+  denominator, reported per cell and per contrast arm with a 10% flag, and a
+  `cache-gate` failure.
 - Verify runs recorded with 0.2.0 using the `v0.2.0` release. The module set has changed.
 
 ## 0.2.0 — 2026-12-27
