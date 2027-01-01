@@ -89,12 +89,13 @@ occur in the deployed Tintero source.
 
 | Group | Metric | Rule |
 |---|---|---|
-| Correctness | strict and semantic pass, field F1, abstention, format, truncation | paired McNemar exact on discordant instances, with a paired-difference interval (Newcombe method 10) |
+| Correctness (binary) | strict and semantic pass, abstention, format, truncation | paired McNemar exact on discordant instances, with a paired-difference interval (Newcombe method 10) |
+| Correctness (continuous) | field F1 | mean of per-instance paired F1 differences (B − A), with a percentile bootstrap 95 % CI resampling instances (10,000 resamples, fixed seed); no threshold is applied |
 | Equivalence | identical output text per instance | lossless factors: B/A agreement compared with the A/A agreement |
 | Logit parity | max abs and KL of the dumped logits | only when both arms enable the dump and A/A shows it changes no tokens; otherwise `not_available` |
 | Latency | TTFT, prefill tok/s, server decode tok/s, aggregate decode | paired median difference with a bootstrap CI over instances; the block-to-block difference is reported too |
 | Memory | VRAM and GTT peak, server RSS and swap, host `MemAvailable` minimum | sampler peaks per block; a tier claim needs a native field |
-| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the LS-01 audit method ([#34](https://github.com/choruzo/Benchmancer/pull/34), not yet merged); the configured cap is stated |
+| Energy | GPU J, Wh per valid request and per correct answer | only with sampler coverage `ok` and the LS-01 audit method ([#34](https://github.com/choruzo/Benchmancer/pull/34)); the configured cap is stated |
 | Sessions | cross-session canaries, history `ok` | any leak fails the comparison |
 | Cancellation | prefill and decode cancel, then an immediate identical request | the follow-up must equal the uncancelled run of the same arm |
 | Concurrency | per-session pass, Jain fairness, start skew | reported per load level |
