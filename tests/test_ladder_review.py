@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v5.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v6.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -131,6 +131,17 @@ class JudgeTests(unittest.TestCase):
             self.assertIn("judge model family matches an evaluated model",
                           R.judge_problems(dict(JUDGE, model_id=name, model_family="unrelated"),
                                            [dict(model_id=f"{other}-7b", model_family="also-unrelated")]), name)
+        # Known family names count as token prefixes too (review of ladder-7, M1), but a short
+        # family name inside an unrelated word does not.
+        for judge, evaluated in (("QwenLong-L1-32B", "Qwen3.6-35B-A3B"),
+                                 ("FuseO1-DeepSeekR1-QwQ-SkyT1-32B", "DeepSeek-R1"),
+                                 ("FuseO1-DeepSeekR1-QwQ-SkyT1-32B", "qwen3")):
+            self.assertIn("judge model family matches an evaluated model",
+                          R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
+                                           [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
+        self.assertIn("qwen", R.lineage("QwenLong-L1-32B"))
+        self.assertLessEqual({"deepseek", "qwen"}, R.lineage("FuseO1-DeepSeekR1-QwQ-SkyT1-32B"))
+        self.assertNotIn("phi", R.lineage("philosopher-7b"))
         record = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)
         self.assertEqual(record["independent_of"], EVALUATED)
         with self.assertRaises(ValueError):

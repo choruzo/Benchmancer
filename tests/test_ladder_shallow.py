@@ -23,6 +23,7 @@ explained; passing is not proof that no shortcut exists.
     python3 -m tests.test_ladder_shallow --tuning   # development: fit on half the tuning seeds
 """
 
+import os
 import re
 import sys
 import unittest
@@ -320,10 +321,10 @@ def _(c):
     return _decide(raw[0], c) == c.expected["decision"]
 
 
-@rule("consolidate", "decision", "majority of the verdicts of this build's reports", _count_label("decision"))
+@rule("consolidate", "decision", "majority of the verdicts of this ticket's latency reports (they name no build "
+                                "since ladder-8)", _count_label("decision"))
 def _(c):
-    build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
-    v = [m[1] for _, m in find(c, rf"specialist report / {build} / p95_ms=\d+ / verdict=(\w+)")]
+    v = [m[1] for _, m in find(c, rf"^{ticket(c)} / [\w ]+ specialist report / p95_ms=\d+ / verdict=(\w+)")]
     return ("RELEASE" if Counter(v).most_common(1)[0][0] == "PASS" else "BLOCK") == c.expected["decision"]
 
 
@@ -688,12 +689,183 @@ def _(c):
     return None     # fitted lookup: see _claims_build_count_rule and family_rules
 
 
+# --- ladder-8: review of ladder-7 (4c7d346) --------------------------------------------------
+
+@rule("aggregate", "max_node", "per node min of the non-debug values, then argmax (review of ladder-7, B2)")
+def _(c):
+    r, d, cor = _agg_parts(c)
+    vals = defaultdict(list)
+    for _, n, v in r + [x[:3] for x in cor if x[3] == "release"]:
+        vals[n].append(v)
+    return _argmax_node({n: min(v) for n, v in vals.items()}) == c.expected["max_node"]
+
+
+@rule("aggregate", "max_node", "largest value over the release reports and the release correction "
+                               "(review of ladder-7, B2)")
+def _(c):
+    r, d, cor = _agg_parts(c)
+    return max(r + [x[:3] for x in cor if x[3] == "release"], key=lambda x: x[2])[1] == c.expected["max_node"]
+
+
+def _production_build_once(c):
+    """Review of ladder-7, I1: among production dumps and configs, the record whose build appears
+    once in the records; its value if it names the manual's component, else UNKNOWN. None if no
+    single such record."""
+    comp = re.search(r"docs / (svc-[0-9a-f]{6}) operations manual", "\n".join(c.records))[1]
+    builds = Counter(b for x in c.records for b in set(re.findall(r"build-[0-9a-f]{6}", x.split(" / written")[0])))
+    prod = [x for x in c.records if re.search(r"/ (?:runtime dump|deployed config) / production build-", x)]
+    once = [x for x in prod if builds[re.search(r"build-[0-9a-f]{6}", x)[0]] == 1]
+    if len(once) != 1:
+        return None
+    m = re.search(rf"{comp} (?:effective )?queue_depth=(\d+)", once[0])
+    return m[1] if m else "UNKNOWN"
+
+
+@rule("conflict", "value", "value of the production record whose build appears once, UNKNOWN if it names "
+                           "another component (review of ladder-7, I1)")
+def _(c):
+    v = _production_build_once(c)
+    return v == c.expected["value"] if v is not None else 0.0
+
+
+def _graph(c):
+    """Runtime dependency edges of impact, component -> dependency."""
+    out = defaultdict(set)
+    for _, m in find(c, r"/ component (cmp-[0-9a-f]{6}) / runtime deps: ([^/]+?)(?: / .*)?$"):
+        out[m[1]] |= set(re.findall(r"cmp-[0-9a-f]{6}", m[2]))
+    return out
+
+
+def _chains(c):
+    """Weakly connected components of the runtime graph, with their longest path, question-blind."""
+    g = _graph(c)
+    nodes = set(g) | {y for v in g.values() for y in v}
+    und = defaultdict(set)
+    for a, bs in g.items():
+        for b in bs:
+            und[a].add(b)
+            und[b].add(a)
+    seen, comps = set(), []
+    for n in sorted(nodes):
+        if n in seen:
+            continue
+        stack, members = [n], set()
+        while stack:
+            x = stack.pop()
+            if x not in members:
+                members.add(x)
+                stack += und[x]
+        seen |= members
+        comps.append((members, max(I._longest_from(x, g) for x in members)))
+    return comps
+
+
+def _impact_other_path(c):
+    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
+    others = [p for m, p in _chains(c) if target not in m and len(m) > 1]
+    return max(others, default=0)
+
+
+def _impact_path_profile(c):
+    return tuple(sorted((p for m, p in _chains(c) if len(m) > 1), reverse=True))
+
+
+def _impact_twins(c):
+    ids = {x for t in c.records for x in re.findall(r"cmp-[0-9a-f]{6}", t)}
+    pats = Counter(I.id_pattern(x) for x in ids)
+    return sorted(x for x in ids if pats[I.id_pattern(x)] > 1)
+
+
+@rule("impact", "affected", "components whose letter/digit pattern another component shares "
+                            "(review of ladder-6, B1 and M5; named in the review of ladder-7)")
+def _(c):
+    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
+    return ",".join(x for x in _impact_twins(c) if x != target) == c.expected["affected"]
+
+
+@rule("impact", "count", "count by the longest runtime path of the chain without the target (review of "
+                         "ladder-7, I2; fitted lookup)", _count_label("count"))
+def _(c):
+    return None     # fitted lookup: see FITTED
+
+
+@rule("impact", "count", "count by the sorted longest paths of every runtime chain, question-blind (review of "
+                         "ladder-7, I2; fitted lookup)", _count_label("count"))
+def _(c):
+    return None     # fitted lookup: see FITTED
+
+
+def _header_key(x):
+    """A record's header without its value: the field that changes between a record and its
+    _gap substitute is its build, so duplicated (type, environment, build) headers are what the
+    review of ladder-7 (B1) found."""
+    return re.sub(r"\b\w+=\d+\b", "", x.split(" / p95_ms=")[0])
+
+
+def _duplicated_header(c):
+    heads = Counter(_header_key(x) for x in c.records)
+    return any(v > 1 for v in heads.values())
+
+
+def _build_pair_duplicated(c):
+    """(environment or area, build) that occurs in two records."""
+    pairs = Counter(m for x in c.records for m in re.findall(
+        r"(production build-[0-9a-f]{6}|staging build-[0-9a-f]{6}|build-[0-9a-f]{6} / area=\w+)", x))
+    return any(v > 1 for v in pairs.values())
+
+
+def _impact_sibling_path(c):
+    """The longest runtime path into the sibling: the other component that depends on the target's
+    own runtime dependency. Its tree has 5 - count components by construction (role swap), so this
+    is the intended traversal run on the other tree, not a shortcut (docs, known limitations)."""
+    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
+    g = _graph(c)
+    up = g.get(target, set())
+    siblings = [x for x, d in g.items() if d & up and x != target]
+    if not siblings:
+        return None
+    inv = defaultdict(set)
+    for a, bs in g.items():
+        for b in bs:
+            inv[b].add(a)
+    return max(I._longest_from(x, inv) for x in siblings)
+
+
+@rule("impact", "count", "sanity (role swap, the intended traversal on the other tree): count by the longest "
+                         "path into the sibling (review of ladder-7, I2; fitted lookup)", _count_label("count"))
+def _(c):
+    return None     # fitted lookup: see FITTED
+
+
+# Fitted lookups: rule name -> (key(case), field). The most frequent label per key on the fit
+# cases predicts the scored cases (an unseen key predicts the fit cases' most frequent label).
+FITTED = {
+    "count by the longest runtime path of the chain without the target (review of ladder-7, I2; fitted lookup)":
+        (_impact_other_path, "count"),
+    "count by the sorted longest paths of every runtime chain, question-blind (review of ladder-7, I2; fitted lookup)":
+        (_impact_path_profile, "count"),
+    "sanity (role swap, the intended traversal on the other tree): count by the longest path into the sibling "
+    "(review of ladder-7, I2; fitted lookup)": (_impact_sibling_path, "count"),
+}
+
+
+def _lookup(key, field, fit, score):
+    table = defaultdict(Counter)
+    for c in fit:
+        table[key(c)][c.expected[field]] += 1
+    common = Counter(c.expected[field] for c in fit).most_common(1)[0][0]
+    return sum((table[key(c)].most_common(1)[0][0] if table[key(c)] else common) == c.expected[field]
+               for c in score) / len(score)
+
+
 def family_rules(family, fit, score):
     """Rows for the regression rules of one family (or control): fitted choices use ``fit``."""
     base_family = L.Task(family, 1, 50).base
     out = []
     for field, name, fn, base in RULES.get(base_family, []):
-        if name.startswith("label by the number of measurements of the summary's build"):
+        if name in FITTED:
+            s, n = _lookup(*FITTED[name], fit, score), len(score)
+        elif name.startswith("label by the number of measurements of the summary's build"):
             s, n = _claims_build_count_rule(fit, score), len(score)
         elif name.startswith("label by the number of measurements"):
             s, n = _claims_count_rule(fit, score), len(score)
@@ -753,6 +925,21 @@ def gap_rules(family, fit, score):
         out.append(I.Row("chain+_gap", "decision", "review rule: sanity (intended reasoning): INSUFFICIENT iff the "
                          "production manifest named by the question has no catalog link",
                          s / len(label), 1.0, 0.5, len(label)))
+    # Review of ladder-7: B1 (a duplicated header separated _gap from the positive case) and I1
+    # (the production record whose build appears once solved conflict+_gap question-blind).
+    is_gap = [W(c).task.control == "gap" for c in score]
+    for name, fn in (("a header without its value occurs twice", _duplicated_header),
+                     ("an (environment or area, build) pair occurs twice", _build_pair_duplicated)):
+        s = sum(fn(c) == g for c, g in zip(score, is_gap))
+        out.append(I.Row(f"{family}+_gap", "control vs positive", f"review rule: _gap iff {name} (review of "
+                         "ladder-7, B1)", max(s, len(score) - s) / len(score), 0.5, 0.5, len(score)))
+    if family == "conflict":
+        vals = [_production_build_once(c) for c in score]
+        s = sum(v == c.expected["value"] for v, c in zip(vals, score) if v is not None)
+        base_v = Counter(c.expected["value"] == "UNKNOWN" for c in score).most_common(1)[0][1] / len(score)
+        out.append(I.Row("conflict+_gap", "value", "review rule: value of the production record whose build appears "
+                         "once, UNKNOWN if it names another component (review of ladder-7, I1)",
+                         s / len(score), max(0.5, base_v), 0.0, len(score)))
     if family == "consolidate":
         def unresolved(c):
             build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
@@ -918,6 +1105,13 @@ def summary(rows):
     return list(best.values())
 
 
+# The whole battery takes longer than the CI job's limit (8 minutes, with every other test), so
+# it runs when BENCHMANCER_LADDER_BATTERY=1 is set, as every development and reserved run does
+# (python3 -m tests.test_ladder_shallow --tuning or --write runs it regardless).
+BATTERY = os.environ.get("BENCHMANCER_LADDER_BATTERY") == "1"
+
+
+@unittest.skipUnless(BATTERY, "the full integrity battery runs with BENCHMANCER_LADDER_BATTERY=1")
 class ShallowBatteryTests(unittest.TestCase):
     """Runs on the tuning seeds (fit on half, score on the other half), so that the reserved seeds
     stay unused by development. The reserved scores are in docs/longserve-ladder-integrity.md."""
@@ -945,8 +1139,11 @@ class ShallowBatteryTests(unittest.TestCase):
         self.assertEqual(over, [])
 
     def test_gap_controls_are_not_separable_from_positive_cases(self):
+        # Question-overlap rows are reported, not gated (see gated()): in conflict_gap the build
+        # the question names has no production record of the component, and reading that is the
+        # intended retrieval (about 0.68 since ladder-8, where _gap swaps which build is asked).
         for r in self.rows:
-            if r.field == "control vs positive":
+            if r.field == "control vs positive" and not r.rule.startswith(I.QUESTION):
                 self.assertLessEqual(r.score, 0.5 + TUNING_LIMIT, (r.group, r.rule, r.detail))
         bad = [x for base in L.GAPPED for x in gap_symmetry(base, "tuning") if asymmetric(x)]
         self.assertEqual(bad, [])
@@ -1014,6 +1211,55 @@ class IdPatternTests(unittest.TestCase):
         self.assertEqual((f["idpat:<pool>:patterns"], f["idpat:<pool>:twins"], f["idpat:<pool>:maxgroup"]), (2, 2, 2))
         self.assertEqual(I.id_twins(twin.records)["pool-abc123"], 0)
         self.assertEqual(I.family_of("idpat:<pool>:twins"), "id pattern")
+
+
+class StructuralFamilyTests(unittest.TestCase):
+    """Review of ladder-7: record-header multisets (B1, I1), naive aggregation readings (B2) and
+    graph shape (I2) are measured as families, not only as the rules a review happened to try."""
+
+    def test_header_multisets_see_a_duplicated_header(self):
+        dup = I.Case(records=("T-AAAAAAAA / runtime dump / production build-111111 / svc-aaaaaa queue_depth=1",
+                              "T-AAAAAAAA / runtime dump / production build-111111 / svc-aaaaaa queue_depth=2",
+                              "T-AAAAAAAA / runtime dump / staging build-222222 / svc-aaaaaa queue_depth=3"),
+                     question="q", expected={}, kinds={})
+        f, per = I.header_structure(dup)
+        self.assertEqual(f["hdr:runtime dump#7:2.0+2.1:dup"], 1)
+        self.assertEqual(f["hdr:*:<build>:2"], 1)
+        self.assertEqual([p["hdrid:<build>"] for p in per], [2, 2, 1])
+        self.assertEqual(I.family_of("hdr:*:field:dup"), "record headers")
+        self.assertEqual(I.value_family("hdrid:<build>"), "record headers")
+
+    def test_graph_features_read_every_chain(self):
+        g = I.Case(records=("T-AAAAAAAA / component cmp-aaaaaa / runtime deps: cmp-bbbbbb",
+                            "T-AAAAAAAA / component cmp-cccccc / runtime deps: cmp-aaaaaa / dev-only deps: cmp-dddddd",
+                            "T-AAAAAAAA / component cmp-eeeeee / runtime deps: cmp-dddddd"),
+                   question="q", expected={}, kinds={})
+        f, per = I.graph_structure(g)
+        self.assertEqual((f["graph:runtime deps:ncomp"], f["graph:runtime deps:path:0"],
+                          f["graph:runtime deps:path:1"]), (2, 2, 1))
+        self.assertEqual(f["graph:*:ncomp"], 1)
+        self.assertEqual(per["cmp-cccccc"]["g:runtime deps:down"], 2)
+        self.assertEqual(I.family_of("graph:*:ncomp"), "graph")
+
+    def test_readings_cover_the_reviewers_readings_and_the_intended_one(self):
+        c = cases("aggregate", "tuning")[0]
+        r = I.readings(c)
+        self.assertEqual(len(r), 3 * 16 * len(I.REDUCTIONS))
+        intended = [k for k, (total, _, _) in r.items() if total == c.expected["total"]]
+        self.assertTrue(any("release node report fix named" in k and "debug node report fix ignore" in k
+                            and "/ release node report /" in k for k in intended))
+        self.assertTrue(any(k.startswith("all / release node report / debug node report fix ignore,release node "
+                                         "report fix add / min") for k in r))
+        self.assertEqual(I.readings(cases("chain", "tuning")[0]), {})
+
+    def test_reading_rows_exclude_the_intended_reading_from_the_gate(self):
+        a, b = list(cases("aggregate", "tuning-fit")), list(cases("aggregate", "tuning-score"))
+        rows = I.reading_rows(a, b)
+        sanity = [r for r in rows if "sanity" in r.rule]
+        self.assertTrue(sanity and all(r.score == 1.0 for r in sanity))
+        naive = [r for r in rows if r.field in ("total", "max_node") and "sanity" not in r.rule]
+        self.assertEqual(len(naive), 4)
+        self.assertEqual([r for r in naive if gated(r, TUNING_LIMIT)], [])
 
 
 class ReferenceSolverTests(unittest.TestCase):
@@ -1109,7 +1355,7 @@ def gated(r, margin=I.LIMIT):
     the grounded full answer)."""
     if r.group.endswith("_plain") or r.field in JUSTIFICATION:
         return False
-    if r.rule.startswith(("review rule: sanity", I.QUESTION)):
+    if r.rule.startswith(("review rule: sanity", I.QUESTION)) or ": sanity" in r.rule:
         return False
     return r.over_by(margin)
 
@@ -1121,7 +1367,14 @@ SEED_SETS = (
     ("burned_700k", "700000-701199", "ladder-5 independent review (reviewer's fresh seeds)", "burned"),
     ("burned_900k", "900000-900599", "ladder-6 reserved set, scored once", "burned"),
     ("burned_review6", "40000000-44001499", "ladder-6 independent review (reviewer's analysis seeds)", "burned; never used"),
-    ("reserved", "910000-910599", "ladder-7 reserved set, scored once for this report", "validation of ladder-7"),
+    ("burned_910k", "910000-910599", "ladder-7 reserved set, scored once", "burned"),
+    ("burned_review7", "50000000-50713500", "ladder-7 independent review (reviewer's analysis seeds)",
+     "burned; never used"),
+    ("burned_design8", "80000000-80099999", "checks of the ladder-8 aggregate tilt while it was designed",
+     "burned; never used for validation"),
+    ("adversarial8", "81000000-81000599", "ladder-8 adversarial solvers (question-blind, graded by assess)",
+     "reported in the PR; never tuned on"),
+    ("reserved", "920000-920599", "ladder-8 reserved set, scored once for this report", "validation of ladder-8"),
 )
 
 
@@ -1135,7 +1388,9 @@ def report(rows, sym, gsym, fit, score):
              "Score is the share of seeds solved (or expected accuracy for uniform picks), 95% CI is the "
              "Wilson interval, base is the base rate of the field (most frequent label, or 0.5 for a copied "
              "value with a designed competitor, see docs/longserve-ladder.md), chance is one over the number "
-             "of labels or candidates. The gate is base + 0.15 on this set (base + 0.08 on the tuning seeds "
+             "of labels or candidates (n/a for exact REF lists, full answers and readings, which have none). "
+             "The structural families (record headers, graph, aggregation readings; ladder-8) are described in "
+             "docs/longserve-ladder.md. The gate is base + 0.15 on this set (base + 0.08 on the tuning seeds "
              "during development); passing it is not proof that no shortcut exists.", "",
              "Rows of `_plain` groups are reported and not gated: `_plain` removes the decoys by design. "
              "Rows of base families and of `<family>+_gap` (the control pooled with its positive cases) are "

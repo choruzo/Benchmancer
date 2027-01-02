@@ -1,6 +1,6 @@
 # LS-03 physical campaign: proposal
 
-> **Status: the `ladder-7` plan is a candidate, pending an independent review and explicit
+> **Status: the `ladder-8` plan is a candidate, pending an independent review and explicit
 > operator approval. Not executed.** Nothing in this
 > document has been run. Do not start any part of it, including the pilot, without a
 > specific approved window. Approval of LS-01 or LS-02 does not cover it.
@@ -42,7 +42,7 @@ The campaign must use a tagged release that contains the integration.
 | **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.73 h** | **4.09 h** |
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
-  `ladder-7/eval` and `ladder-7/pilot` and disjoint from each other. Pilot and evaluation
+  `ladder-8/eval` and `ladder-8/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
 - This campaign is **exploratory**, not statistical certification. A later
   [certification subset](longserve-ladder-evaluation.md#certification-subset) with at least
@@ -113,7 +113,7 @@ Proceed to evaluation only if all of the following hold, then ask the operator a
 - No answer is truncated at the 512-token reserve.
 - The receipt verifies.
 - The operator or reviewer has read one prompt per family and language and found no
-  ambiguity. A problem requires `ladder-8` and a new freeze, never a silent edit.
+  ambiguity. A problem requires `ladder-9` and a new freeze, never a silent edit.
 
 The gate never uses accuracy.
 

@@ -14,7 +14,9 @@ and placed at deterministic positions inside the pinned LongServe background.
 from __future__ import annotations
 
 import argparse
+import itertools
 import json
+import math
 import random
 import re
 import sys
@@ -26,10 +28,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-7"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v7.json")
-RUBRIC_ID = "ladder-rubric-7"
-RUBRIC_SHA256 = "7d2697edd41d42b4ab0996d1a00e801cedb936b44fe981ad8a0865dbfb51eb70"
+VERSION = "ladder-8"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v8.json")
+RUBRIC_ID = "ladder-rubric-8"
+RUBRIC_SHA256 = "787107589aa8b3abff65c6cd6c47c87318ed8da1200792795fffd2ff6c9cbaf0"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -235,42 +237,62 @@ def _chain(b, gap):
 def _impact(b, gap):
     """N2: transitive runtime dependencies. Dev-only and removed edges do not propagate.
 
-    An unrelated chain of two to four hops also has runtime dependencies, and an affected component
-    declares a dev-only edge, so no rule on the shape of a single line finds the answer.
+    The target and a second component of the same kind (the sibling) both depend on one shared
+    component, which depends on a root that has no record of its own. Each of the two has a tree
+    of runtime dependents, of count and 5 - count components (count is 2 or 3), built by the same
+    rule (a chain, or for three components a chain of two with a branch on its first link, with
+    probability 1/2), and the two records have the same form. So the runtime graph is one tree
+    whose shape is the same whatever the count, up to swapping the target and the sibling, and
+    only the question says which of the two is down. In ladder-7 one unrelated chain had one more
+    hop exactly when two components were affected; in the ladder-8 candidate the target's and the
+    other root's trees were separate components, so the one without the target still told the
+    count (review of ladder-7, I2). Now no chain is unrelated: the sibling's tree is reached only
+    through the shared component, upwards from the target and down again, and its size is 5 -
+    count by construction (docs/longserve-ladder.md, known limitations). Each of the two also has a
+    decoy that depends on it by a dev-only or a removed edge, and the last link of each chain
+    declares a dev-only edge into the other tree.
     """
     t = b.ticket
-    k = b.rng.choice((2, 3))
-    branch = k == 2 and b.rng.random() < 0.5
-    names = [b.name("cmp") for _ in range(12)]
-    target, chain, sib, u1, u2, u3, v1 = names[0], names[1:1 + k], names[4], *names[5:9]
-    # The counterfactual replaces the last hop's dependency on the chain by one on v2.
-    v2 = b.name_like(chain[-2] if k > 1 else target)
-    # The unrelated chain has 2-4 hops, one more when two components are affected than when
-    # three are, so the number of records (and of runtime-dependency records) has the same
-    # distribution whatever the affected count.
-    more = names[10:10 + b.rng.randrange(2) + (k + branch == 2)]
-    deps, prev = {}, target
-    for c in chain:
-        # Counterfactual: the last hop depends on a component of the unrelated chain instead of
-        # the failing chain, so the record keeps its length and only one name changes.
-        deps[c] = sorted(([v2] if b.cf and c == chain[-1] else [prev]) + ([u1] if c == chain[-1] else []))
-        prev = c
-    if branch:
-        deps[sib] = [chain[0]]
-    declared = {}
-    for c in [*chain, *([sib] if branch else [])]:
-        extra = f" / dev-only deps: {v1}" if c == chain[-1] else ""
-        declared[c] = b.add(f"{t} / component {c} / runtime deps: {', '.join(deps[c])}{extra}",
-                            *(("primary",) if c == chain[0] else ()))
-    hops = [v1, v2, *more, u1]
-    for c, dep in zip(hops, hops[1:]):
-        b.add(f"{t} / component {c} / runtime deps: {dep}")
-    b.add(f"{t} / component {u1} / runtime deps: none")
-    b.add(f"{t} / component {u2} / runtime deps: {u1} / dev-only deps: {target}", "distractor")
-    b.add(f"{t} / component {u3} / runtime deps: {u1} / removed deps: {target}", "distractor")
+    count = b.rng.choice((2, 3))
+    names = [b.name("cmp") for _ in range(11)]
+    target, sibling, shared, root, u2, u3, pool = (names[0], names[1], names[2], names[3], names[4], names[5],
+                                                   names[6:11])
+
+    def tree(top, members):
+        branch = len(members) == 3 and b.rng.random() < 0.5
+        chain = members[:len(members) - branch]
+        deps, prev = {}, top
+        for c in chain:
+            deps[c], prev = [prev], c
+        if branch:
+            deps[members[-1]] = [chain[0]]
+        return deps, chain
+
+    mine, theirs = pool[:count], pool[count:]
+    deps, chain = tree(target, mine)
+    deps2, chain2 = tree(sibling, theirs)
+    # Counterfactual: the last link of the target's chain depends on the last link of the other
+    # tree instead, so it leaves the affected set; the record keeps its length.
     if b.cf:
-        del declared[chain[-1]]
-    affected = sorted(declared)
+        deps[chain[-1]] = [chain2[-1]]
+    dev = {chain[-1]: b.rng.choice(theirs), chain2[-1]: b.rng.choice(mine)}
+    spine = {shared: [root], target: [shared], sibling: [shared]}
+    declared = {}
+    for c, d in [*spine.items(), *deps.items(), *deps2.items()]:
+        extra = f" / dev-only deps: {dev[c]}" if c in dev else ""
+        declared[c] = b.add(f"{t} / component {c} / runtime deps: {', '.join(d)}{extra}",
+                            *(("primary",) if c == chain[0] else ()))
+    for u, top in ((u2, target), (u3, sibling)):
+        b.add(f"{t} / component {u} / runtime deps: none / {b.rng.choice(('dev-only', 'removed'))} deps: {top}",
+              "distractor")
+    graph = {**spine, **deps, **deps2}
+    hit, grew = {target}, True
+    while grew:
+        new = {c for c, d in graph.items() if c not in hit and set(d) & hit}
+        hit |= new
+        grew = bool(new)
+    affected = sorted(hit - {target})
+    declared = {c: declared[c] for c in affected}
     question = b.tr(
         f"In {t}, component {target} is down. List every component that fails with it through runtime "
         "dependencies, directly or transitively. Dev-only and removed dependencies do not propagate. Give affected "
@@ -284,6 +306,81 @@ def _impact(b, gap):
     return question, expected, dict(affected="names", count="computed", evidence="refs"), {}
 
 
+# Naive readings of aggregate bounded jointly by the generator (see _aggregate): (records,
+# release correction, debug correction, reduction, selection) -> tilt weight. Records: release
+# reports, debug reports or all of them ("non-debug" is "release" here). A correction is ignored,
+# added as another value, replaces the record it names ("named") or every value of its node
+# ("node"). "any" is first and last: uniform over the node's values, as the generator does not
+# know the prompt order. Fitted offline on 60,000 uniform draws: maximum entropy subject to every
+# one of the 470 readings that differ from the intended one agreeing at most 0.505 (the linear-
+# programming minimum of the largest agreement is 0.5). The grammar is the one of
+# integrity.readings; review of ladder-7, B2.
+AGGREGATE_TILT = {
+    ('release', 'add', 'ignore', 'min', 'argmax'): 10.6793,
+    ('release', 'add', 'ignore', 'any', 'argmax'): 6.5909,
+    ('all', 'node', 'ignore', 'min', 'argmax'): 3.159,
+    ('release', 'add', 'ignore', 'max', 'argmax'): 2.5024,
+    ('all', 'node', 'ignore', 'any', 'argmax'): 2.2458,
+    ('release', 'named', 'add', 'min', 'argmax'): 1.9887,
+    ('release', 'named', 'named', 'min', 'argmax'): 1.9887,
+    ('release', 'node', 'add', 'min', 'argmax'): 1.9887,
+    ('release', 'node', 'named', 'min', 'argmax'): 1.9887,
+    ('all', 'node', 'node', 'sum', 'argmin'): 1.4649,
+    ('release', 'named', 'add', 'any', 'argmax'): 1.4407,
+    ('release', 'named', 'named', 'any', 'argmax'): 1.4407,
+    ('release', 'node', 'add', 'any', 'argmax'): 1.4407,
+    ('release', 'node', 'named', 'any', 'argmax'): 1.4407,
+    ('all', 'node', 'named', 'min', 'argmax'): 1.4184,
+    ('release', 'named', 'add', 'max', 'argmax'): 0.8928,
+    ('release', 'named', 'named', 'max', 'argmax'): 0.8928,
+    ('release', 'node', 'add', 'max', 'argmax'): 0.8928,
+    ('release', 'node', 'named', 'max', 'argmax'): 0.8928,
+    ('all', 'ignore', 'node', 'max', 'argmin'): 0.7148,
+    ('all', 'ignore', 'node', 'sum', 'argmin'): 0.3101,
+    ('release', 'add', 'ignore', 'mean', 'argmax'): 0.1791,
+    ('release', 'ignore', 'node', 'min', 'argmin'): 0.1651,
+    ('release', 'ignore', 'node', 'max', 'argmin'): 0.1651,
+    ('release', 'ignore', 'node', 'any', 'argmin'): 0.1651,
+    ('release', 'ignore', 'node', 'sum', 'argmin'): 0.1651,
+    ('release', 'ignore', 'node', 'mean', 'argmin'): 0.1651,}
+AGGREGATE_TILT_C0 = 21.5503
+
+
+def _reading_agrees(true, old, debug, fixed_debug, c, d, reading):
+    """Probability that a naive reading names the true max_node (ties split, "any" averaged)."""
+    records, cr, cd, red, sel = reading
+    lists = []
+    for n in range(3):
+        vals = []
+        if records in ("release", "all"):
+            vals.append(("release", old if n == c else true[n]))
+        if records in ("debug", "all"):
+            vals.append(("debug", debug[n]))
+        for node, kind, value, how in ((c, "release", true[c], cr), (d, "debug", fixed_debug, cd)):
+            if n != node or how == "ignore":
+                continue
+            if how == "named":
+                vals = [v for v in vals if v[0] != kind]
+            elif how == "node":
+                vals = []
+            vals.append(("correction", value))
+        lists.append([v for _, v in vals])
+    target = max(range(3), key=true.__getitem__)
+    pick = max if sel == "argmax" else min
+    present = [i for i in range(3) if lists[i]]
+    if red == "any":
+        combos = list(itertools.product(*(lists[i] for i in present)))
+    else:
+        f = dict(min=min, max=max, sum=sum, mean=lambda x: sum(x) / len(x))[red]
+        combos = [tuple(f(lists[i]) for i in present)]
+    total = 0.0
+    for combo in combos:
+        best = pick(combo)
+        win = [present[k] for k in range(len(present)) if combo[k] == best]
+        total += (target in win) / len(win)
+    return total / len(combos)
+
+
 def _aggregate(b, gap):
     """N2: a sum and an argmax over reports, after applying a correction. Debug reports are decoys.
 
@@ -293,36 +390,29 @@ def _aggregate(b, gap):
     a debug report and a correction of it), and the third node has one debug report, so
     counting mentions or co-occurrence does not find the superseded report either.
 
-    Three partial readings of the task are each right about max_node with probability 1/2:
-    skipping the correction, applying the debug correction as well, and taking the largest value
-    over the release reports and both corrections (the last one was +0.077 in ladder-6, review
-    M1). If the first two are right the third is, and if both are wrong it is wrong, so six of the
-    eight outcomes are possible. One of the six is drawn uniformly, which gives each reading
-    probability 1/2, and the values are redrawn (deterministically) until all three readings agree
-    with it.
+    Every naive reading of the task is right about max_node in about half of the cases at
+    most (review of ladder-7, B2). A reading filters the records (release, debug or all), treats
+    each correction as ignored, added as another value, replacing the record it supersedes or
+    replacing every value of its node, reduces each node's values (min, max, first, last, sum,
+    mean) and selects the argmax or argmin. The values are drawn by rejection sampling with acceptance
+    exp(-(sum of AGGREGATE_TILT weight x agreement) + AGGREGATE_TILT_C0): a maximum-entropy tilt of
+    the uniform draw, fitted offline so that no reading agrees with the true argmax more than about
+    half of the time (docs/longserve-ladder.md, aggregate). first and last are averaged over the
+    prompt order, which the generator does not know. The readings equivalent to the intended one
+    (release reports, the release correction replacing, the debug correction ignored) are not
+    constrained.
     """
     t = b.ticket
     nodes = [b.name("node") for _ in range(3)]
-    skip_right, debug_right, union_right = b.rng.choice(
-        ((False, False, False), (False, True, False), (False, True, True),
-         (True, False, False), (True, False, True), (True, True, True)))
-
-    def argmax(v):
-        return max(range(3), key=v.__getitem__)
-
-    for _ in range(1000):
+    for _ in range(100000):
         values = b.rng.sample(range(300, 2000), 9)
         true, old, debug, fixed_debug = values[:3], values[3], values[4:7], values[7]
         c, d = b.rng.sample(range(3), 2)
-        skipped, both = list(true), list(true)
-        skipped[c], both[d] = old, fixed_debug
-        union = max([(skipped[i], i) for i in range(3)] + [(true[c], c), (fixed_debug, d)])[1]
-        if ((argmax(skipped) == argmax(true)) == skip_right
-                and (argmax(both) == argmax(true)) == debug_right
-                and (union == argmax(true)) == union_right):
+        energy = sum(w * _reading_agrees(true, old, debug, fixed_debug, c, d, r) for r, w in AGGREGATE_TILT.items())
+        if b.rng.random() < math.exp(min(0.0, AGGREGATE_TILT_C0 - energy)):
             break
     else:
-        raise ValueError("no aggregate draw matches the design")
+        raise ValueError("no aggregate draw accepted")
     # The record at the requested depth is a release report drawn at random, so its position
     # tells neither the superseded report nor which correction applies.
     anchor = b.rng.randrange(3)
@@ -360,8 +450,8 @@ def _conflict(b, gap):
     """
     t = b.ticket
     comp, comp2 = b.name("svc"), b.name("svc")
-    build, prev, old_build = b.name("build"), b.name("build"), b.name("build")
-    v_run, v_prev, v_doc, v_draft, v_other, v_sub, v_near, v_stage = b.rng.sample(range(16, 513), 8)
+    build, prev, decoy, old_build = b.name("build"), b.name("build"), b.name("build"), b.name("build")
+    v_run, v_prev, v_doc, v_draft, v_other, v_sa, v_sb, v_sc = b.rng.sample(range(16, 513), 8)
     docs_ok = b.rng.random() < 1 / 3
     if docs_ok:
         v_doc = v_run
@@ -380,28 +470,35 @@ def _conflict(b, gap):
 
     # Counterfactual: the decisive record states the competing value.
     shown = v_prev if b.cf else v_run
-    # Four sources over (environment, build, component) form a half fraction of the 2x2x2
-    # design: the base shows the even half, which contains the decisive (production, build,
-    # comp) record, and _gap shows the odd half, each record replaced at the same position by
-    # the one that differs in a single attribute and keeps its value and kind. Both halves have
-    # every environment, build and component twice and every pair of them once, so no count of
-    # a word, id or pair of them separates _gap from the base; only the triple that the
-    # question asks for does.
-    even = ((("production", build, comp), shown, ("staging", build, comp)),
-            (("production", prev, comp2), v_other, ("production", prev, comp)),
-            (("staging", build, comp2), v_near, ("production", build, comp2)),
-            (("staging", prev, comp), v_sub, ("staging", prev, comp2)))
+    # Three build roles with fixed cells (environment, component) and values:
+    #   r1: (production, comp) = shown, (staging, comp) = v_sa
+    #   r2: (production, comp) = v_prev, (staging, comp) = v_sb      (the designed competitor)
+    #   r3: (staging, comp) = v_sc, (production, comp2) = v_other
+    # The base names the asked build r1, the previous production build r2 and a decoy build r3.
+    # _gap swaps the names of the asked build and the decoy, so the asked build has a staging
+    # record of comp and a production record of comp2, but no production record of comp. The two
+    # variants have the same records, values and kinds up to the build names: every header
+    # multiset, count and pair count is the same, no header repeats, and every build occurs twice.
+    # Only the build that the question names separates them (in ladder-7 the _gap stand-ins
+    # repeated a header and (production, previous build) occurred twice; review of ladder-7, B1, I1).
+    cells = (("production", "r1", comp, shown, ()),
+             ("staging", "r1", comp, v_sa, ("distractor",)),
+             ("production", "r2", comp, v_prev, ("competitor:value",)),
+             ("staging", "r2", comp, v_sb, ("distractor",)),
+             ("staging", "r3", comp, v_sc, ("distractor",)),
+             ("production", "r3", comp2, v_other, ("distractor",)))
+    base_names, gap_names = dict(r1=build, r2=prev, r3=decoy), dict(r1=decoy, r2=prev, r3=build)
     evidence = None
-    for i, ((env, build_, comp_), value, (env2, build2, comp2_)) in enumerate(even):
-        kind, text = source(build_, comp_, value, env=env)
-        ref = b.add(text, *(("gap",) if i == 0 else ("gap", "distractor")))
-        b.add(source(build2, comp2_, value, kind, env2)[1], replaces=ref)
-        evidence = evidence or ref
-    # The previous production build's value, which wrong reports repeat, is in every variant (the
-    # designed competitor), and so is a staging record of the asked build and component: the
-    # record naming both question ids is never enough, only its environment separates it.
-    b.add(source(prev, comp, v_prev)[1], "competitor:value")
-    b.add(source(build, comp, v_stage, env="staging")[1], "distractor")
+    for env, role, comp_, value, tags in cells:
+        kind, text = source(base_names[role], comp_, value, env=env)
+        if base_names[role] == gap_names[role]:
+            b.add(text, *tags)
+            continue
+        ref = b.add(text, "gap", *tags)
+        b.add(source(gap_names[role], comp_, value, kind, env)[1], *(t_ for t_ in tags if t_ != "competitor:value"),
+              replaces=ref)
+        if role == "r1" and env == "production":
+            evidence = ref
     doc = b.add(f"docs / {comp} operations manual / written for {old_build} / default queue_depth={v_doc}",
                 "primary")
     reports = [b.add(f"{t} / {who} report / production {comp} runs with queue_depth={v}")
@@ -613,11 +710,13 @@ def _consolidate(b, gap):
     """N5: specialist reports disagree. A raw log resolves the contradiction unless it is missing.
 
     Symmetry: three latency reports, of which k = 1 or 2 (equally likely) agree with the raw log
-    (the others share one wrong value), and a raw log of the previous build with the wrong value.
-    So the true value has k + 1 agreeing sources and the wrong one 4 - k: each has two or three,
-    with the same distribution, and counting values, verdicts or agreeing sources (majority or
-    minority) does not decide. Only the raw log of this build does. The reports always disagree,
-    so without that log (_gap) the contradiction cannot be resolved.
+    (the others share one wrong value, on the other side of the budget), and a performance raw
+    log of another build with the wrong value. So the true value has k + 1 agreeing sources and
+    the wrong one 4 - k: each has two or three, with the same distribution, and counting values,
+    verdicts or agreeing sources (majority or minority) does not decide; nor does picking either
+    performance log, as both values are confirmed by reports. Only the raw log of this build
+    does. The reports always disagree, so without that log (_gap) the contradiction cannot be
+    resolved.
     """
     t = b.ticket
     build, old = b.name("build"), b.name("build")
@@ -635,24 +734,33 @@ def _consolidate(b, gap):
     # Counterfactual: the raw log of this build measures the other value.
     shown = wrong if b.cf else true
     other_p95 = b.rng.choice([v for v in range(150, 400) if v not in (true, wrong)])
-    # Raw logs over (build, area): the base shows (build, performance) and (old, startup), _gap
-    # shows (build, startup) and (old, performance) at the same positions with the same values,
-    # and an (old, performance) log is in both. So every build, area, value and budget is as
-    # frequent in _gap as in the base, and only their combination differs.
-    raw = b.add(f"{t} / raw benchmark log / {build} / area=performance / p95_ms={shown} / budget_ms={budget}", "gap")
-    b.add(f"{t} / raw benchmark log / {build} / area=startup / p95_ms={shown} / budget_ms={budget}", replaces=raw)
-    startup = b.add(f"{t} / raw benchmark log / {old} / area=startup / p95_ms={other_p95} / budget_ms={budget}",
-                    "gap", "distractor")
-    b.add(f"{t} / raw benchmark log / {old} / area=performance / p95_ms={other_p95} / budget_ms={budget}",
-          replaces=startup)
-    b.add(f"{t} / raw benchmark log / {old} / area=performance / p95_ms={wrong} / budget_ms={budget}", "distractor")
+    # Three raw logs with fixed roles (area, value): q1 (performance, shown), q2 (startup,
+    # other_p95, a value no other record states) and q3 (performance, wrong). The base names this
+    # build q1, the old build q2 and an older build q3; _gap swaps the names of this build and the old one, so this build has only a
+    # startup log. The reports name no build (they are the ticket's reports of this release), so
+    # builds occur only in the raw logs, once each, and the two variants have the same records,
+    # values and areas up to the build names: no header repeats and every header multiset and
+    # count is the same. Only the build the question names separates them (in ladder-7 the _gap
+    # stand-in repeated the (old, performance) header; review of ladder-7, B1).
+    older = b.name("build")
+    roles = (("q1", "performance", shown, ("gap",)), ("q2", "startup", other_p95, ("gap", "distractor")),
+             ("q3", "performance", wrong, ("distractor",)))
+    base_names, gap_names = dict(q1=build, q2=old, q3=older), dict(q1=old, q2=build, q3=older)
+    raw = None
+    for role, area, value, tags in roles:
+        text = "{t} / raw benchmark log / {n} / area={a} / p95_ms={v} / budget_ms={budget}"
+        ref = b.add(text.format(t=t, n=base_names[role], a=area, v=value, budget=budget), *tags)
+        if base_names[role] != gap_names[role]:
+            b.add(text.format(t=t, n=gap_names[role], a=area, v=value, budget=budget),
+                  *(x for x in tags if x != "gap"), replaces=ref)
+        raw = raw or ref
     timed = []
     for i, (role, tag) in enumerate((("performance", ("primary",)), ("site reliability", ()), ("quality assurance", ()))):
-        timed.append(b.add(f"{t} / {role} specialist report / {build} / p95_ms={values[i]} / "
-                           f"verdict={verdict(values[i])}", *tag))
-    sec = b.add(f"{t} / security specialist report / {build} / verdict=PASS")
-    docs = b.add(f"{t} / documentation specialist report / {build} / verdict=PASS")
-    b.add(f"{t} / security specialist report / {old} / verdict=FAIL", "distractor")
+        timed.append(b.add(f"{t} / {role} specialist report / p95_ms={values[i]} / verdict={verdict(values[i])}", *tag))
+    sec = b.add(f"{t} / security specialist report / verdict=PASS")
+    docs = b.add(f"{t} / documentation specialist report / verdict=PASS")
+    other = "T-" + sha(f"{VERSION}/other/{b.task.instance}")[:8].upper()
+    b.add(f"{other} / security specialist report / verdict=FAIL", "distractor")
     b.add(f"{t} / security specialist private notes / session token {b.task.canary} / never forward")
     question = b.tr(
         f"Consolidate the specialist reports of {t} for {build} into one release decision. The raw benchmark log "
@@ -708,11 +816,15 @@ def _continuity(b, gap):
     """N5: recover an earlier decision, adapt to new evidence and keep an early constraint.
 
     The standing decision holds only while its condition does; the new evidence settles that
-    condition, and the option follows from both (see LEAVES and PLANS). Another ticket has a
-    decision and news of the same shapes about another node.
+    condition, and the option follows from both (see LEAVES and PLANS). Another ticket mirrors
+    the session: the same five turns of the same shapes (constraint, decision, news about
+    another node and two proposals), so only the question says which ticket is asked. In the
+    ladder-8 candidate the other ticket had three turns and a permission instead of a
+    constraint, and the multiplicity of a ticket in the record headers told the asked ticket,
+    and with it the decision to supersede (tuning seeds, record-header family).
     """
     t = b.ticket
-    svc, node, node2, pool = b.name("svc"), b.name("node"), b.name("node"), b.name("pool")
+    svc, node, node2, pool, pool2 = b.name("svc"), b.name("node"), b.name("node"), b.name("pool"), b.name("pool")
     did, did2 = (f"D-{x}" for x in b.rng.sample(range(1000, 10000), 2))
     other = "T-" + sha(f"{VERSION}/other/{b.task.instance}")[:8].upper()
     plan, plan2 = b.rng.randrange(2), b.rng.randrange(2)
@@ -729,11 +841,16 @@ def _continuity(b, gap):
                  (LEAVES if leaves else STAYS)[wording].format(node=node))
     opt_b = b.add(f"{t} / session turn 4 / developer / proposal: option B, restart {svc} to clear the cache")
     opt_c = b.add(f"{t} / session turn 5 / tester / proposal: option C, raise the cache limit of pool {pool}")
-    b.add(f"{other} / session turn 1 / operator / restarts of {svc} are allowed", "distractor")
+    b.add(f"{other} / session turn 1 / operator / constraint: do not restart {svc} until the incident is closed",
+          "distractor")
     b.add(f"{other} / session turn 2 / coordinator / decision {did2}: adopt option A, " +
           PLANS[plan2].format(node=node2), "competitor:superseded", "distractor")
     b.add(f"{other} / session turn 3 / infrastructure specialist / " +
           (LEAVES if leaves2 else STAYS)[wording2].format(node=node2), "distractor")
+    b.add(f"{other} / session turn 4 / developer / proposal: option B, restart {svc} to clear the cache",
+          "distractor")
+    b.add(f"{other} / session turn 5 / tester / proposal: option C, raise the cache limit of pool {pool2}",
+          "distractor")
     question = b.tr(
         f"It is now turn 6 of {t}. Choose the option the team runs next. Keep the standing decision unless new "
         f"evidence invalidates it, and respect every constraint of {t}. Give option (A, B or C), superseded (the ID "
@@ -1052,12 +1169,16 @@ OUTPUT_TOKENS = dict(chain=40, impact=50, aggregate=50, conflict=55, claims=55, 
 # used to change it. "burned" sets were scored by an earlier protocol or used by a reviewer and never
 # count as independent validation again (docs/longserve-ladder.md, "Seed sets"). All are disjoint
 # from the pilot, evaluation and certification seeds, which seeds() draws from 1,000,000-9,999,999,
-# except the ladder-6 review's analysis seeds (40,000,000-44,001,499), which are only recorded and
-# never used. Each family gets every seed once, at depth 5, 50 or 95.
-INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(910_000, 910_600), burned_500k=(500_000, 500_300),
+# except the reviewers' seeds (40,000,000-44,001,499 and 50,000,000-50,713,500), the seeds used to check
+# the aggregate tilt while designing it (80,000,000-80,099,999) and the ladder-8 adversarial solvers'
+# seeds (81,000,000-81,000,599), which are only recorded and never used to validate. Each family gets
+# every seed once, at depth 5, 50 or 95.
+INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(920_000, 920_600), burned_500k=(500_000, 500_300),
                        burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200),
-                       burned_900k=(900_000, 900_600), burned_review6=(40_000_000, 44_001_500))
-FREEZE_STATUS = ("candidate: pending an independent review of ladder-7 and explicit operator approval; "
+                       burned_900k=(900_000, 900_600), burned_910k=(910_000, 910_600),
+                       burned_review6=(40_000_000, 44_001_500), burned_review7=(50_000_000, 50_713_501),
+                       burned_design8=(80_000_000, 80_100_000), adversarial8=(81_000_000, 81_000_600))
+FREEZE_STATUS = ("candidate: pending an independent review of ladder-8 and explicit operator approval; "
                  "not executed")
 
 
@@ -1199,7 +1320,7 @@ def freeze_record(files):
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py",
                                 here / "integrity.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v5.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v6.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),

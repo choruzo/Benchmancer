@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v7-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v8-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -143,7 +143,8 @@ def solve(task, counterfactual=False):
                                 + f"REF {', REF '.join(bad)} do not hold. Check: revert {cm[1]} and rerun {test}.")
     if base == "consolidate":
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
-        reports = find(rows, rf"^{t} / ([\w ]+) specialist report / {build} / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
+        # The ticket's reports are of this release and name no build (ladder-8).
+        reports = find(rows, rf"^{t} / ([\w ]+) specialist report / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
         raw = find(rows, rf"^{t} / raw benchmark log / {build} / area=(performance) / p95_ms=(\d+) / budget_ms=(\d+)$")
         plain = [r for r, m in reports if m[2] is None]
         timed = [(r, m) for r, m in reports if m[2] is not None]

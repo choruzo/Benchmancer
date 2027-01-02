@@ -32,6 +32,7 @@ Passing does not prove that no shortcut exists, and the limit (base rate + 15 po
 control, not a test of significance. A rule over the limit is a generator bug until explained.
 """
 
+import itertools
 import math
 import random
 import re
@@ -116,7 +117,7 @@ def _bucket(x):
 # --- case features ---------------------------------------------------------------------------
 
 FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
-            "length", "negation", "co-occurrence", "magnitude", "id pattern")
+            "length", "negation", "co-occurrence", "magnitude", "id pattern", "record headers", "graph")
 FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
              "kvmax": "frequency", "kvdistinct": "frequency",
@@ -128,7 +129,8 @@ FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "words": "length", "wtype": "length", "fields": "length", "lines": "length",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
-             "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern"}
+             "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern",
+             "hdr": "record headers", "graph": "graph"}
 _IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
 _WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
@@ -283,6 +285,9 @@ def features(case):
             f[f"min:{k}:{min(items)[1]}"] = 1
             ranked = sorted(nums)
             f[f"mid:{k}"] = ranked[len(ranked) // 2]
+    # Record headers and graph shape (ladder-8, see "structural features" below).
+    f.update(_memo("hdr", case)[0])
+    f.update(_memo("graph", case)[0])
     return f
 
 
@@ -295,7 +300,8 @@ def _memo(kind, case, *args):
     key = (kind, id(case), *args)
     if key not in _MEMO:
         fn = dict(features=features, rows=record_rows, candidates=candidates,
-                  twins=lambda c: id_twins(c.records))[kind]
+                  twins=lambda c: id_twins(c.records), hdr=header_structure, graph=graph_structure,
+                  readings=readings, readpred=_reading_predictions)[kind]
         _MEMO[key] = (case, fn(case, *args))
     return _MEMO[key][1]
 
@@ -540,6 +546,10 @@ def _record_extra(case, i, pi, qids, qtok, n):
         f["adjpos"] = abs(i - pi) / max(n - 1, 1)
     for tok in set(tokens(text)):
         f[f"tok:{tok}"] = 1
+    f.update(_memo("hdr", case)[1][i])
+    subject = _header_ids(text)[:1]
+    if subject:
+        f.update(_memo("graph", case)[1].get(subject[0], {}))
     return f
 
 
@@ -655,6 +665,10 @@ def candidates(case, key, like=None):
         f["qid"] = max(len(set(_IDS.findall(case.records[i])) & qids) for i in ix)
         f["fields"] = max(len(case.records[i].split(" / ")) for i in ix)
         f["lines"] = max(case.records[i].count("\n") + 1 for i in ix)
+        hper = _memo("hdr", case)[1]
+        for k in {k for i in ix for k in hper[i]}:
+            f[k] = min(hper[i].get(k, 0) for i in ix)
+        f.update(_memo("graph", case)[1].get(c, {}))
         for i in ix:
             f[f"type:{types[i]}"] = 1
             for tok in set(tokens(case.records[i])):
@@ -674,7 +688,8 @@ VALUE_FAMILY = {"mag": "magnitude", "freq": "frequency", "freqrank": "frequency"
                 "inpos": "position/order", "adjpos": "position/order", "words": "length", "fields": "length",
                 "lines": "length", "neg": "negation", "ntypes": "source types", "type": "source types",
                 "qshare": "question overlap", "qid": "question overlap", "tok": "lexical", "unique": "co-occurrence",
-                "twin": "id pattern", "twinmin": "id pattern"}
+                "twin": "id pattern", "twinmin": "id pattern", "hdr": "record headers", "hdrid": "record headers",
+                "hdrfield": "record headers", "hdrpair": "record headers", "g": "graph"}
 
 
 def value_family(name):
@@ -812,6 +827,342 @@ def _list_predictor(tuning, key, learner, question=False):
 LIST_LEARNERS = ("stump", "logistic")
 
 
+# --- structural features (ladder-8) ----------------------------------------------------------
+# Review of ladder-7: hand-written rules kept finding shortcuts that no surface family measured: a
+# record header duplicated only in the control (B1), a build that appears once among production
+# records (I1), naive aggregation readings (B2) and the longest path of an unrelated dependency
+# chain (I2). These families enumerate each kind systematically instead of one rule at a time.
+#
+# Record headers: a header's columns are its words, field by field ("1.0" is the first word of
+# the second " / " field). Records of one type and column count form a group; for every
+# projection of the group's varying columns onto one or two of them (and onto all of them), the
+# multiset of projected tuples gives how many tuples appear twice or more and the largest
+# multiplicity. Across every header: how many identifiers of each kind appear once, twice or
+# more, and the same for id-bearing fields and for (preceding word, identifier) pairs.
+#
+# Graph: an edge goes from a header's first identifier (its subject; tickets excluded) to every
+# other identifier of the header, labelled by up to two words before it ("runtime deps",
+# "uses profile", "owner"). Per label and over all labels ("*"): component sizes, the longest
+# path of every component, degree sequences and the depth profile, each sorted so that no
+# question is needed to read them.
+#
+# Aggregation readings: records with one subject identifier and one key=number field, some of
+# which are corrections ("supersedes the <type> of <id>"), are read every naive way: every
+# non-empty set of record types, each correction ignored, added, replacing the record it names
+# or replacing every value of its subject, a per-subject reduction (min, max, first, last, sum,
+# mean) and a selection (argmax, argmin). Each reading predicts the total, the selected subject
+# and the records used; reading_rows fits the best one on the tuning cases.
+
+_HDR_SUBSETS = 2
+
+
+def _header_cols(text):
+    fields = text.split("\n", 1)[0].split(" / ")
+    return [(f"{j}.{k}", w) for j, f in enumerate(fields) for k, w in enumerate(f.split())]
+
+
+def _header_groups(case):
+    """{group name: [(record index, {column: value})]} over the case's records."""
+    groups = defaultdict(list)
+    for i, text in enumerate(case.records):
+        cols = _header_cols(text)
+        groups[f"{source_type(text)}#{len(cols)}"].append((i, dict(cols)))
+    return groups
+
+
+def _projections(members):
+    """[(projection name, columns)] over the columns that vary within a group."""
+    names = list(members[0][1])
+    varying = [c for c in names if len({m[c] for _, m in members}) > 1]
+    out = [("all", tuple(names))]
+    for r in range(1, min(_HDR_SUBSETS, len(varying)) + 1):
+        out += [("+".join(cols), cols) for cols in itertools.combinations(varying, r)]
+    return out
+
+
+def _header_ids(text):
+    return [x for x in _IDS.findall(text.split("\n", 1)[0]) if not x.startswith("T-")]
+
+
+def _id_contexts(case):
+    """Per record: (ids, id-bearing fields, (preceding word, id) pairs) of its header."""
+    out = []
+    for text in case.records:
+        fields = text.split("\n", 1)[0].split(" / ")
+        ids = _header_ids(text)
+        idfields = [f for f in fields if _IDS.search(f)]
+        pairs = []
+        for f in fields:
+            words = f.split()
+            pairs += [(words[k - 1] if k else "^", w) for k, w in enumerate(words) if _IDS.fullmatch(w.strip(",:"))]
+        out.append((ids, idfields, pairs))
+    return out
+
+
+def header_structure(case):
+    """(case features, per-record features) of the record-header family."""
+    f = Counter()
+    per = [dict() for _ in case.records]
+    for name, members in _header_groups(case).items():
+        if len(members) < 2:
+            continue
+        for pname, cols in _projections(members):
+            tuples = Counter(tuple(m[c] for c in cols) for _, m in members)
+            dup = sum(1 for v in tuples.values() if v > 1)
+            if dup:
+                f[f"hdr:{name}:{pname}:dup"] = dup
+                f[f"hdr:{name}:{pname}:max"] = max(tuples.values())
+            for i, m in members:
+                per[i][f"hdr:{pname}"] = tuples[tuple(m[c] for c in cols)]
+    ctx = _id_contexts(case)
+    idmult = Counter(x for ids, _, _ in ctx for x in set(ids))
+    fieldmult = Counter(x for _, fs, _ in ctx for x in set(fs))
+    pairmult = Counter(x for _, _, ps in ctx for x in set(ps))
+    for x, v in idmult.items():
+        f[f"hdr:*:{shape(x) or '<id>'}:{min(v, 3)}"] += 1
+    for name, mult in (("field", fieldmult), ("pair", pairmult)):
+        f[f"hdr:*:{name}:dup"] = sum(1 for v in mult.values() if v > 1)
+        f[f"hdr:*:{name}:max"] = max(mult.values(), default=0)
+    for i, (ids, fs, ps) in enumerate(ctx):
+        for x in ids:
+            k = f"hdrid:{shape(x) or '<id>'}"
+            per[i][k] = min(per[i].get(k, 99), idmult[x])
+        per[i]["hdrfield"] = max((fieldmult[x] for x in fs), default=0)
+        per[i]["hdrpair"] = max((pairmult[x] for x in ps), default=0)
+    return f, per
+
+
+def graph_edges(case):
+    """[(subject, label, target, record index)] read from the record headers."""
+    edges = []
+    for i, text in enumerate(case.records):
+        ids = _header_ids(text)
+        if len(ids) < 2:
+            continue
+        subject = ids[0]
+        for fld in text.split("\n", 1)[0].split(" / "):
+            for m in _IDS.finditer(fld):
+                x = m.group(0)
+                if x == subject or x.startswith("T-"):
+                    continue
+                words = re.findall(r"[A-Za-z][A-Za-z_-]*", _IDS.sub(" ", fld[:m.start()]))
+                edges.append((subject, " ".join(words[-2:]).lower() or "-", x, i))
+    return edges
+
+
+def _longest_from(node, out, cap=2000):
+    """Longest simple path (in edges) starting at node."""
+    best, budget = 0, [cap]
+
+    def walk(n, seen, d):
+        nonlocal best
+        best = max(best, d)
+        budget[0] -= 1
+        if budget[0] <= 0:
+            return
+        for m in out.get(n, ()):
+            if m not in seen:
+                walk(m, seen | {m}, d + 1)
+    walk(node, {node}, 0)
+    return best
+
+
+def _graph_shape(edges):
+    """Per node: (in, out, longest path from it, longest path into it, component id); per
+    component: (size, longest path)."""
+    out, inn, nodes = defaultdict(set), defaultdict(set), set()
+    for a, _, b, _ in edges:
+        out[a].add(b)
+        inn[b].add(a)
+        nodes |= {a, b}
+    comp, comps = {}, []
+    for n in sorted(nodes):
+        if n in comp:
+            continue
+        stack, members = [n], set()
+        while stack:
+            x = stack.pop()
+            if x in members:
+                continue
+            members.add(x)
+            stack += list(out[x] | inn[x])
+        for x in members:
+            comp[x] = len(comps)
+        comps.append(members)
+    down = {n: _longest_from(n, out) for n in nodes}
+    up = {n: _longest_from(n, inn) for n in nodes}
+    node = {n: (len(inn[n]), len(out[n]), down[n], up[n], comp[n]) for n in nodes}
+    cinfo = [(len(m), max(down[x] for x in m)) for m in comps]
+    return node, cinfo
+
+
+def graph_structure(case):
+    """(case features, {node: features}) of the graph family."""
+    edges = graph_edges(case)
+    f, per = Counter(), defaultdict(dict)
+    if not edges:
+        return f, per
+    labels = sorted({lab for _, lab, _, _ in edges})
+    for lab in [*labels, "*"]:
+        node, cinfo = _graph_shape([e for e in edges if lab == "*" or e[1] == lab])
+        key = f"graph:{lab}"
+        f[f"{key}:ncomp"] = len(cinfo)
+        for j, v in enumerate(sorted((s for s, _ in cinfo), reverse=True)[:5]):
+            f[f"{key}:comp:{j}"] = v
+        for j, v in enumerate(sorted((p for _, p in cinfo), reverse=True)[:5]):
+            f[f"{key}:path:{j}"] = v
+        for j, v in enumerate(sorted((x[1] for x in node.values()), reverse=True)[:5]):
+            f[f"{key}:out:{j}"] = v
+        for j, v in enumerate(sorted((x[0] for x in node.values()), reverse=True)[:5]):
+            f[f"{key}:in:{j}"] = v
+        f[f"{key}:sources"] = sum(1 for x in node.values() if x[0] == 0)
+        f[f"{key}:sinks"] = sum(1 for x in node.values() if x[1] == 0)
+        for x in node.values():
+            f[f"{key}:depth:{x[2]}"] += 1
+        for n, (i, o, d, u, c) in node.items():
+            size, path = cinfo[c]
+            per[n].update({f"g:{lab}:in": i, f"g:{lab}:out": o, f"g:{lab}:down": d, f"g:{lab}:up": u,
+                           f"g:{lab}:comp": size, f"g:{lab}:comppath": path})
+    return f, per
+
+
+_SUPERSEDES = re.compile(r"supersedes the (.+?) of (" + _IDS.pattern + ")")
+
+
+def _aggregation_records(case):
+    """[(index, ticket, type, subject, value, corrects)] or None when the case has no such records."""
+    out, keys = [], Counter()
+    for i, text in enumerate(case.records):
+        header = text.split("\n", 1)[0]
+        nums = _VALUE.findall(header)
+        ids = _header_ids(header)
+        if len(nums) != 1 or not ids:
+            continue
+        keys[nums[0][0]] += 1
+        m = _SUPERSEDES.search(header)
+        ticket = next(iter(re.findall(r"T-[0-9A-F]{8}", header)), "")
+        out.append((i, ticket, source_type(text), ids[0], int(nums[0][1]), (m[1], m[2]) if m else None, nums[0][0]))
+    if not keys or keys.most_common(1)[0][1] < 4:
+        return None
+    key = keys.most_common(1)[0][0]
+    out = [r[:6] for r in out if r[6] == key]
+    return out if any(r[5] for r in out) else None
+
+
+REDUCTIONS = ("min", "max", "first", "last", "sum", "mean")
+
+
+def readings(case):
+    """{reading: (total, {selection: [tied subjects]}, used REFs)} over every naive reading."""
+    recs = _aggregation_records(case)
+    if not recs:
+        return {}
+    qtickets = set(re.findall(r"T-[0-9A-F]{8}", case.question))
+    plain = [r for r in recs if not r[5]]
+    fixes = sorted((r for r in recs if r[5]), key=lambda r: (r[5][0], r[0]))   # by the type they supersede
+    types = sorted({r[2] for r in plain})
+    scopes = ["all"] + (["ticket"] if len({r[1] for r in recs}) > 1 and qtickets else [])
+    out = {}
+    for scope in scopes:
+        inscope = (lambda r: True) if scope == "all" else (lambda r: r[1] in qtickets)
+        for k in range(1, len(types) + 1):
+            for chosen in itertools.combinations(types, k):
+                base = [r for r in plain if r[2] in chosen and inscope(r)]
+                for choices in itertools.product(("ignore", "add", "named", "node"), repeat=len(fixes)):
+                    vals = [(r[0], r[3], r[4]) for r in base]
+                    for fix, how in zip(fixes, choices):
+                        if how == "ignore" or not inscope(fix):
+                            continue
+                        if how == "named":
+                            vals = [v for v in vals
+                                    if not (source_type(case.records[v[0]]) == fix[5][0] and v[1] == fix[5][1])]
+                        elif how == "node":
+                            vals = [v for v in vals if v[1] != fix[3]]
+                        vals.append((fix[0], fix[3], fix[4]))
+                    vals.sort()
+                    by = defaultdict(list)
+                    for i, s, v in vals:
+                        by[s].append((i, v))
+                    if not by:
+                        continue
+                    for red in REDUCTIONS:
+                        reduced, used = {}, []
+                        for s, items in by.items():
+                            vs = [v for _, v in items]
+                            if red in ("sum", "mean"):
+                                reduced[s] = sum(vs) / (len(vs) if red == "mean" else 1)
+                                used += [i for i, _ in items]
+                            else:
+                                pick = dict(min=min, max=max)[red](items, key=lambda t: t[1]) if red in ("min", "max") \
+                                    else items[0 if red == "first" else -1]
+                                reduced[s] = pick[1]
+                                used.append(pick[0])
+                        total = sum(reduced.values())
+                        hi, lo = max(reduced.values()), min(reduced.values())
+                        fixed = ",".join(f"{fx[5][0]} fix {how}" for fx, how in zip(fixes, choices)) or "-"
+                        name = f"{scope} / {'+'.join(chosen)} / {fixed} / {red}"
+                        out[name] = (str(int(total)) if float(total).is_integer() else f"{total:.1f}",
+                                     dict(argmax=sorted(s for s, v in reduced.items() if v == hi),
+                                          argmin=sorted(s for s, v in reduced.items() if v == lo)),
+                                     ",".join(sorted({case.refs[i] for i in used}, key=int)) if case.refs else "")
+    return out
+
+
+def _reading_predictions(case):
+    """{(reading, output): [tied predictions]} with outputs total, argmax, argmin and refs."""
+    out = {}
+    for name, (total, sel, used) in _memo("readings", case).items():
+        out[(name, "total")] = [total]
+        out[(name, "argmax")] = sel["argmax"]
+        out[(name, "argmin")] = sel["argmin"]
+        out[(name, "refs")] = [used]
+    return out
+
+
+def reading_rows(tuning, reserved):
+    """Rows of the aggregation-reading family for every field some reading predicts. The
+    reading is chosen on the tuning cases; readings exact on every tuning case are the intended
+    reading up to equivalence (e.g. how a correction of a filtered-out record is handled) and are
+    reported as a sanity row instead. A second row gives the best reading on the scored cases
+    themselves (post hoc, so biased upward)."""
+    if not reserved or not _memo("readings", reserved[0]):
+        return []
+    group = reserved[0].group
+    out = []
+    for key, kind in reserved[0].kinds.items():
+        if kind not in ("fact", "computed", "refs"):
+            continue
+
+        def score(cases, rk):
+            tot = 0.0
+            for c in cases:
+                preds = _memo("readpred", c).get(rk, [])
+                tot += (sum(p == c.expected[key] for p in preds) / len(preds)) if preds else 0.0
+            return tot / len(cases)
+
+        names = sorted({rk for c in tuning for rk in _memo("readpred", c)})
+        fitted = [(score(tuning, rk), rk) for rk in names]
+        if not fitted or max(s for s, _ in fitted) == 0:
+            continue
+        intended = [rk for s, rk in fitted if s >= 1.0]
+        naive = [(s, rk) for s, rk in fitted if s < 1.0]
+        base = 0.5
+        field = key
+        if intended:
+            out.append(Row(group, field, "aggregation readings: sanity (intended reading up to equivalence)",
+                           score(reserved, intended[0]), 1.0, None, len(reserved),
+                           f"{len(intended)} equivalent: {' | '.join(map(str, intended[:3]))}"))
+        if not naive:
+            continue
+        s_fit, rk = max(naive, key=lambda t: (t[0], str(t[1])))
+        out.append(Row(group, field, "aggregation readings: best naive reading on the tuning cases",
+                       score(reserved, rk), base, None, len(reserved), f"{rk[0]} -> {rk[1]} (tuning {s_fit:.2f})"))
+        post = max((score(reserved, r), r) for _, r in naive)
+        out.append(Row(group, field, f"aggregation readings: best of {len(naive)} naive (reading, output) pairs, "
+                       "post hoc", post[0], base, None, len(reserved), f"{post[1][0]} -> {post[1][1]}"))
+    return out
+
+
 # --- reporting -------------------------------------------------------------------------------
 
 def wilson(k, n, z=1.959963984540054):
@@ -832,7 +1183,7 @@ class Row:
     rule: str
     score: float
     base: float
-    chance: float
+    chance: float           # None where no chance level is defined (exact REF lists, full answers)
     n: int
     detail: str = ""
 
@@ -972,7 +1323,7 @@ def _list_rows(group, key, tuning, reserved):
     for learner in LIST_LEARNERS:
         fn, desc = _list_predictor(tuning, key, learner)
         score = sum(fn(c) == y for c, y in zip(reserved, truth)) / len(truth)
-        out.append(Row(group, key, f"learned: per-record {learner}, exact list", score, base, 0.0, len(truth), desc))
+        out.append(Row(group, key, f"learned: per-record {learner}, exact list", score, base, None, len(truth), desc))
     return out
 
 
@@ -1008,6 +1359,8 @@ def audit(tuning, reserved, label_keys=None, max_labels=6, lists=True):
         test = [c for c in (_memo("candidates", x, key) for x in reserved) if c]
         if len(test) >= max(10, len(reserved) // 4) and train:
             out += _value_rows(group, key, train, test)
+    if label_keys is None:
+        out += reading_rows(tuning, reserved)
     return out
 
 
@@ -1149,9 +1502,9 @@ def full_answer(tuning, reserved, assess, group=None, field_bases=None, question
     n = len(reserved)
     tag = f"{QUESTION}: " if question else ""
     return [Row(group, "full answer", f"{tag}correct, best predictor per field", sum(c for c, _ in graded) / n,
-                base, 0.0, n, detail),
+                base, None, n, detail),
             Row(group, "full answer", f"{tag}correct and grounded, best predictor per field",
-                sum(c and g for c, g in graded) / n, base, 0.0, n, detail)]
+                sum(c and g for c, g in graded) / n, base, None, n, detail)]
 
 
 def pair_diff(a, b):
@@ -1183,6 +1536,7 @@ def table(rows):
     lines = ["| Group | Field | Rule | Score | 95% CI | Base | Chance | n |", "|---|---|---|---|---|---|---|---|"]
     for r in rows:
         lo, hi = r.interval
+        chance = "n/a" if r.chance is None else f"{r.chance:.2f}"
         lines.append(f"| `{r.group}` | {r.field} | {r.rule} | {r.score:.2f} | {lo:.2f}-{hi:.2f} | {r.base:.2f} | "
-                     f"{r.chance:.2f} | {r.n} |")
+                     f"{chance} | {r.n} |")
     return "\n".join(lines)
