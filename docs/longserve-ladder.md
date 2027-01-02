@@ -543,6 +543,8 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   no `long*.py` change since `715c233`).
   That change updated the `longcases.py` and `longdiag.py` digests, but not
   `Renderer._render` or the helpers the ladder reuses, so no ladder prompt changed.
+  It was rechecked unchanged after merging `main` at `893b5ad` (#34, #35, #36), which changes
+  no `long*.py` file.
 - Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
   verified with the module set in the LS-02 freeze record. This PR does not change either.
 - The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only
