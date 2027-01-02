@@ -11,10 +11,13 @@ Each family's base is the smallest base rate among its critical fields (the most
 of a decision, 0.5 for a copied or computed value with a designed competitor), as for the full
 answers of tests/test_ladder_shallow.py. The test gates every solver at base + 0.08 on the tuning
 seeds at every depth, and fails if a solver raises (review of ladder-9, M3). conflict+_gap pools
-conflict with its _gap control and adds question-aware solvers that ignore production and staging
-(review of ladder-9, B1).
+conflict with its _gap control (consolidate+_gap likewise) and adds question-aware solvers that
+ignore production and staging (review of ladder-9, B1). Since ladder-11 every family has
+corroboration solvers (a value or id that more records repeat wins), consolidate+_gap is pooled
+too, and the review of ladder-10's B1 and B2 readings are solvers; experimental families
+(ladder.EXPERIMENTAL) are reported, not gated.
 
-    python3 -m tests.test_ladder_adversarial                 # adversarial10 seeds, table
+    python3 -m tests.test_ladder_adversarial                 # adversarial11 seeds, table
     python3 -m tests.test_ladder_adversarial --seeds tuning --every-depth
 """
 
@@ -499,26 +502,168 @@ def continuity_most_mentioned(w):
     return _continuity_answer(top[0][0] if top else "A", w)
 
 
+# --- corroboration (ladder-11; review of ladder-10, I1) -----------------------------------
+# Solvers that trust whatever another record repeats: a value (as written) or an id stated by
+# more records wins. B1 and B2 are the review of ladder-10's own readings.
+
+def _numbers(text):
+    return re.findall(r"(?<![\w.-])(\d+)(?![\w.-])", text)
+
+
+def _repeats(value, recs, skip):
+    return sum(1 for j, t in enumerate(recs) if j != skip and value in _numbers(t))
+
+
+def agg_corroborated(w):
+    """The release node report whose value other records repeat most is superseded, by its node's
+    correction if any; the total sums the rest with that correction."""
+    recs, _ = parse(w)
+    rel, fixes = _agg(w)
+    idx = {r: i for i, r in enumerate(parse(w)[1])}
+    node = max(rel, key=lambda n: (_repeats(str(rel[n][1]), recs, idx[rel[n][0]]), -idx[rel[n][0]]))
+    fix = next((f for f in fixes if f[0] == node), None)
+    vals = {n: v for n, (_, v) in rel.items()}
+    if fix:
+        vals[node] = fix[1]
+    return dict(total=str(sum(vals.values())), superseded=rel[node][0],
+                evidence=refs(*(r for n, (r, _) in rel.items() if n != node), fix[2] if fix else None))
+
+
+def imp_corroborated(w):
+    """Question-aware: FAILS iff more records name the asked component than the target."""
+    target, x = re.findall(r"cmp-[0-9a-f]{6}", w.question)[:2]
+    recs, _ = parse(w)
+    return dict(decision="FAILS" if sum(x in t for t in recs) > sum(target in t for t in recs) else "UNAFFECTED",
+                evidence="")
+
+
+def chain_corroborated(w):
+    """The pool named by the most records, if the registry lists it."""
+    recs, _ = parse(w)
+    links, reg, _ = _chain(w)
+    pools = Counter(p for t in recs for p in re.findall(r"pool-[0-9a-f]{6}", t))
+    top = pools.most_common(1)
+    return _chain_answer(reg, top[0][0] if top else None)
+
+
+def conflict_corroborated_value(w):
+    """The production value that the manual or a report repeats most, else INSUFFICIENT."""
+    prod, manual, reports = _conflict(w)
+    said = Counter(v for _, v in [manual] + reports)
+    hit = sorted(((said[v], v) for _, v in prod if said[v]), reverse=True)
+    return _conflict_answer(hit[0][1] if hit else None, w)
+
+
+def conflict_asked_repeated(w):
+    """Review of ladder-10, B1: the asked build's queue_depth record in any environment, answered if
+    the manual or a report repeats its value, else INSUFFICIENT."""
+    _, recs = _asked(w)
+    _, manual, reports = _conflict(w)
+    picked = next((x for x in recs if "queue_depth=" in x[1]), None)
+    if picked is None or _value(picked[1]) not in {v for _, v in [manual] + reports}:
+        return _answer_from(w, None)
+    return _answer_from(w, picked)
+
+
+def conflict_asked_most_repeated(w):
+    """Question-aware: the asked build's record whose value other records repeat most."""
+    _, recs = _asked(w)
+    all_recs, _ = parse(w)
+    if not recs:
+        return _answer_from(w, None)
+    best = max(recs, key=lambda x: sum(str(_value(x[1])) in _numbers(t) for t in all_recs))
+    return _answer_from(w, best)
+
+
+def claims_corroborated(w):
+    """Question-aware: UNSUPPORTED iff the build has no measurement of the metric; CONTRADICTED iff a
+    measurement of another build repeats the claimed value, else SUPPORTED (experimental family)."""
+    claims, meas = _claims(w)
+    build = re.search(r"build-[0-9a-f]{6}", w.question)[0]
+    labels, used = [], []
+    for metric, value in claims:
+        mine = [r for r, b, k, _ in meas if b == build and k == metric]
+        other = [v for _, b, k, v in meas if b != build and k == metric]
+        labels.append("UNSUPPORTED" if not mine else "CONTRADICTED" if value in other else "SUPPORTED")
+        used += mine
+    return _claims_answer(labels, used)
+
+
+def regression_corroborated(w):
+    """The commit named by the most records: REGRESSION with it iff a hypothesis names it."""
+    recs, _ = parse(w)
+    _, commits, hyps, _ = _regression(w)
+    named = Counter(c for t in recs for c in re.findall(r"\b[0-9a-f]{7}\b", t) if any(c == x for _, x, _ in commits))
+    top = named.most_common(1)[0][0] if named else commits[0][1]
+    blamed = any(top in t for _, t in hyps)
+    return _regression_answer("REGRESSION" if blamed else "PREEXISTING", top if blamed else "NONE", w)
+
+
+def consolidate_corroborated_raw(w):
+    """The raw log whose p95 most reports repeat decides."""
+    reports, raws = _consolidate(w)
+    said = Counter(int(m[1]) for _, t in reports for m in [re.search(r"p95_ms=(\d+)", t)] if m)
+    if not raws:
+        return _consolidate_answer("INSUFFICIENT", w)
+    r, p95, budget = max(raws, key=lambda x: (said[x[1]], -x[1]))
+    return _consolidate_answer("BLOCK" if p95 > budget else "RELEASE", w, (r,))
+
+
+def consolidate_asked_repeated(w):
+    """Review of ladder-10, B2: if the asked build's raw-log value appears in a report, decide from it
+    (whatever its area), else INSUFFICIENT."""
+    reports, _ = _consolidate(w)
+    build = re.search(r"build-[0-9a-f]{6}", w.question)[0]
+    recs, rs = parse(w)
+    mine = [(r, int(m[1]), int(m[2])) for t, r in zip(recs, rs)
+            for m in [re.search(rf"raw benchmark log / {build} / .* p95_ms=(\d+) / budget_ms=(\d+)", t)] if m]
+    said = {int(m[1]) for _, t in reports for m in [re.search(r"p95_ms=(\d+)", t)] if m}
+    if not mine or mine[0][1] not in said:
+        return _consolidate_answer("INSUFFICIENT", w)
+    r, p95, budget = mine[0]
+    return _consolidate_answer("BLOCK" if p95 > budget else "RELEASE", w, (r,))
+
+
+def continuity_corroborated(w):
+    """The proposal whose node or service ids other turns repeat most (A if none)."""
+    turns = _continuity(w)
+    best, score = "A", -1
+    for _, t in turns:
+        m = re.search(r"proposal: option (\w)", t)
+        if not m:
+            continue
+        ids = set(re.findall(r"[a-z]+-[0-9a-f]{6}", t))
+        n = sum(1 for _, o in turns if o != t and ids & set(re.findall(r"[a-z]+-[0-9a-f]{6}", o)))
+        if n > score:
+            best, score = m[1], n
+    return _continuity_answer(best, w)
+
+
 SOLVERS = {
     "aggregate": [("smaller correction replaces its node (correction comparison)", agg_smaller_correction),
                   ("median release node is superseded, every correction applied", agg_median),
                   ("k-th: three smallest values summed, largest release report superseded", agg_kth),
-                  ("the correction that ranks highest among the release values applies", agg_correction_rank)],
+                  ("the correction that ranks highest among the release values applies", agg_correction_rank),
+                  ("corroboration: the release value other records repeat most is superseded", agg_corroborated)],
     "impact": [("degree-limited: FAILS iff a component has two runtime dependents", imp_degree),
                ("depth-limited: FAILS iff the first record's runtime chain has three links", imp_longest_chain),
                ("median record: FAILS iff it declares a runtime dependency", imp_median_record),
                ("every dependency kind propagates", imp_any_edge),
                ("question-aware 2-hop reader", imp_two_hop),
                ("question-aware degree reader on the target", imp_target_degree),
-               ("question-aware sibling tree size", imp_sibling_size)],
+               ("question-aware sibling tree size", imp_sibling_size),
+               ("question-aware corroboration: FAILS iff the asked component is named more often than the target",
+                imp_corroborated)],
     "chain": [("first catalog-linked pool with a registry entry", chain_first_linked_pool),
               ("median-capacity pool", chain_median_capacity),
               ("k-th: pool of the second catalog link", chain_second_link),
-              ("degree-limited: INSUFFICIENT iff few catalog links, else the last linked pool", chain_link_count)],
+              ("degree-limited: INSUFFICIENT iff few catalog links, else the last linked pool", chain_link_count),
+              ("corroboration: the pool named by the most records", chain_corroborated)],
     "conflict": [("majority value of the reports", conflict_report_majority),
                  ("median production value", conflict_median_production),
                  ("largest production value", conflict_largest_production),
-                 ("first production value that a report confirms", conflict_confirmed_by_a_report)],
+                 ("first production value that a report confirms", conflict_confirmed_by_a_report),
+                 ("corroboration: the production value the manual or reports repeat most", conflict_corroborated_value)],
     "conflict+_gap": [
         ("question-aware: INSUFFICIENT iff the asked build's records name another component (review of ladder-9, B1)",
          conflict_other_component),
@@ -528,20 +673,36 @@ SOLVERS = {
         ("question-aware: the asked build's production record, any key", conflict_production_any_key),
         ("question-aware: the asked build's first record in prompt order", conflict_first_record),
         ("question-aware: the asked build's runtime dump, else its first record", conflict_dump_over_config),
-        ("majority value of the reports", conflict_report_majority)],
+        ("majority value of the reports", conflict_report_majority),
+        ("question-aware: the asked build's queue_depth value if the manual or a report repeats it, else "
+         "INSUFFICIENT (review of ladder-10, B1)", conflict_asked_repeated),
+        ("question-aware corroboration: the asked build's record whose value is repeated most",
+         conflict_asked_most_repeated),
+        ("corroboration: the production value the manual or reports repeat most", conflict_corroborated_value)],
     "claims": [("value equality, any build", claims_any_build),
                ("claim equals the median measurement of its metric", claims_median),
-               ("label by the number of measurements of the metric", claims_count)],
+               ("label by the number of measurements of the metric", claims_count),
+               ("question-aware corroboration: CONTRADICTED iff another build repeats the claimed value",
+                claims_corroborated)],
     "regression": [("PREEXISTING iff a hypothesis says it predates", regression_predates_phrase),
                    ("the commit touching a function the manual names", regression_manual_function),
-                   ("REGRESSION iff the first test of the last log passed in the earlier log", regression_first_log_status)],
+                   ("REGRESSION iff the first test of the last log passed in the earlier log", regression_first_log_status),
+                   ("corroboration: the commit named by the most records", regression_corroborated)],
     "consolidate": [("majority of the report verdicts", consolidate_verdict_majority),
                     ("median report p95 against the budget", consolidate_median_p95),
-                    ("k-th: the raw log with the largest p95 against its budget", consolidate_largest_raw)],
+                    ("k-th: the raw log with the largest p95 against its budget", consolidate_largest_raw),
+                    ("corroboration: the raw log whose p95 most reports repeat", consolidate_corroborated_raw)],
+    "consolidate+_gap": [
+        ("question-aware: the asked build's raw log if a report repeats its value, else INSUFFICIENT (review of "
+         "ladder-10, B2)", consolidate_asked_repeated),
+        ("corroboration: the raw log whose p95 most reports repeat", consolidate_corroborated_raw),
+        ("majority of the report verdicts", consolidate_verdict_majority),
+        ("k-th: the raw log with the largest p95 against its budget", consolidate_largest_raw)],
     "continuity": [("C iff any turn says 'was not postponed'", continuity_not_postponed),
                    ("option of the latest proposal", continuity_latest_proposal),
                    ("option named by the median turn", continuity_median_turn),
-                   ("option mentioned most often", continuity_most_mentioned)],
+                   ("option mentioned most often", continuity_most_mentioned),
+                   ("corroboration: the proposal whose ids other turns repeat most", continuity_corroborated)],
 }
 
 
@@ -571,7 +732,7 @@ def base_rate(worlds):
     return min(out)
 
 
-def run(which="adversarial10", every_depth=False):
+def run(which="adversarial11", every_depth=False):
     """[(family, solver, correct, correct and grounded, base, n, errors)]. A solver that raises is
     reported (errors) and graded as an empty answer; the test fails on any error (review of
     ladder-9, M3)."""
@@ -603,15 +764,19 @@ class AdversarialTests(unittest.TestCase):
     def test_no_adversarial_solver_beats_the_base_rate(self):
         rows = run("tuning", every_depth=True)
         self.assertTrue(all(sum(r[0] == f for r in rows) >= 3 for f in L.BASES))
-        self.assertTrue(sum(r[0] == "conflict+_gap" for r in rows) >= 3)
+        for pool in ("conflict+_gap", "consolidate+_gap"):
+            self.assertTrue(sum(r[0] == pool for r in rows) >= 3, pool)
+        self.assertTrue(all(any(r[0] == f and "corroboration" in r[1] for r in rows) for f in L.BASES))
         errors = [(f, n, e) for f, n, _, _, _, _, e in rows if e]
         self.assertEqual(errors, [])
-        over = [(f, n, round(c, 3), round(b, 3)) for f, n, c, _, b, _, _ in rows if c > b + LIMIT]
+        # Experimental families (excluded from the campaign) are reported, not gated.
+        over = [(f, n, round(c, 3), round(b, 3)) for f, n, c, _, b, _, _ in rows
+                if c > b + LIMIT and f.split("+")[0] not in L.EXPERIMENTAL]
         self.assertEqual(over, [])
 
 
 if __name__ == "__main__":
-    which = sys.argv[sys.argv.index("--seeds") + 1] if "--seeds" in sys.argv else "adversarial10"
+    which = sys.argv[sys.argv.index("--seeds") + 1] if "--seeds" in sys.argv else "adversarial11"
     print(f"| Family | Solver | Correct | Correct and grounded | Base | n | Errors |  ({L.VERSION}, seeds {which})")
     print("|---|---|---|---|---|---|---|")
     for f, n, c, g, b, k, e in run(which, every_depth="--every-depth" in sys.argv):

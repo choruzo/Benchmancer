@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v8.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v9.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -165,10 +165,10 @@ class JudgeTests(unittest.TestCase):
         # Review of ladder-9, M2: same-vendor names through family_aliases, and families shorter
         # than four letters as whole tokens or camel-case parts.
         for name, families in (("GLM-4-9B-Chat", {"glm"}), ("ChatGLM3-6B", {"glm"}), ("TinyPhi", {"phi"}),
-                               ("MiniGPT4", {"openai"}), ("CodeGeeX4-ALL-9B", {"glm"}), ("Yi-1.5-34B", {"yi"})):
+                               ("MiniGPT4", {"llama"}), ("CodeGeeX4-ALL-9B", {"glm"}), ("Yi-1.5-34B", {"yi"})):
             self.assertLessEqual(families, R.lineage(name), name)
         for judge, evaluated in (("GLM-4-9B-Chat", "ChatGLM3-6B"), ("ChatGLM3-6B", "glm-4-9b"),
-                                 ("TinyPhi", "Phi-3-mini"), ("MiniGPT4", "gpt-4o")):
+                                 ("TinyPhi", "Phi-3-mini"), ("MiniGPT4", "vicuna-13b")):
             self.assertIn("judge model family matches an evaluated model",
                           R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
                                            [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
@@ -179,6 +179,32 @@ class JudgeTests(unittest.TestCase):
         self.assertIn("llama", R.lineage("ollama-7b"))
         self.assertIn("qwen", R.lineage("Marcoroni-7B"))
         self.assertIn("ollama", R.spec()["judge"]["independence_limitation"])
+
+    def test_lineage_aliases_of_the_ladder10_review(self):
+        # Review of ladder-10, M1: MiniGPT4 is llama (not openai); command and aya are cohere,
+        # llava is llama, internvl is internlm and moonshot is kimi, in both directions.
+        self.assertEqual(R.lineage("MiniGPT4"), {"llama"})
+        self.assertNotIn("openai", R.lineage("MiniGPT-4"))
+        pairs = (("MiniGPT4", "vicuna-13b"), ("MiniGPT4", "Llama-3.1-8B"), ("Vicuna-7B-v1.5", "llama-2-7b"),
+                 ("command-r-plus", "cohere-embed"), ("aya-23-8B", "command-r"), ("Aya-Expanse-32B", "cohere"),
+                 ("llava-v1.6-34b", "Llama-3-8B"), ("LLaVA-NeXT", "llama"), ("InternVL2-8B", "internlm2-chat"),
+                 ("internlm2_5-7b", "InternVL2-26B"), ("Kimi-K2", "moonshot-v1-8k"), ("moonshot-v1-32k", "kimi"))
+        for a, b in pairs:
+            for judge, evaluated in ((a, b), (b, a)):
+                self.assertIn("judge model family matches an evaluated model",
+                              R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
+                                               [dict(model_id=evaluated, model_family="also-unrelated")]),
+                              (judge, evaluated))
+        # The reviewer's no-false-positive cases: olmo is not o1, dolphin is not phi, and a
+        # runtime-prefixed qwen id is qwen, not llama.
+        for judge, evaluated in (("OLMo-2-7B", "o1-mini"), ("olmo-7b", "o1"), ("dolphin-2.9", "Phi-3-mini"),
+                                 ("Dolphin-Mistral", "phi-4"), ("ollama/qwen2.5:7b", "Llama-3.1-8B"),
+                                 ("ollama/qwen2.5-7b", "llama-2-7b")):
+            for j, e in ((judge, evaluated), (evaluated, judge)):
+                self.assertNotIn("judge model family matches an evaluated model",
+                                 R.judge_problems(dict(JUDGE, model_id=j, model_family="unrelated"),
+                                                  [dict(model_id=e, model_family="also-unrelated")]), (j, e))
+        self.assertIn("qwen", R.lineage("ollama/qwen2.5:7b"))
 
     def test_records_are_provisional_and_banded(self):
         r = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)

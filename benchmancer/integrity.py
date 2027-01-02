@@ -10,7 +10,10 @@ Interface (standard library only):
   also raw), frequency (how often each token, " / " field and key=word value occurs), question
   overlap (tokens of records that name an id of the question), record counts, source-type
   presence, position/order (including the record a reader can single out by position,
-  ``positional``), length, negation scope, cross-record co-occurrence and magnitude/rank.
+  ``positional``), length, negation scope, cross-record co-occurrence and magnitude/rank, and
+  the structural, traversal, projection and corroboration families (``corroboration_features``:
+  how many other records repeat the values of the records that name the question's ids, as
+  written).
 - ``candidates(case, key, like=None)``: for a copied answer (an id, a number or one REF), every
   token or record of the same shape, with surface features of the same rule families;
   ``record_rows(case)`` gives the same per record, for REF lists.
@@ -24,7 +27,8 @@ Interface (standard library only):
   copied values and exact REF lists), as :class:`Row` with the reserved score, its 95% Wilson
   interval, the base rate and the chance level. ``classify`` does a binary split (a control
   vs its positive cases). ``full_answer`` assembles whole answers from the best predictor of
-  each field and grades them with a caller-supplied ``assess``.
+  each field and grades them with a caller-supplied ``assess``; its base is the smaller of the least
+  predictable field's base and the rate of the most common decision tuple.
 - ``pair_diff(a, b)`` and ``text_diff(a, b)``: what a counterfactual pair changes, in the
   records and in the rendered prompt.
 
@@ -118,7 +122,7 @@ def _bucket(x):
 
 FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
             "length", "negation", "co-occurrence", "magnitude", "id pattern", "record headers", "graph",
-            "traversal", "projection")
+            "traversal", "projection", "corroboration")
 FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
              "kvmax": "frequency", "kvdistinct": "frequency",
@@ -131,7 +135,8 @@ FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
              "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern",
-             "hdr": "record headers", "graph": "graph", "trav": "traversal", "proj": "projection"}
+             "hdr": "record headers", "graph": "graph", "trav": "traversal", "proj": "projection",
+             "corr": "corroboration"}
 _IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
 _WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
@@ -291,6 +296,7 @@ def features(case):
     f.update(_memo("graph", case)[0])
     f.update(_memo("trav", case))
     f.update(_memo("proj", case))
+    f.update(_memo("corr", case))
     return f
 
 
@@ -305,6 +311,7 @@ def _memo(kind, case, *args):
         fn = dict(features=features, rows=record_rows, candidates=candidates,
                   twins=lambda c: id_twins(c.records), hdr=header_structure, graph=graph_structure,
                   readings=readings, readpred=_reading_predictions, trav=traversal_features, proj=projection_features,
+                  corr=corroboration_features,
                   vranks=value_ranks)[kind]
         _MEMO[key] = (case, fn(case, *args))
     return _MEMO[key][1]
@@ -623,6 +630,7 @@ def candidates(case, key, like=None):
                 if mine and len(items_k) > 1:
                     f[f"mag:{k}"] = _rank(mine[0], [v for _, v in items_k])
             f.update(_record_extra(case, i, pi, qids, qtok, n))
+            f.update(_record_corroboration(case, i))
             items.append((ref, ref == value, f))
         return items
     if like is None and (kind != "fact" or value in ("UNKNOWN", "NONE")):
@@ -675,6 +683,10 @@ def candidates(case, key, like=None):
             f[k] = min(hper[i].get(k, 0) for i in ix)
         f.update(_memo("graph", case)[1].get(c, {}))
         f.update(_memo("vranks", case).get(c, {}))
+        # Corroboration (ladder-11): how many records state the candidate as written (a number
+        # in any field, or the id). Whether those records name an id of the question is the
+        # question-overlap family's (qid), not this one's: for a copied value it is the retrieval.
+        f["corr:raw"] = sum(1 for t in case.records if re.search(rf"(?<![\w.-]){re.escape(c)}(?![\w.-])", t))
         for i in ix:
             f[f"type:{types[i]}"] = 1
             for tok in set(tokens(case.records[i])):
@@ -688,7 +700,14 @@ def candidates(case, key, like=None):
     return out
 
 
-VALUE_FAMILY = {"mag": "magnitude", "freq": "frequency", "freqrank": "frequency", "cooc": "co-occurrence",
+def _record_corroboration(case, i):
+    """Corroboration of one record (ladder-11): how many other records repeat one of its numbers as
+    written."""
+    mine = {v for _, v in raw_numbers(case.records[i])}
+    return {"corr:rep": sum(1 for j, t in enumerate(case.records) if j != i and mine & {v for _, v in raw_numbers(t)})}
+
+
+VALUE_FAMILY = {"corr": "corroboration", "mag": "magnitude", "freq": "frequency", "freqrank": "frequency", "cooc": "co-occurrence",
                 "shares": "co-occurrence", "first": "position/order", "last": "position/order",
                 "ref": "position/order", "pos": "position/order", "centre": "position/order",
                 "inpos": "position/order", "adjpos": "position/order", "words": "length", "fields": "length",
@@ -1127,6 +1146,78 @@ def projection_features(case):
     criterion = CRITERION_PROJECTIONS.get(re.sub(r"(_gap|_plain)$", "", case.group.split("+")[0]))
     if criterion:
         f = Counter({k: v for k, v in f.items() if not criterion.fullmatch(k)})
+    return f
+
+
+_NUMBER = re.compile(r"(?<![\w.-])(?:([A-Za-z_][A-Za-z0-9_]*)=)?(\d+)(?![\w.-])")
+
+
+def raw_numbers(text):
+    """Every number of a record as written, before tokens() reduces it to <num>: [(key, value)]
+    with the key of a key=value field, or "" for a number in prose. Identifiers (node-1a2b3c, r12,
+    T-...) and dates are not numbers here."""
+    return [(k or "", int(v)) for k, v in _NUMBER.findall(text)]
+
+
+def _repeat_profile(f, key, values, holders, skip=()):
+    """Rows for how many other records repeat each (field, value) of a set of records."""
+    hist = Counter()
+    reps = []
+    for field_key, value, own in values:
+        n = sum(1 for j, held in enumerate(holders) if j not in own and j not in skip and value in held)
+        reps.append(n)
+        hist[min(n, 4)] += 1
+        f[f"{key}:k:{field_key}:rep"] += n
+        f[f"{key}:k:{field_key}:max"] = max(f[f"{key}:k:{field_key}:max"], n)
+        f[f"{key}:k:{field_key}:seen"] += n > 0
+        f[f"{key}:k:{field_key}:unseen"] += n == 0
+    f[f"{key}:values"] = len(values)
+    if reps:
+        f[f"{key}:max"] = max(reps)
+        f[f"{key}:min"] = min(reps)
+        f[f"{key}:sum"] = sum(reps)
+        f[f"{key}:seen"] = sum(1 for n in reps if n)
+        f[f"{key}:unseen"] = sum(1 for n in reps if not n)
+    for n, c in hist.items():
+        f[f"{key}:h{n}"] = c
+
+
+def corroboration_features(case):
+    """Corroboration family (ladder-11; review of ladder-10, B1 and B2): how many other records
+    repeat a value, computed on the numbers as written (before they are reduced to <num>). For
+    each id the question names (up to three): each number the records naming it state, with how
+    many other records (any record, and records that do not name the id) repeat that number, per
+    key=value field and overall, as counts, maxima and a histogram. For every number of the
+    context: the same histogram (the candidates' corroboration). A reading such as "answer the
+    asked build's value only if a report or the manual repeats it" (ladder-10 conflict_gap) or
+    "the asked build's raw value appears in a report" (ladder-10 consolidate_gap) is one of these
+    rows, so they are gated for every family."""
+    f = Counter()
+    nums = [raw_numbers(text) for text in case.records]
+    held = [{v for _, v in ns} for ns in nums]
+    ids = [{x for x in _IDS.findall(text) if not x.startswith("T-")} for text in case.records]
+    # Every number of the context, by how many records state it.
+    count = Counter(v for h in held for v in h)
+    for v, c in count.items():
+        f[f"corr:all:h{min(c - 1, 4)}"] += 1
+    f["corr:all:maxrep"] = max(count.values(), default=1) - 1
+    keyed = Counter((k, v) for ns in nums for k, v in set(ns))
+    for (k, v), c in keyed.items():
+        f[f"corr:allk:{k}:h{min(c - 1, 4)}"] += 1
+    for qi, q in enumerate(question_named(case)[:3]):
+        members = [i for i, s in enumerate(ids) if q in s]
+        values = []
+        for i in members:
+            for k, v in sorted(set(nums[i])):
+                values.append((k, v, {i}))
+        _repeat_profile(f, f"corr:q{qi}", values, held)
+        # Repeats only in records that do not name the id (reports, manuals, other entities).
+        _repeat_profile(f, f"corr:q{qi}:out", values, held, skip=set(members))
+        # The same per value of the asked records, collapsed over records that state it twice.
+        distinct = {}
+        for k, v, own in values:
+            distinct.setdefault((k, v), set()).update(own)
+        _repeat_profile(f, f"corr:q{qi}:d", [(k, v, own) for (k, v), own in distinct.items()], held)
     return f
 
 
@@ -1666,8 +1757,8 @@ def full_answer(tuning, reserved, assess, group=None, field_bases=None, question
 
     Each field's predictor is chosen on the tuning cases (fit on one half, scored on the other)
     and refitted on all of them. ``assess(case, answer)`` returns (correct, grounded). The base
-    is the smallest base rate among the critical fields (``field_bases``: field -> base): a
-    whole answer cannot be right more often than its least predictable field."""
+    is the smallest base rate among the critical fields (``field_bases``: field -> base), and at
+    most the reserved rate of the tuning cases' most common decision tuple (ladder-11)."""
     group = group or reserved[0].group
     half = len(tuning) // 2
     fit_a, score_a = tuning[:half], tuning[half:]
@@ -1688,6 +1779,13 @@ def full_answer(tuning, reserved, assess, group=None, field_bases=None, question
         # bounded by its least predictable field that is not retrieved.
         rest = [v for k, v in field_bases.items() if reserved[0].kinds.get(k) not in RETRIEVED]
         base = min(rest) if rest else base
+    # The min of the field bases is an upper bound on a constant answer (review of ladder-10, M2):
+    # the base is at most the rate of the most common decision tuple of the tuning cases, scored on
+    # the reserved ones. It only ever lowers the base, so the gate only gets stricter.
+    decisions = [k for k in reserved[0].expected if reserved[0].kinds.get(k, "decision") == "decision"]
+    if field_bases and decisions:
+        mode = Counter(tuple(c.expected[k] for k in decisions) for c in tuning).most_common(1)[0][0]
+        base = min(base, sum(tuple(c.expected[k] for k in decisions) == mode for c in reserved) / len(reserved))
     detail = ", ".join(f"{k}: {v}" for k, v in chosen.items())
     n = len(reserved)
     tag = f"{QUESTION}: " if question else ""

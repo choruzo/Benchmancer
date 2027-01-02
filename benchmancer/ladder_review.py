@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v8.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v9.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v8.json")
-SPEC_ID = "ladder-review-8"
-SPEC_SHA256 = "2b0d309948abfcbb6f909fef086a7efd763e78c2828c5aad8e4f3a932ba804da"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v9.json")
+SPEC_ID = "ladder-review-9"
+SPEC_SHA256 = "274dfcd07829b4145774056e3999fec1545a836900b81b618f2f49b53683a9b3"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -121,10 +121,15 @@ def lineage(name):
     # Camel-case parts of the id as written: TinyPhi -> tiny, phi; MiniGPT4 -> mini, gpt; ChatGLM3 ->
     # chat, glm. A family or alias shorter than four letters counts only as a whole token or part,
     # never inside one (review of ladder-9, M2).
-    for part in _CAMEL.findall(str(name)):
-        part = part.lower()
-        if len(part) >= 2 and (part in known or part in judge["family_aliases"]):
-            found.add(family(part))
+    # A token that is itself an alias as a whole keeps only that alias: MiniGPT4 is minigpt, so
+    # llama, not mini and gpt (review of ladder-10, M1).
+    for raw in re.split(r"[^A-Za-z0-9]+", str(name)):
+        if re.sub(r"[^a-z]", "", raw.lower()) in judge["family_aliases"]:
+            continue
+        for part in _CAMEL.findall(raw):
+            part = part.lower()
+            if len(part) >= 2 and (part in known or part in judge["family_aliases"]):
+                found.add(family(part))
     return found - {""}
 
 

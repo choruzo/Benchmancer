@@ -1,7 +1,8 @@
 # LS-03 physical campaign: proposal
 
-> **Status: the `ladder-10` plan is a candidate, pending an independent review and explicit
-> operator approval. Not executed.** Nothing in this
+> **Status: the `ladder-11` plan is a candidate, pending an independent review and explicit
+> operator approval. Not executed.** `ladder-11` is the final review round of this phase under
+> the operator's cap. Nothing in this
 > document has been run. Do not start any part of it, including the pilot, without a
 > specific approved window. Approval of LS-01 or LS-02 does not cover it.
 
@@ -9,6 +10,19 @@ This proposal measures the [LS-03 ladder](longserve-ladder.md) on the same Tinte
 deployment as the LS-01 sweep. It is bounded by the frozen plan in
 [`examples/ls03`](../examples/ls03). `python3 -m benchmancer.ladder check examples/ls03`
 reproduces it, and `ladder.estimate()` derives every figure below.
+
+## Campaign rule
+
+The operator's rule for this phase (2027-01-02), also in the freeze record (`campaign_rule`)
+and in the rubric:
+
+> If the ladder-11 review finds a blocker, the affected variant or family (according to the real scope of the problem) is excluded from the initial campaign, keeps its implementation as experimental, is documented as a limitation, and contributes nothing to certification scores. No ladder-12 in this phase.
+
+`ladder-11` applies it once already, to a blocker its own audit found before the review:
+`claims` fails the value-corroboration gate and cannot be balanced within ten records
+([limitations](longserve-ladder.md#known-limitations)). It is in `ladder.EXPERIMENTAL`: its
+generator, tests and battery rows stay, the plans hold no `claims` or `claims_plain` wave, and
+no score or contrast counts it.
 
 ## Prerequisite: collector integration
 
@@ -35,19 +49,22 @@ The campaign must use a tagged release that contains the integration.
 
 | Block | Cells | Waves (1 request each) | Windows | Estimate | ×1.5 |
 |---|---|---|---|---|---|
-| Pilot | 19 variants at 8K and 32K, depth 50, plus 8 Spanish bases at 8K | 46 | 8K, 32K | 0.09 h | 0.13 h |
-| Primary | 19 variants × depths 5, 50, 95 at 32K, plus 8 Spanish bases at 32K depth 50 | 650 | 32K | 1.79 h | 2.68 h |
-| Extension 8K (`ext-8k`) | 8 bases and their 8 `_plain` controls at 8K depth 50 | 160 | 8K | 0.19 h | 0.29 h |
-| Extension 128K (`ext-128k`) | 8 bases at 128K depth 50 | 80 | 128K | 0.75 h | 1.12 h |
-| **Evaluation total** | 89 cells × 10 seeds | **890** | | **2.73 h** | **4.09 h** |
+| Pilot | 17 campaign variants at 8K and 32K, depth 50, plus 7 Spanish bases at 8K | 41 | 8K, 32K | 0.08 h | 0.12 h |
+| Primary | 17 campaign variants × depths 5, 50, 95 at 32K, plus 7 Spanish bases at 32K depth 50 | 580 | 32K | 1.60 h | 2.40 h |
+| Extension 8K (`ext-8k`) | 7 bases and their 7 `_plain` controls at 8K depth 50 | 140 | 8K | 0.17 h | 0.26 h |
+| Extension 128K (`ext-128k`) | 7 bases at 128K depth 50 | 70 | 128K | 0.66 h | 0.99 h |
+| **Evaluation total** | 79 cells × 10 seeds | **790** | | **2.42 h** | **3.63 h** |
+
+The campaign variants are the 19 of `ladder.FAMILIES` without the experimental `claims` and
+`claims_plain` (`ladder.CAMPAIGN_FAMILIES`).
 
 - The seeds are 10 fresh seven-digit evaluation seeds and one pilot seed, drawn from
-  `ladder-10/eval` and `ladder-10/pilot` and disjoint from each other. Pilot and evaluation
+  `ladder-11/eval` and `ladder-11/pilot` and disjoint from each other. Pilot and evaluation
   background files are disjoint by digest. Pilot results never count toward evaluation.
 - This campaign is **exploratory**, not statistical certification. A later
   [certification subset](longserve-ladder-evaluation.md#certification-subset) with at least
   30 disjoint seeds per cell and preregistered acceptance criteria on both `correct` and `grounded` is specified but not
-  frozen. It would take 570 waves, about 1.6 h (2.4 h pessimistic).
+  frozen. It would take 510 waves, about 1.4 h (2.1 h pessimistic).
 - Explanations are scored deterministically, provisionally by an independent judge and
   definitively by a blinded human sample ([evaluation](longserve-ladder-evaluation.md)).
   Human effort per configuration is about 4.4 h per rater for two raters (7.3 h at
@@ -61,9 +78,9 @@ The campaign must use a tagged release that contains the integration.
   and a 2 s allowance for rendering and server checks. LS-02 measured 0.06 s between
   waves, so the allowance is conservative. The 5 s sampler padding applies before and
   after each run, not each wave, as in LS-02. The total counts three evaluation runs,
-  one per block. 32K waves take 65% of
+  one per block. 32K waves take 66% of
   the time and 128K waves 27%.
-- There are 59 preregistered contrasts, listed in the freeze record:
+- There are 52 preregistered contrasts, listed in the freeze record (none for `claims`):
   - distractors: `_plain` vs base at each depth, paired
   - language: `en` vs `es`, paired
   - length: 8K vs 32K and 32K vs 128K, paired
@@ -85,7 +102,7 @@ The campaign must use a tagged release that contains the integration.
   2 GiB or the server's `VmSwap` rises above 0.** The 4 GiB swap stayed practically full
   during the sweep. The collector itself needs a few hundred MB.
 - **Disk.** At the sweep's 37.6 KB per wave plus 8.5 MB per hour of host samples,
-  expect about 56 MB for the evaluation (168 MB at three times that) and 2.4 MB for the pilot. Add 12.5 MB of corpus and
+  expect about 50 MB for the evaluation (149 MB at three times that) and 2.2 MB for the pilot. Add 12.5 MB of corpus and
   any optional host samples. Reserve at least 1 GB.
 - **Dedicated instance.** The runner needs an idle server with no other traffic. Never
   point it at the production endpoint. Since LS-02 `ls02-diagnostics-3`, `longserve run`
@@ -93,10 +110,10 @@ The campaign must use a tagged release that contains the integration.
   remaining VRAM, so production must be stopped during each window. Do not change the
   power cap (250 W), memory, swap or services. Record them as found.
 - **Windows.**
-  1. Pilot and gate review: about 6 minutes of collection plus setup and review.
-  2. Primary: about 1.8 h (2.7 h pessimistic).
-  3. Extensions: `ext-8k` about 0.2 h (0.3 h pessimistic), then `ext-128k` about 0.75 h
-     (1.1 h pessimistic). They are separate runs and can share one window.
+  1. Pilot and gate review: about 5 minutes of collection plus setup and review.
+  2. Primary: about 1.6 h (2.4 h pessimistic).
+  3. Extensions: `ext-8k` about 0.2 h (0.3 h pessimistic), then `ext-128k` about 0.66 h
+     (1.0 h pessimistic). They are separate runs and can share one window.
 
   Each window also needs setup and `verify_longserve` time. Record the model and weight
   digests, tokenizer, template, engine version, context, cache slots and power cap with
@@ -106,14 +123,15 @@ The campaign must use a tagged release that contains the integration.
 
 Proceed to evaluation only if all of the following hold, then ask the operator again:
 
-- **Before the window, offline:** all 46 pilot and 890 evaluation waves prepare with the
+- **Before the window, offline:** all 41 pilot and 790 evaluation waves prepare with the
   server's tokenizer files (`ladder render --tokenizer`, no server). Any 8K failure is listed
   and preregistered as skipped. A failure at 32K or 128K blocks the campaign.
-- All 46 pilot waves prepare in the collector with the server tokenizer.
+- All 41 pilot waves prepare in the collector with the server tokenizer.
 - No answer is truncated at the 512-token reserve.
 - The receipt verifies.
 - The operator or reviewer has read one prompt per family and language and found no
-  ambiguity. A problem requires `ladder-11` and a new freeze, never a silent edit.
+  ambiguity. There is no `ladder-12` in this phase: a problem found here excludes the affected
+  variant or family under the campaign rule, never a silent edit.
 
 The gate never uses accuracy.
 

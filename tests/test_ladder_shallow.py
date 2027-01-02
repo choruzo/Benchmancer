@@ -19,8 +19,16 @@ Rules are fitted on the tuning seeds and scored on the reserved seeds (ladder.IN
 three depths, English prompts. A rule over base rate + 15 points is a generator bug until
 explained; passing is not proof that no shortcut exists.
 
-    python3 -m tests.test_ladder_shallow            # print the summary and write the full report
-    python3 -m tests.test_ladder_shallow --tuning   # development: fit on half the tuning seeds
+Since ladder-11 the case features include the corroboration family (integrity.corroboration_features:
+how many other records repeat the asked entity's values as written), gated in every family.
+
+    python3 -m tests.test_ladder_shallow --write            # reserved run: report and hashes
+    python3 -m tests.test_ladder_shallow --tuning --write   # tuning gate: docs/longserve-ladder-tuning.md
+    python3 -m tests.test_ladder_shallow --audit            # best projection/traversal/corroboration stumps
+
+The battery runs its units (one family or _gap pool each) in BENCHMANCER_LADDER_JOBS worker
+processes (default: every CPU) and prints one progress line per unit to stderr; the rows do not
+depend on the number of jobs.
 """
 
 import os
@@ -1140,6 +1148,13 @@ def gap_rules(family, fit, score):
                          max(0.5, base_v), 0.0, len(score)))
     if family == "conflict":
         out += _conflict_projection_rows(score, label, base, is_gap)
+        out += _corroboration_rule_rows(family, score, label, base, is_gap, _conflict_repeated,
+                                        "neither the manual nor a report repeats the asked build's queue_depth value, "
+                                        "in any environment (review of ladder-10, B1)", _ladder10_conflict_answer)
+    if family == "consolidate":
+        out += _corroboration_rule_rows(family, score, label, base, is_gap, _consolidate_repeated,
+                                        "no report repeats the value of the asked build's raw log (review of "
+                                        "ladder-10, B2)", _ladder10_consolidate_answer)
     if family == "consolidate":
         def unresolved(c):
             build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
@@ -1231,6 +1246,101 @@ def _conflict_projection_rows(score, label, base, is_gap):
             for c, y in zip(score, label))
     out.append(I.Row("conflict+_gap", "decision", "review rule: sanity (intended reasoning): INSUFFICIENT iff the "
                      "asked build has no production queue_depth record", s / len(label), 1.0, 0.5, len(label)))
+    return out
+
+
+# Review of ladder-10, B1 and B2: whether another record repeats the asked build's value.
+
+def _conflict_asked_qd(c):
+    """(ref, value) of the asked build's queue_depth record, in any environment."""
+    build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
+    return next(((r, m[1]) for r, m in find(c, rf"{build} / .*queue_depth=(\d+)")), (None, None))
+
+
+def _conflict_judged(c):
+    return [(r, m[1]) for r, m in find(c, r"(?:operations manual|report) / .*queue_depth=(\d+)")]
+
+
+def _conflict_repeated(c):
+    _, value = _conflict_asked_qd(c)
+    return any(v == value for _, v in _conflict_judged(c))
+
+
+def _ladder10_conflict_answer(c):
+    """The review of ladder-10's B1 reading: the asked build's queue_depth value if the manual or a
+    report repeats it, else INSUFFICIENT."""
+    if not _conflict_repeated(c):
+        return dict(value="UNKNOWN", decision="INSUFFICIENT", evidence="", accepted="", rejected="")
+    ref, value = _conflict_asked_qd(c)
+    judged = _conflict_judged(c)
+    doc = next(v for r, v in judged if "operations manual" in c.records[c.refs.index(r)])
+    return dict(value=value, decision="DOCS_OK" if doc == value else "UPDATE_DOCS", evidence=ref,
+                accepted=",".join(r for r, v in judged if v == value),
+                rejected=",".join(r for r, v in judged if v != value))
+
+
+def _consolidate_asked_log(c):
+    build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
+    return next(((r, int(m[1])) for r, m in find(c, rf"raw benchmark log / {build} / .*p95_ms=(\d+)")), (None, None))
+
+
+def _consolidate_repeated(c):
+    _, value = _consolidate_asked_log(c)
+    return any(v == value for _, v in _p95(c))
+
+
+def _ladder10_consolidate_answer(c):
+    """The review of ladder-10's B2 reading: if the asked build's raw-log value appears in a report,
+    decide from it (whatever the log's area), else INSUFFICIENT."""
+    plain = [r for r, m in find(c, r"specialist report / verdict=(PASS|FAIL)$") if ticket(c) in
+             c.records[c.refs.index(r)]]
+    if not _consolidate_repeated(c):
+        return dict(decision="INSUFFICIENT", blocking="UNKNOWN", evidence=",".join(plain), rejected="")
+    ref, value = _consolidate_asked_log(c)
+    ok = [r for r, v in _p95(c) if v == value]
+    bad = [r for r, v in _p95(c) if v != value]
+    passing = value <= _budget(c)
+    return dict(decision="RELEASE" if passing else "BLOCK", blocking="NONE" if passing else "performance",
+                evidence=",".join([ref, *ok, *plain]), rejected=",".join(bad))
+
+
+def _corroboration_rule_rows(family, score, label, base, is_gap, repeated, name, answer):
+    out = []
+    s = sum((not repeated(c)) == y for c, y in zip(score, label))
+    out.append(I.Row(f"{family}+_gap", "decision", f"review rule: INSUFFICIENT iff {name}",
+                     max(s, len(label) - s) / len(label), base, 0.5, len(label)))
+    s = sum((not repeated(c)) == g for c, g in zip(score, is_gap))
+    out.append(I.Row(f"{family}+_gap", "control vs positive", f"review rule: _gap iff {name}",
+                     max(s, len(score) - s) / len(score), 0.5, 0.5, len(score)))
+    graded = [_assess(c, answer(c)) for c in score]
+    fb = _field_bases(score)
+    decisions = [k for k, kind in score[0].kinds.items() if kind == "decision"]
+    mode = Counter(tuple(c.expected[k] for k in decisions) for c in score).most_common(1)[0][1] / len(score)
+    fbase = min(min(fb.values()), mode)
+    for tag, ok in (("correct", [a for a, _ in graded]), ("correct and grounded", [a and g for a, g in graded])):
+        out.append(I.Row(f"{family}+_gap", "full answer", f"review rule: {tag}, {name.split(' (')[0]} -> "
+                         "INSUFFICIENT, else the answer from the asked build's value (review of ladder-10)",
+                         sum(ok) / len(score), fbase, None, len(score)))
+    return out
+
+
+def corroboration_rows(group, fit, score, keys, gap=None):
+    """Per family: the best single corroboration feature (I.corroboration_features) for each
+    decision field and, for a _gap pool, for control vs positive, fit on ``fit`` and scored on
+    ``score`` (review of ladder-10, I1: every family is audited for the repeated-value cue)."""
+    out = []
+    feats = {id(c): I.corroboration_features(c) for c in (*fit, *score)}
+    targets = [(k, lambda c, k=k: c.expected[k]) for k in keys]
+    if gap:
+        targets.append(("control vs positive", gap))
+    for field_name, y in targets:
+        train = [(feats[id(c)], y(c)) for c in fit]
+        predict, desc = I.fit_stump(train)
+        ys = [y(c) for c in score]
+        sc = sum(predict(feats[id(c)]) == t for c, t in zip(score, ys)) / len(score)
+        base = Counter(ys).most_common(1)[0][1] / len(ys)
+        out.append(I.Row(group, field_name, f"review rule: corroboration stump (review of ladder-10, I1): {desc}",
+                         sc, base, None, len(score)))
     return out
 
 
@@ -1352,29 +1462,99 @@ def _field_bases(cs):
     return out
 
 
-def battery(fit="tuning", score="reserved", full=True, question_full=True):
-    rows = []
-    for family in L.FAMILIES:
-        a, b = cases(family, fit), cases(family, score)
-        rows += I.audit(list(a), list(b))
-        rows += family_rules(family, a, b)
-        if full and family in L.BASES:
-            for q in ((False, True) if question_full else (False,)):
-                rows += I.full_answer(list(a), list(b), _assess, field_bases=_field_bases(b), question=q)
-    for base in L.GAPPED:
-        a = list(cases(base, fit)) + list(cases(base + "_gap", fit))
-        b = list(cases(base, score)) + list(cases(base + "_gap", score))
-        for x in a + b:
-            x.group = f"{base}+_gap"
-        rows += I.audit(a, b, label_keys=["decision"])
+def _family_unit(family, fit, score, full, question_full):
+    a, b = cases(family, fit), cases(family, score)
+    rows = I.audit(list(a), list(b))
+    rows += family_rules(family, a, b)
+    if full and family in L.BASES:
+        for q in ((False, True) if question_full else (False,)):
+            rows += I.full_answer(list(a), list(b), _assess, field_bases=_field_bases(b), question=q)
+    return rows
+
+
+def _pool_unit(base, fit, score, full, question_full):
+    a = list(cases(base, fit)) + list(cases(base + "_gap", fit))
+    b = list(cases(base, score)) + list(cases(base + "_gap", score))
+    for x in a + b:
+        x.group = f"{base}+_gap"
+    try:
+        rows = I.audit(a, b, label_keys=["decision"])
         rows += I.classify(a, b, lambda c: W(c).task.control == "gap", f"{base}+_gap")
         rows += gap_rules(base, a, b)
         if full:
             for q in ((False, True) if question_full else (False,)):
                 rows += I.full_answer(a, b, _assess, group=f"{base}+_gap", field_bases=_field_bases(b), question=q)
+    finally:
         for x in a + b:
             x.group = W(x).task.family
     return rows
+
+
+def _run_unit(unit):
+    import time
+    kind, name, args = unit
+    t = time.monotonic()
+    rows = dict(family=_family_unit, pool=_pool_unit, sym=lambda f, w: [(f, *x) for x in symmetry_all(f, w)],
+                gsym=lambda g, w: gap_symmetry(g, w))[kind](name, *args)
+    return rows, time.monotonic() - t
+
+
+def jobs():
+    """Worker processes for the battery: BENCHMANCER_LADDER_JOBS, default the number of CPUs (at
+    most one per unit). Units are independent and deterministic, so the rows are the same for any
+    number of jobs; only the wall time changes (ladder-11; review of ladder-10, I2)."""
+    return max(1, int(os.environ.get("BENCHMANCER_LADDER_JOBS", os.cpu_count() or 1)))
+
+
+def run_units(units, n_jobs=None, progress=True):
+    """Run (kind, name, args) units, serially or in forked worker processes, and return their
+    results in the order of ``units``. Prints one progress line per finished unit to stderr."""
+    import time
+    n_jobs = n_jobs or jobs()
+    t0, results = time.monotonic(), [None] * len(units)
+
+    def note(i, secs):
+        if progress:
+            done = sum(r is not None for r in results)
+            print(f"[battery] {done}/{len(units)} {units[i][0]} {units[i][1]}: {secs:.0f}s "
+                  f"(elapsed {time.monotonic() - t0:.0f}s)", file=sys.stderr, flush=True)
+    if n_jobs == 1 or len(units) == 1:
+        for i, u in enumerate(units):
+            results[i], secs = _run_unit(u)
+            note(i, secs)
+        return results
+    import multiprocessing
+    from concurrent.futures import ProcessPoolExecutor, as_completed
+    ctx = multiprocessing.get_context("fork")
+    with ProcessPoolExecutor(max_workers=min(n_jobs, len(units)), mp_context=ctx) as pool:
+        futures = {pool.submit(_run_unit, u): i for i, u in enumerate(units)}
+        for fut in as_completed(futures):
+            i = futures[fut]
+            results[i], secs = fut.result()
+            note(i, secs)
+    return results
+
+
+def battery(fit="tuning", score="reserved", full=True, question_full=True, n_jobs=None, progress=False):
+    """Every rule family, learner and review rule for every family and _gap pool. Units (one
+    family or one pool each) run in worker processes when ``n_jobs`` > 1; the rows are
+    concatenated in the fixed order of L.FAMILIES and then L.GAPPED, as in a serial run."""
+    units = [("family", f, (fit, score, full, question_full)) for f in L.FAMILIES]
+    units += [("pool", b, (fit, score, full, question_full)) for b in L.GAPPED]
+    # The slowest units first, so that the pool is not left waiting on one of them at the end.
+    order = sorted(range(len(units)), key=lambda i: (units[i][0] != "pool", units[i][1].endswith("_plain"), i))
+    done = run_units([units[i] for i in order], n_jobs or 1, progress)
+    results = [None] * len(units)
+    for j, i in enumerate(order):
+        results[i] = done[j]
+    return [r for rows in results for r in rows]
+
+
+def symmetry_rows(which, n_jobs=None, progress=False):
+    units = [("sym", f, (which,)) for f in L.FAMILIES] + [("gsym", g, (which,)) for g in L.GAPPED]
+    done = run_units(units, n_jobs or 1, progress)
+    return ([x for rows in done[:len(L.FAMILIES)] for x in rows],
+            [x for rows in done[len(L.FAMILIES):] for x in rows])
 
 
 def summary(rows):
@@ -1401,7 +1581,7 @@ class ShallowBatteryTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.rows = battery("tuning-fit", "tuning-score", question_full=False)
+        cls.rows = battery("tuning-fit", "tuning-score", question_full=False, n_jobs=jobs())
 
     def test_every_rule_family_and_review_rule_is_covered(self):
         rules = {r.rule.split(":")[0] for r in self.rows}
@@ -1418,7 +1598,7 @@ class ShallowBatteryTests(unittest.TestCase):
 
     def test_no_rule_beats_the_base_rate(self):
         over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail)
-                for r in self.rows if gated(r, TUNING_LIMIT)]
+                for r in self.rows if gated(r, TUNING_LIMIT) and campaign_row(r)]
         self.assertEqual(over, [])
 
     def test_gap_controls_are_not_separable_from_positive_cases(self):
@@ -1452,7 +1632,12 @@ def review_rows(fit="tuning-fit", score="tuning-score", get=None):
     get = get or cases
     rows = []
     for family in L.FAMILIES:
-        rows += family_rules(family, get(family, fit), get(family, score))
+        a, b = get(family, fit), get(family, score)
+        rows += family_rules(family, a, b)
+        if not family.endswith("_plain") and family in L.BASES:
+            keys = [k for k, kind in b[0].kinds.items() if kind == "decision" or
+                    (kind == "computed" and len({c.expected[k] for c in b}) <= 6)]
+            rows += corroboration_rows(family, a, b, keys)
     for base in L.GAPPED:
         a = list(get(base, fit)) + list(get(base + "_gap", fit))
         b = list(get(base, score)) + list(get(base + "_gap", score))
@@ -1460,6 +1645,7 @@ def review_rows(fit="tuning-fit", score="tuning-score", get=None):
             x.group = f"{base}+_gap"
         try:
             rows += gap_rules(base, a, b)
+            rows += corroboration_rows(f"{base}+_gap", a, b, ["decision"], lambda c: W(c).task.control == "gap")
         finally:
             for x in a + b:
                 x.group = W(x).task.family
@@ -1477,7 +1663,7 @@ class FastRuleTests(unittest.TestCase):
 
     def test_no_review_rule_beats_the_base_rate(self):
         over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3)) for r in self.rows
-                if gated(r, TUNING_LIMIT)]
+                if gated(r, TUNING_LIMIT) and campaign_row(r)]
         self.assertEqual(over, [])
 
     def test_every_family_has_review_rules_and_sanity_rows_hold(self):
@@ -1504,6 +1690,40 @@ class FastRuleTests(unittest.TestCase):
             self.assertLessEqual(r.score, r.base + TUNING_LIMIT, r.rule)
         sanity = [r for r in self.rows if r.group == "conflict+_gap" and "no production queue_depth record" in r.rule]
         self.assertEqual([r.score for r in sanity], [1.0])
+
+    def test_the_rules_of_the_review_of_ladder_10_are_present_and_at_base(self):
+        # B1 (conflict_gap) and B2 (consolidate_gap): whether another record repeats the asked
+        # build's value; I1: a corroboration stump for every decision field of every family and
+        # for control vs positive of every _gap pool.
+        for group, needle in (("conflict+_gap", "review of ladder-10, B1"),
+                              ("consolidate+_gap", "review of ladder-10, B2")):
+            rows = [r for r in self.rows if r.group == group and needle in r.rule]
+            self.assertEqual(len(rows), 2, group)
+            for r in rows:
+                self.assertLessEqual(r.score, r.base + TUNING_LIMIT, (group, r.rule, r.score, r.base))
+        full = [r for r in self.rows if r.field == "full answer" and "review of ladder-10" in r.rule]
+        self.assertEqual(len(full), 4)
+        for r in full:
+            self.assertLessEqual(r.score, r.base + TUNING_LIMIT, (r.group, r.rule, r.score, r.base))
+        corr = {(r.group, r.field) for r in self.rows if "corroboration stump" in r.rule}
+        for family in L.BASES:
+            kinds = case(L.world(L.Task(family, 0, 50))).kinds.values()
+            if "decision" in kinds:
+                self.assertTrue(any(g == family for g, _ in corr), family)
+        for base in L.GAPPED:
+            self.assertIn((f"{base}+_gap", "control vs positive"), corr)
+
+    def test_the_asked_value_is_repeated_alike_in_gap_and_positive(self):
+        # Review of ladder-10, B1 and B2: the asked build's value is repeated by the same number of
+        # other records in both variants (conflict: exactly one of the manual and the reports;
+        # consolidate: the other raw log of that value and k reports).
+        for seed in range(60):
+            for base, fn in (("conflict", _conflict_repeated), ("consolidate", _consolidate_repeated)):
+                pos = case(L.world(L.Task(base, seed, DEPTHS[seed % 3])))
+                gap = case(L.world(L.Task(base + "_gap", seed, DEPTHS[seed % 3])))
+                self.assertTrue(fn(pos) and fn(gap), (base, seed))
+                # Every corroboration feature, not only these rules, is the same in both variants.
+                self.assertEqual(I.corroboration_features(pos), I.corroboration_features(gap), (base, seed))
 
     def test_projections_of_the_asked_build_match_between_gap_and_positive(self):
         # Review of ladder-9, B1: the asked build's records name the component twice and no other
@@ -1535,6 +1755,31 @@ class SeedTests(unittest.TestCase):
         report = REPORT.read_text(encoding="utf-8")
         self.assertIn(f"(`{L.VERSION}`)", report)
         self.assertIn(str(L.INTEGRITY_SEEDS["reserved"]), report)
+
+
+class CampaignRuleTests(unittest.TestCase):
+    """The operator's cap on review rounds (2027-01-02): the campaign rule is recorded verbatim in the
+    freeze record, the rubric and the docs, and experimental families have no wave in the plans."""
+
+    def test_campaign_rule_is_recorded_and_experimental_families_are_out_of_the_plans(self):
+        import json
+        rule = ("If the ladder-11 review finds a blocker, the affected variant or family (according to the real "
+                "scope of the problem) is excluded from the initial campaign, keeps its implementation as "
+                "experimental, is documented as a limitation, and contributes nothing to certification scores. "
+                "No ladder-12 in this phase.")
+        self.assertEqual(L.CAMPAIGN_RULE, rule)
+        record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
+        self.assertEqual(record["campaign_rule"], rule)
+        self.assertEqual(record["experimental"], list(L.EXPERIMENTAL))
+        self.assertEqual(json.loads(L.RUBRIC_PATH.read_text(encoding="utf-8"))["campaign_rule"], rule)
+        for doc in ("docs/longserve-ladder.md", "docs/longserve-ladder-campaign.md", "CHANGELOG.md"):
+            self.assertIn(rule, (ROOT / doc).read_text(encoding="utf-8").replace("\n", " "), doc)
+        experimental = set(L.EXPERIMENTAL)
+        for plan in (L.pilot_plan(), L.evaluation_plan()):
+            self.assertFalse({re.sub(r"_(plain|gap)$", "", w["family"]) for w in plan} & experimental)
+        self.assertFalse({re.sub(r"_(plain|gap)$", "", c["family"]) for c in L.cells()} & experimental)
+        self.assertFalse({c.get("family") or c["a"].get("family") for c in L.contrasts()} & experimental)
+        self.assertEqual(set(record["campaign_families"]), set(L.CAMPAIGN_FAMILIES))
 
 
 class IdPatternTests(unittest.TestCase):
@@ -1748,8 +1993,8 @@ JUSTIFICATION = ("evidence", "accepted", "rejected")
 def gated(r, margin=I.LIMIT):
     """Rows that invalidate a main task when over base + margin: critical fields (decisions,
     copied or computed values, labels), full answers and control-vs-positive splits of base
-    families and of _gap pooled with them, for every rule family (traversal and projection
-    included). Reported, not gated: _plain (it removes the decoys by design, so shallow rules are
+    families and of _gap pooled with them, for every rule family (traversal, projection and
+    corroboration included; experimental families are filtered by campaign_row, not here). Reported, not gated: _plain (it removes the decoys by design, so shallow rules are
     expected to solve it), sanity rows (the intended reasoning), question-overlap rows of a copied
     value (retrieving the records the question names is the intended retrieval; decisions, labels,
     full answers and control vs positive are gated with question overlap too, review of ladder-9,
@@ -1811,17 +2056,60 @@ SEED_SETS = (
     ("burned_930k", "930000-930599", "ladder-9 reserved set, scored once", "burned"),
     ("burned_review9", "70000000-71100899", "ladder-9 independent review (reviewer's analysis seeds)",
      "burned; never used"),
-    ("adversarial10", "83000000-83000599", "ladder-10 adversarial solvers (tests/test_ladder_adversarial.py)",
+    ("burned_adversarial10", "83000000-83000599", "ladder-10 adversarial solvers (tests/test_ladder_adversarial.py)",
+     "burned; reported in the ladder-10 PR, never tuned on"),
+    ("burned_940k", "940000-940599", "ladder-10 reserved set, scored once", "burned"),
+    ("burned_review10", "75000000-75007999", "ladder-10 independent review (reviewer's analysis seeds)",
+     "burned; never used"),
+    ("adversarial11", "84000000-84000599", "ladder-11 adversarial solvers (tests/test_ladder_adversarial.py)",
      "reported in the PR; never tuned on"),
-    ("reserved", "940000-940599", "ladder-10 reserved set, scored once for this report", "validation of ladder-10"),
+    ("burned_diagnostic11", "85000000-85000899", "ladder-11 diagnostic of the conflict value boosted ranker "
+     "(tuning gate run 1)", "burned; never used for validation or tuning"),
+    ("reserved", "950000-950599", "ladder-11 reserved set, scored once for this report", "validation of ladder-11"),
 )
 
 
 # Review of ladder-8, M3: the inputs of a run are hashed before and after it, and the report
 # records both (a run aborts if they differ).
 INPUTS = ("benchmancer/ladder.py", "benchmancer/integrity.py", "benchmancer/ladder_review.py",
-          f"benchmancer/{L.RUBRIC_PATH.name}", "benchmancer/ladder-review-v8.json", "tests/test_ladder_shallow.py",
-          "examples/ls03/ls03-freeze.json")
+          f"benchmancer/{L.RUBRIC_PATH.name}", "benchmancer/ladder-review-v9.json", "tests/test_ladder_shallow.py",
+          "tests/test_ladder_adversarial.py", "examples/ls03/ls03-freeze.json")
+TUNING_REPORT = ROOT / "docs" / "longserve-ladder-tuning.md"
+
+
+def campaign_row(r):
+    """False for rows of an experimental family (L.EXPERIMENTAL: excluded from the initial campaign
+    under L.CAMPAIGN_RULE). Their rows are still computed, gated and reported, in a section of
+    their own; they only do not block the campaign families."""
+    return re.sub(r"(_plain|_gap)$", "", r.group.split("+")[0]) not in L.EXPERIMENTAL
+
+
+def tuning_report(rows, over, bad_sym, bad_gsym, hashes, elapsed):
+    """The record of a `--tuning --write` run (ladder-11; review of ladder-10, I2)."""
+    before, after = hashes
+    blocking = [r for r in over if campaign_row(r)]
+    experimental = [r for r in over if not campaign_row(r)]
+    gated_rows = [r for r in rows if gated(r, -1.0) and campaign_row(r)]   # every row the gate applies to
+    lines = [f"# LS-03 tuning gate (`{L.VERSION}`)", "",
+             "Generated by `python3 -m tests.test_ladder_shallow --tuning --write` on the frozen code: fit on tuning "
+             "seeds 0-149, scored on 150-299, every seed at every depth (5, 50, 95), gate base + 0.08 as declared in "
+             "the rubric's integrity_gates. The inputs are hashed before and after the run; the run aborts if any "
+             "differs. Units run in parallel worker processes (BENCHMANCER_LADDER_JOBS); the rows do not depend on "
+             "the number of jobs.", "",
+             f"- Rows: {len(rows)}; gated rows of campaign families: {len(gated_rows)}.",
+             f"- Over the gate, campaign families: {len(blocking)}.",
+             f"- Over the gate, experimental families ({', '.join(L.EXPERIMENTAL)}; excluded from the campaign): "
+             f"{len(experimental)}.",
+             f"- Symmetry statistics flagged: {len(bad_sym)}; _gap vs positive flagged: {len(bad_gsym)}.",
+             f"- Wall time: {elapsed / 60:.1f} minutes with {jobs()} jobs.", "",
+             "## Inputs (SHA-256 before and after the run)", "", "| File | Before | After |", "|---|---|---|"]
+    lines += [f"| `{k}` | `{before[k]}` | `{after[k]}` |" for k in before]
+    lines += ["", "## Over the gate, campaign families", "", I.table(blocking) if blocking else "None.", "",
+              "## Over the gate, experimental families", "", I.table(experimental) if experimental else "None.", "",
+              "## Full answers", "", I.table([r for r in rows if r.field == "full answer"]), "",
+              "## Best rule per field and rule family", "",
+              I.table(sorted(summary(rows), key=lambda r: (r.group, r.field, r.rule))), ""]
+    return "\n".join(lines)
 
 
 def input_hashes():
@@ -1841,15 +2129,18 @@ def report(rows, sym, gsym, fit, score, hashes=None):
              "value with a designed competitor, see docs/longserve-ladder.md), chance is one over the number "
              "of labels or candidates (n/a for exact REF lists, full answers and readings, which have none). "
              "The structural families (record headers, graph, aggregation readings; ladder-8), traversal and "
-             "value ranks (ladder-9) and projections (ladder-10) are described in docs/longserve-ladder.md. The "
+             "value ranks (ladder-9), projections (ladder-10) and corroboration (ladder-11) are described in "
+             "docs/longserve-ladder.md. The "
              "gate is base + 0.15 on this set (base + 0.08 on the tuning seeds, every seed at every depth, as "
              "declared in the rubric's integrity_gates); passing it is not proof that no shortcut exists.", "",
              "Rows of `_plain` groups are reported and not gated: `_plain` removes the decoys by design. "
              "Rows of base families and of `<family>+_gap` (the control pooled with its positive cases) are "
-             "gated, for every rule family, traversal and projection included. Question-overlap rows are "
+             "gated, for every rule family, traversal, projection and corroboration included. Question-overlap rows are "
              "exempt only on copied values (value retrieval); their decisions, labels, full answers and "
              "control vs positive are gated. The two criterion projections (claims, consolidate) are left "
-             "out of the features and scored by sanity rows. `sanity` rows measure the intended reasoning.", "",
+             "out of the features and scored by sanity rows. `sanity` rows measure the intended reasoning. "
+             f"Experimental families ({', '.join(L.EXPERIMENTAL)}), excluded from the initial campaign under the "
+             "campaign rule, are gated and reported in a section of their own and do not block the others.", "",
              f"Review rules ported from earlier reviews: {len(named)} distinct (family, rule) pairs.", ""]
     if hashes:
         before, after = hashes
@@ -1859,8 +2150,12 @@ def report(rows, sym, gsym, fit, score, hashes=None):
     lines += ["## Seed sets", "", "| Set | Seeds | Use | Status |", "|---|---|---|---|"]
     lines += [f"| `{a}` | {b} | {c} | {d} |" for a, b, c, d in SEED_SETS]
     lines += ["", "## Over the gate", ""]
-    over = [r for r in rows if gated(r)]
-    lines += [I.table(over) if over else "None.", "", "## Full answers (best shortcut predictor per field)", "",
+    over = [r for r in rows if gated(r) and campaign_row(r)]
+    experimental = [r for r in rows if gated(r) and not campaign_row(r)]
+    lines += [I.table(over) if over else "None.", "",
+              f"## Over the gate in experimental families ({', '.join(L.EXPERIMENTAL)}; excluded from the campaign)",
+              "", I.table(experimental) if experimental else "None.", "",
+              "## Full answers (best shortcut predictor per field)", "",
               I.table(full), "", "## Best rule per field and rule family", "",
               I.table(sorted(summary(rows), key=lambda r: (r.group, r.field, r.rule))), "",
               "## Symmetry (true value vs designed competitors, pooled and per depth)", "",
@@ -1875,8 +2170,8 @@ def report(rows, sym, gsym, fit, score, hashes=None):
 
 
 def projection_audit(which="tuning-score"):
-    """Audit of the review of ladder-9, B1: the best single-threshold stump over the traversal and
-    projection features (post hoc, on the scored cases themselves), for every decision field of
+    """Audit of the review of ladder-9, B1 (and of ladder-10, I1): the best single-threshold stump
+    over the traversal, projection and corroboration features (post hoc, on the scored cases themselves), for every decision field of
     every base family and for control vs positive of every _gap pooled with its positive cases.
     [(group, field, best accuracy, base, feature, threshold)]."""
     def best(rows):
@@ -1892,7 +2187,7 @@ def projection_audit(which="tuning-score"):
         return top
 
     def feats(cs):
-        return [{k: v for k, v in I.features(c).items() if k.startswith(("proj:", "trav:"))} for c in cs]
+        return [{k: v for k, v in I.features(c).items() if k.startswith(("proj:", "trav:", "corr:"))} for c in cs]
 
     out = []
     for family in L.BASES:
@@ -1917,27 +2212,45 @@ if __name__ == "__main__":
         for g, k, acc, base, feat, th in projection_audit():
             print(f"| `{g}` | {k} | {acc:.3f} | {base:.3f} | {feat} | {th} |")
         sys.exit(0)
-    fit, score = ("tuning-fit", "tuning-score") if "--tuning" in sys.argv else ("tuning", "reserved")
-    which = "tuning" if "--tuning" in sys.argv else score
+    import time
+    t0 = time.monotonic()
+    tuning = "--tuning" in sys.argv
+    fit, score = ("tuning-fit", "tuning-score") if tuning else ("tuning", "reserved")
+    which = "tuning" if tuning else score
     before = input_hashes()
-    print("inputs before:", before)
-    rows = battery(fit, score)
-    sym = [(f, *x) for f in L.FAMILIES for x in symmetry_all(f, which)]
-    gsym = [x for base in L.GAPPED for x in gap_symmetry(base, which)]
-    margin = TUNING_LIMIT if "--tuning" in sys.argv else I.LIMIT
+    print("inputs before:", before, flush=True)
+    print(f"battery: fit {fit}, score {score}, {jobs()} jobs (BENCHMANCER_LADDER_JOBS); progress on stderr. "
+          "Expected wall time: see docs/longserve-ladder-tuning.md (measured on 24 cores); a serial run "
+          "(BENCHMANCER_LADDER_JOBS=1) takes several times longer", flush=True)
+    rows = battery(fit, score, n_jobs=jobs(), progress=True)
+    sym, gsym = symmetry_rows(which, n_jobs=jobs(), progress=True)
+    margin = TUNING_LIMIT if tuning else I.LIMIT
     over = [r for r in rows if gated(r, margin)]
+    blocking = [r for r in over if campaign_row(r)]
     print(I.table(sorted([r for r in summary(rows) if not r.group.endswith("_plain")],
                          key=lambda r: (r.score - r.base), reverse=True)[:40]))
     print(I.table([r for r in rows if r.field == "full answer"]))
-    print("over the gate:", [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in over])
-    print("asymmetric:", [x for x in sym if not x[0].endswith("_plain") and asymmetric(x[1:])])
-    print("gap asymmetric:", [x for x in gsym if asymmetric(x)])
+    print("over the gate (campaign families):",
+          [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in blocking])
+    print("over the gate (experimental families, excluded from the campaign):",
+          len([r for r in over if not campaign_row(r)]))
+    bad_sym = [x for x in sym if not x[0].endswith("_plain") and asymmetric(x[1:])]
+    bad_gsym = [x for x in gsym if asymmetric(x)]
+    print("asymmetric:", bad_sym)
+    print("gap asymmetric:", bad_gsym)
     print("worst symmetry:", sorted([x for x in sym if not x[0].endswith("_plain")],
                                     key=lambda x: -(x[4] if x[3].startswith("largest") else abs(x[4] - 0.5)))[:10])
     print("worst gap symmetry:", sorted(gsym, key=lambda x: -abs(x[3] - 0.5))[:10])
     after = input_hashes()
     print("inputs after:", after)
+    elapsed = time.monotonic() - t0
+    print(f"wall time: {elapsed / 60:.1f} minutes with {jobs()} jobs")
     if after != before:
         sys.exit("inputs changed during the run: " + ", ".join(k for k in before if before[k] != after[k]))
     if "--write" in sys.argv:
-        REPORT.write_text(report(rows, sym, gsym, fit, score, (before, after)), encoding="utf-8")
+        if tuning:
+            TUNING_REPORT.write_text(tuning_report(rows, over, bad_sym, bad_gsym, (before, after), elapsed),
+                                     encoding="utf-8")
+        else:
+            REPORT.write_text(report(rows, sym, gsym, fit, score, (before, after)), encoding="utf-8")
+    sys.exit(1 if blocking or bad_sym or bad_gsym else 0)

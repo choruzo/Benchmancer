@@ -1,9 +1,9 @@
 # LS-03 explanation evaluation and certification
 
-[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v8.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
+[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v9.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
 
 This is the operator's decision for how LS-03 explanations are evaluated. It is
-preregistered in `ladder-review-v8.json` (`ladder-review-8`, for protocol `ladder-10`), whose SHA-256 is pinned in
+preregistered in `ladder-review-v9.json` (`ladder-review-9`, for protocol `ladder-11`), whose SHA-256 is pinned in
 `ladder_review.SPEC_SHA256` and in the [freeze record](../examples/ls03/ls03-freeze.json),
 together with the judge prompt. Nothing here has run. Running the judge is inference and
 needs its own approval.
@@ -51,8 +51,8 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
   question, the reference answer, the answer and the explanation. It returns H1–H4, an
   `ambiguous` flag and a short rationale. `ladder_review.judge_prompt` renders it offline.
 - Before any judge run, the operator pins `model_id`, `model_version` (a weights digest
-  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-10` with its
-  SHA-256, temperature 0 and `ladder-review-8` are fixed by the spec. `judge_problems`
+  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-11` with its
+  SHA-256, temperature 0 and `ladder-review-9` are fixed by the spec. `judge_problems`
   rejects a configuration with a missing or different value.
 - The judge must not be an evaluated model, and the list of evaluated models is required.
   An empty list is rejected, and so is any entry without both `model_id` and `model_family`
@@ -88,13 +88,18 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
     names match only whole stems, so `philosopher-7b` is not `phi`. Since `ladder-review-8`
     (review of `ladder-9`, M2) same-vendor names are mapped by `family_aliases` (`chatglm`,
     `visualglm`, `codegeex` and `cogvlm` are `glm`, so `GLM-4-9B-Chat` and `ChatGLM3-6B` are
-    both `glm`; `tinyphi` is `phi`, `minigpt` is `openai`, `yicoder` is `yi`), and the id's
-    camel-case parts count as tokens, so a family shorter than four letters (`glm`, `mpt`,
-    `phi`, `yi`, `gpt`) matches a whole part: `TinyPhi` is `phi`, `MiniGPT4` is `openai`.
-    Matching fails safe: a name that merely contains a family of four or more letters is taken
-    as that family and rejects the judge (`ollama` is `llama`, `Marcoroni` is `qwen` through
-    `marco`, and `MiniGPT4` is `openai` although MiniGPT-4 is built on Vicuna); the operator
-    then picks another judge.
+    both `glm`; `tinyphi` is `phi`, `yicoder` is `yi`), and the id's camel-case parts count as
+    tokens, so a family shorter than four letters (`glm`, `mpt`, `phi`, `yi`, `gpt`) matches a
+    whole part: `TinyPhi` is `phi`. Since `ladder-review-9` (review of `ladder-10`, M1) a token
+    that is an alias as a whole counts only as that alias, and the alias table maps `minigpt`,
+    `vicuna` and `llava` to `llama` (so `MiniGPT4` is `llama`, not `openai`: MiniGPT-4 is built on
+    Vicuna), `command` and `aya` to `cohere`, `internvl` to `internlm` and `moonshot` to `kimi`;
+    tests check each pair in both directions. Matching fails safe: a name that merely contains a
+    family of four or more letters is taken as that family and rejects the judge (`ollama` is
+    `llama`, `Marcoroni` is `qwen` through `marco`); the operator then picks another judge. Names
+    that only look alike do not match, and tests keep the reviewer's cases: `OLMo` is not `o1`
+    (openai), `dolphin` is not `phi`, and `ollama/qwen2.5:7b` is `qwen`, not `llama` (the org
+    prefix is removed first).
   - **Limitation:** lineage is only as good as the declared families, the alias table and the
     known family list. A fine-tune, distillation or merge published under an unrelated name,
     with no known family in its id, passes unless the operator declares its base family. The
@@ -131,7 +136,7 @@ discrepant ones, up to 2 per stratum are drawn. A stratum's floor is therefore
 `max(min(size, 3), discrepant drawn + ambiguous drawn)`.
 
 **Determinism:** within each stratum, items are sorted by `response_id` and shuffled with
-`random.Random("ladder-review-8/sample/<stratum>")`. The sample does not depend on input
+`random.Random("ladder-review-9/sample/<stratum>")`. The sample does not depend on input
 order. Tests check that a shuffled input gives the same sample and packets, that every
 stratum gets at least `min(size, 3)` items and an overlap item, and that correct,
 incorrect, ambiguous and discrepant cases are present.
@@ -219,7 +224,7 @@ adds the same effort again.
 
 ## Seeds: exploration is not certification
 
-The evaluation plan (10 seeds per cell, 890 waves) is **exploratory**. It finds where the
+The evaluation plan (10 seeds per cell, 790 waves) is **exploratory**. It finds where the
 model fails and estimates effects with wide intervals. It is not statistical
 certification, and no LS-03 report may call it one. With 10 seeds, even 10/10 only gives
 a 95% Wilson lower bound of 0.72.
@@ -229,15 +234,16 @@ a 95% Wilson lower bound of 0.72.
 Status: specified, **not frozen and not executed**. It needs a separate approval, a
 freeze record and its own window.
 
-- **Cells:** the 19 variants at 32K, depth 50, `en`: 570 waves, about 1.57 h (2.35 h
-  pessimistic) with the LS-03 estimate.
+- **Cells:** the 17 campaign variants at 32K, depth 50, `en`: 510 waves, about 1.40 h (2.11 h
+  pessimistic) with the LS-03 estimate. Experimental families (`claims` since `ladder-11`, under
+  the campaign rule) have no certification cell and contribute nothing to certification scores.
 - **Seeds:** at least 30 distinct seeds per cell, from `<protocol>/certification`
-  (`ladder-10/certification` today). A test checks that they are disjoint from the pilot
+  (`ladder-11/certification` today). A test checks that they are disjoint from the pilot
   and evaluation seeds and absent from the freeze record.
 - **Intervals:**
   - Wilson 95% interval per cell for `correct`, `grounded` and, in `_gap`, correct abstention.
   - Paired `_plain` − base differences, with exact McNemar tests and Newcombe intervals.
-  - Holm correction across the 8 base/control contrasts.
+  - Holm correction across the 7 base/control contrasts of the campaign families.
 - **Preregistered acceptance criteria:**
   - A family passes when the Wilson lower bound is ≥ 0.70 (at least 26/30) for **both**
     `correct` and `grounded`, in its base and its `_plain` cell. `correct` alone would

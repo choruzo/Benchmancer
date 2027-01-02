@@ -1,9 +1,29 @@
 {
+ "campaign_families": [
+  "chain",
+  "impact",
+  "aggregate",
+  "conflict",
+  "regression",
+  "consolidate",
+  "continuity",
+  "chain_plain",
+  "impact_plain",
+  "aggregate_plain",
+  "conflict_plain",
+  "regression_plain",
+  "consolidate_plain",
+  "continuity_plain",
+  "chain_gap",
+  "conflict_gap",
+  "consolidate_gap"
+ ],
+ "campaign_rule": "If the ladder-11 review finds a blocker, the affected variant or family (according to the real scope of the problem) is excluded from the initial campaign, keeps its implementation as experimental, is documented as a limitation, and contributes nothing to certification scores. No ladder-12 in this phase.",
  "case_version": "longserve-1",
  "cell_counts": {
-  "ext-128k": 8,
-  "ext-8k": 16,
-  "primary": 65
+  "ext-128k": 7,
+  "ext-8k": 14,
+  "primary": 58
  },
  "cells": [
   {
@@ -92,27 +112,6 @@
   },
   {
    "depth": 5,
-   "family": "claims",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 50,
-   "family": "claims",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 95,
-   "family": "claims",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 5,
    "family": "regression",
    "lang": "en",
    "tier": "primary",
@@ -254,27 +253,6 @@
   {
    "depth": 95,
    "family": "conflict_plain",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 5,
-   "family": "claims_plain",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 50,
-   "family": "claims_plain",
-   "lang": "en",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 95,
-   "family": "claims_plain",
    "lang": "en",
    "tier": "primary",
    "window": 32768
@@ -435,13 +413,6 @@
   },
   {
    "depth": 50,
-   "family": "claims",
-   "lang": "es",
-   "tier": "primary",
-   "window": 32768
-  },
-  {
-   "depth": 50,
    "family": "regression",
    "lang": "es",
    "tier": "primary",
@@ -485,13 +456,6 @@
   {
    "depth": 50,
    "family": "conflict",
-   "lang": "en",
-   "tier": "ext-8k",
-   "window": 8192
-  },
-  {
-   "depth": 50,
-   "family": "claims",
    "lang": "en",
    "tier": "ext-8k",
    "window": 8192
@@ -547,13 +511,6 @@
   },
   {
    "depth": 50,
-   "family": "claims_plain",
-   "lang": "en",
-   "tier": "ext-8k",
-   "window": 8192
-  },
-  {
-   "depth": 50,
    "family": "regression_plain",
    "lang": "en",
    "tier": "ext-8k",
@@ -597,13 +554,6 @@
   {
    "depth": 50,
    "family": "conflict",
-   "lang": "en",
-   "tier": "ext-128k",
-   "window": 131072
-  },
-  {
-   "depth": 50,
-   "family": "claims",
    "lang": "en",
    "tier": "ext-128k",
    "window": 131072
@@ -997,97 +947,6 @@
   },
   {
    "a": {
-    "family": "claims_plain"
-   },
-   "b": {
-    "family": "claims"
-   },
-   "depth": 5,
-   "kind": "paired",
-   "lang": "en",
-   "name": "distractors/claims/32k/d5",
-   "window": 32768
-  },
-  {
-   "a": {
-    "family": "claims_plain"
-   },
-   "b": {
-    "family": "claims"
-   },
-   "depth": 50,
-   "kind": "paired",
-   "lang": "en",
-   "name": "distractors/claims/32k/d50",
-   "window": 32768
-  },
-  {
-   "a": {
-    "family": "claims_plain"
-   },
-   "b": {
-    "family": "claims"
-   },
-   "depth": 95,
-   "kind": "paired",
-   "lang": "en",
-   "name": "distractors/claims/32k/d95",
-   "window": 32768
-  },
-  {
-   "a": {
-    "lang": "en"
-   },
-   "b": {
-    "lang": "es"
-   },
-   "depth": 50,
-   "family": "claims",
-   "kind": "paired",
-   "name": "language/claims/32k/d50",
-   "window": 32768
-  },
-  {
-   "a": {
-    "window": 8192
-   },
-   "b": {
-    "window": 32768
-   },
-   "depth": 50,
-   "family": "claims",
-   "kind": "paired",
-   "lang": "en",
-   "name": "length/claims/d50/8k-vs-32k"
-  },
-  {
-   "a": {
-    "window": 32768
-   },
-   "b": {
-    "window": 131072
-   },
-   "depth": 50,
-   "family": "claims",
-   "kind": "paired",
-   "lang": "en",
-   "name": "length/claims/d50/32k-vs-128k"
-  },
-  {
-   "a": {
-    "depth": 5
-   },
-   "b": {
-    "depth": 95
-   },
-   "family": "claims",
-   "kind": "unpaired",
-   "lang": "en",
-   "name": "position/claims/32k/d5-vs-d95",
-   "window": 32768
-  },
-  {
-   "a": {
     "family": "regression_plain"
    },
    "b": {
@@ -1415,6 +1274,9 @@
   }
  ],
  "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+ "experimental": [
+  "claims"
+ ],
  "families": [
   "chain",
   "impact",
@@ -1437,9 +1299,9 @@
   "consolidate_gap"
  ],
  "integrity_seeds": {
-  "adversarial10": [
-   83000000,
-   83000600
+  "adversarial11": [
+   84000000,
+   84000600
   ],
   "burned_500k": [
    500000,
@@ -1469,6 +1331,14 @@
    930000,
    930600
   ],
+  "burned_940k": [
+   940000,
+   940600
+  ],
+  "burned_adversarial10": [
+   83000000,
+   83000600
+  ],
   "burned_adversarial8": [
    81000000,
    81000600
@@ -1480,6 +1350,14 @@
   "burned_design8": [
    80000000,
    80100000
+  ],
+  "burned_diagnostic11": [
+   85000000,
+   85000900
+  ],
+  "burned_review10": [
+   75000000,
+   75008000
   ],
   "burned_review6": [
    40000000,
@@ -1498,8 +1376,8 @@
    71100900
   ],
   "reserved": [
-   940000,
-   940600
+   950000,
+   950600
   ],
   "tuning": [
    0,
@@ -1517,9 +1395,9 @@
   "regression": "N4"
  },
  "modules": {
-  "integrity.py": "92f02d3dae6d9feda66d39bf27fb5197f69fcf20cd8ebf3b8eee63b9c1f4e883",
-  "ladder.py": "c33c3fb7ac8178118410b670f5ef2e0c23e0f159896a3c1c04c0291aaefe4e36",
-  "ladder_review.py": "55254c64ec4fba9537d961f79ab09faaa65a53363912545cfb467968ab956bf1",
+  "integrity.py": "170a1ca3310e4c49854bda80f13380bb17942edbacbdeb244bbe317e70fef358",
+  "ladder.py": "a81534bc0ed9ee8ae3925dd3c0813c8ac96ae9a72176776cb180479f8cedf068",
+  "ladder_review.py": "9b9ae2ab7cef312b6758817c7a17a5b2a262c350dd3be034ef2d8e13527e3b0c",
   "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
@@ -1532,11 +1410,11 @@
  "plans": {
   "eval": {
    "blocks": {
-    "ext-128k": 0.75,
-    "ext-8k": 0.19,
-    "primary": 1.79
+    "ext-128k": 0.66,
+    "ext-8k": 0.17,
+    "primary": 1.6
    },
-   "cases_sha256": "a5369aeb99aec35c68c732ccb29c18d8e44e23858185ff5afc77ef2b6d163023",
+   "cases_sha256": "477e5ed9cb874e10db872c9839d3e06c0ae3b783a280b0834111d0c16bc630be",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1563,38 +1441,38 @@
     },
     "by_window": {
      "131072": {
-      "seconds": 2685,
-      "waves": 80
+      "seconds": 2351,
+      "waves": 70
      },
      "32768": {
-      "seconds": 6416,
-      "waves": 650
+      "seconds": 5739,
+      "waves": 580
      },
      "8192": {
-      "seconds": 682,
-      "waves": 160
+      "seconds": 600,
+      "waves": 140
      }
     },
     "corpus_mb": 12.5,
-    "hours": 2.73,
-    "pessimistic_hours": 4.09,
-    "requests": 890,
-    "run_mb": 55.8,
-    "run_mb_upper": 167.5,
+    "hours": 2.42,
+    "pessimistic_hours": 3.63,
+    "requests": 790,
+    "run_mb": 49.6,
+    "run_mb_upper": 148.8,
     "runs": 3,
-    "seconds": 9813,
-    "waves": 890
+    "seconds": 8721,
+    "waves": 790
    },
    "file": "ls03-eval.json",
-   "requests": 890,
-   "sha256": "7fecc791952fe3c4ed6cd0c8e92b106d19201e4a2568106b1200cdd373bb549c",
-   "waves": 890
+   "requests": 790,
+   "sha256": "e338f7c7b60345694a032c3acd3ce67b687bf771ff7a406f030dd4d7fa4c343a",
+   "waves": 790
   },
   "pilot": {
    "blocks": {
-    "pilot": 0.09
+    "pilot": 0.08
    },
-   "cases_sha256": "5518d99139d83da430c1af9f4194721a93cad61125c0c7079cd23bbfc52618a5",
+   "cases_sha256": "25ea7e89c70c6a0b25906ba411cbd877764aaff3f01a1363c686943271967c6f",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1621,58 +1499,58 @@
     },
     "by_window": {
      "32768": {
-      "seconds": 188,
-      "waves": 19
+      "seconds": 168,
+      "waves": 17
      },
      "8192": {
-      "seconds": 115,
-      "waves": 27
+      "seconds": 103,
+      "waves": 24
      }
     },
     "corpus_mb": 12.5,
-    "hours": 0.09,
-    "pessimistic_hours": 0.13,
-    "requests": 46,
-    "run_mb": 2.4,
-    "run_mb_upper": 7.3,
+    "hours": 0.08,
+    "pessimistic_hours": 0.12,
+    "requests": 41,
+    "run_mb": 2.2,
+    "run_mb_upper": 6.5,
     "runs": 1,
-    "seconds": 313,
-    "waves": 46
+    "seconds": 281,
+    "waves": 41
    },
    "file": "ls03-pilot.json",
-   "requests": 46,
-   "sha256": "0f7b9a770667e485f6baa813ea963de33d77c2af89227da8d57639cdd0c7052f",
-   "waves": 46
+   "requests": 41,
+   "sha256": "86f4380cd5ae1bebef4566bca4048434247ed3863ecebabb32a500976c87e372",
+   "waves": 41
   }
  },
- "protocol": "ladder-10",
+ "protocol": "ladder-11",
  "reserve": 512,
  "review": {
   "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
-  "ladder-review-v8.json": "2b0d309948abfcbb6f909fef086a7efd763e78c2828c5aad8e4f3a932ba804da"
+  "ladder-review-v9.json": "274dfcd07829b4145774056e3999fec1545a836900b81b618f2f49b53683a9b3"
  },
  "rubric": {
-  "id": "ladder-rubric-10",
-  "sha256": "9a223e1fb199f23bb06fa94c805760b298bbc14e056bc7b7cdb5930812f98ed1"
+  "id": "ladder-rubric-11",
+  "sha256": "b65470a111d7ff47b655a4c458dd6bc0336950991d9cf759440845889362a64e"
  },
  "seeds": {
   "eval": [
-   2116035,
-   3026488,
-   3075002,
-   3282080,
-   4894865,
-   4990919,
-   8413256,
-   8611415,
-   9067436,
-   9475457
+   2162192,
+   3504189,
+   4039041,
+   4045155,
+   4911376,
+   5276749,
+   5846100,
+   5941943,
+   6057055,
+   8451710
   ],
   "pilot": [
-   1866398
+   3006236
   ]
  },
  "seeds_per_cell": 10,
  "spacing": 12,
- "status": "candidate: pending an independent review of ladder-10 and explicit operator approval; not executed"
+ "status": "candidate: pending an independent review of ladder-11 and explicit operator approval; not executed"
 }

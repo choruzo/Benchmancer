@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v10-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v11-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -151,7 +151,7 @@ def solve(task, counterfactual=False):
             return dict(decision="INSUFFICIENT", blocking="UNKNOWN", evidence=refs(*plain), rejected="",
                         explanation=f"The latency reports {', '.join('REF ' + r for r, _ in timed)} disagree and "
                                     f"no raw log of {build} resolves them, so the decision cannot be made. The "
-                                    f"uncontested reports REF {plain[0]} and REF {plain[1]} pass.")
+                                    f"uncontested report REF {plain[0]} passes.")
         (log, rm), = raw
         ok = [r for r, m in timed if m[2] == rm[2]]
         bad = [r for r, m in timed if m[2] != rm[2]]
