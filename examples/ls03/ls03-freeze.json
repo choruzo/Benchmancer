@@ -1449,9 +1449,17 @@
    700000,
    701200
   ],
-  "reserved": [
+  "burned_900k": [
    900000,
    900600
+  ],
+  "burned_review6": [
+   40000000,
+   44001500
+  ],
+  "reserved": [
+   910000,
+   910600
   ],
   "tuning": [
    0,
@@ -1469,9 +1477,9 @@
   "regression": "N4"
  },
  "modules": {
-  "integrity.py": "2ea641291b8df98c66dc0edd96c031367d059aa9293578afb57497a0ac62638d",
-  "ladder.py": "79eeaf50391e77ab17e6e477fee2fa52201c1017767d0dd36ba78e422f15bbf0",
-  "ladder_review.py": "3dd06af1832f417c94bd1d21c8524fee457e94aaf1a99946fc5990cc7befdb27",
+  "integrity.py": "4dda917de27d850559fc57777610ca68fcf93fbaac0f8945dd52342c9adfc4a5",
+  "ladder.py": "2f06ef2b2de8c0351e1b2a1a89a031f252f65e4c0ee3f5fa5c8ce6fdf89834f9",
+  "ladder_review.py": "b9265915d0f4266406fc18ac846a17c0d9999e386eddc0fc66ce88e822fd76b7",
   "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
@@ -1488,7 +1496,7 @@
     "ext-8k": 0.19,
     "primary": 1.79
    },
-   "cases_sha256": "be33c1716343ef69a20f5b00258f03af9074cb6c319187697a762271d6b46667",
+   "cases_sha256": "fd5e40c24c9a36643875c908319d26d0313301ddebdbeb8fdd859b5a4c667a6c",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1539,14 +1547,14 @@
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "876c6f10eb5faa525fb1be165565cb881c4c0c1fee1cd2502408f406f3995849",
+   "sha256": "dc1e1d9ddb83970a62d0ac67d9d9763e3bb534b01a3b0866e06f5b95640074cd",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "414aaa4bda6fcc21221dac6630aedc8ca1854b3b07010c0e300aaef0670b55aa",
+   "cases_sha256": "92fa868d7b273b0169de737ebe929cb76df92acbe89dcd7bb176af397c96ddbc",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1593,38 +1601,38 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "a9a00e838214efabcc4260765a9d335547ec86a8f41de28e6f04eea992b7698d",
+   "sha256": "df462517b5c5773dfd5903aa5e2fad3192e275ca6165c4aaea12d321ee9a75a9",
    "waves": 46
   }
  },
- "protocol": "ladder-6",
+ "protocol": "ladder-7",
  "reserve": 512,
  "review": {
   "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
-  "ladder-review-v4.json": "8b20222840ba89d0a3a03ce7f8aa0f46438b276e5ed3b1a20cce6286201499f9"
+  "ladder-review-v5.json": "d98380cd8439f713ba8aae106cb1c0a6370642f79cbdc357b551f06eb7f4d09a"
  },
  "rubric": {
-  "id": "ladder-rubric-6",
-  "sha256": "3a2b93055843926a17db300e8201df34d3a1fd912333b25a4aab178931676dd2"
+  "id": "ladder-rubric-7",
+  "sha256": "7d2697edd41d42b4ab0996d1a00e801cedb936b44fe981ad8a0865dbfb51eb70"
  },
  "seeds": {
   "eval": [
-   1302763,
-   2153423,
-   3122130,
-   4017120,
-   4217579,
-   6891351,
-   7206942,
-   7351971,
-   7509429,
-   8527306
+   2646033,
+   2736938,
+   5457950,
+   5530654,
+   6177970,
+   8974376,
+   9057057,
+   9117626,
+   9554617,
+   9979996
   ],
   "pilot": [
-   8744691
+   5386156
   ]
  },
  "seeds_per_cell": 10,
  "spacing": 12,
- "status": "candidate: pending an independent review of ladder-6 and explicit operator approval; not executed"
+ "status": "candidate: pending an independent review of ladder-7 and explicit operator approval; not executed"
 }

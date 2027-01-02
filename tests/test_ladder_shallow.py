@@ -36,10 +36,15 @@ from benchmancer import ladder as L
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "docs" / "longserve-ladder-integrity.md"
 DEPTHS = (5, 50, 95)
-# Symmetry limits: |P(true > competitor) - 0.5| pooled over depths, and per depth (about a third of
-# the cases each, so a wider band); total variation of record types.
+# Symmetry limits: |P(true > competitor) - 0.5| and the largest difference of record-type shares,
+# pooled over depths and per depth. Each limit is the larger of a floor (0.1 pooled, 0.15 per depth)
+# and SYMMETRY_Z standard errors: 0.5 / sqrt(n) for P, 0.5 * sqrt(2) / sqrt(n) for a difference of
+# two shares. SYMMETRY_Z = 4 is about a Bonferroni bound over the ~1,500 statistics of a run, so a
+# flag means more than chance (ladder-6 used 1.5 / sqrt(n), narrower than one such band; review
+# NIT). Symmetry statistics use every seed at every depth (no learning, so three times the data).
 SYMMETRY_LIMIT = 0.1
 SYMMETRY_DEPTH_LIMIT = 0.15
+SYMMETRY_Z = 4.0
 # Development gate on the tuning seeds (operator decision for ladder-6): every gated rule within
 # base + 0.08, so that the reserved run (limit base + 0.15) is not tuned to its edge.
 TUNING_LIMIT = 0.08
@@ -65,6 +70,12 @@ def seeds(which):
 @lru_cache(maxsize=None)
 def cases(family, which):
     return tuple(case(L.world(L.Task(family, s, DEPTHS[s % 3]))) for s in seeds(which))
+
+
+@lru_cache(maxsize=None)
+def cases_every_depth(family, which):
+    """Every seed at every depth: for the symmetry statistics, which learn nothing."""
+    return tuple(case(L.world(L.Task(family, s, d))) for s in seeds(which) for d in DEPTHS)
 
 
 def W(c):
@@ -398,6 +409,16 @@ def _(c):
     return (c.expected["pool"] in free) / len(free) if free else None
 
 
+@rule("chain", "pool", "among pools mentioned twice, the one whose letter/digit pattern another pool shares "
+                       "(review of ladder-6, B1)")
+def _(c):
+    mentions = Counter(p for t in c.records for p in re.findall(r"pool-[0-9a-f]{6}", t))
+    twice = [p for p, k in mentions.items() if k == 2]
+    twins = [p for p in twice if any(I.id_pattern(p) == I.id_pattern(o) for o in mentions if o != p)]
+    pick = twins or twice
+    return sum(p == c.expected["pool"] for p in pick) / len(pick) if pick else None
+
+
 # impact (ladder-3 review: any runtime dependency; ladder-5 review: record counts)
 @rule("impact", "affected", "every component with a runtime dependency other than the target")
 def _(c):
@@ -645,12 +666,36 @@ def _claims_count_rule(fit, score):
     return sum(hits) / len(hits)
 
 
+def _claims_build_count_rule(fit, score):
+    """Lookup: (number of measurements of the summary's build) -> most frequent label per claim
+    (review of ladder-6, M2: two build measurements meant a second UNSUPPORTED claim)."""
+    def items(cs):
+        for c in cs:
+            build = re.search(r"release summary / (build-[0-9a-f]{6})", "\n".join(c.records))[1]
+            k = sum(f"/ measurement / {build} /" in x for x in c.records)
+            for i in range(len(_claims(c))):
+                yield k, c.expected[f"C{i + 1}"]
+    table = defaultdict(Counter)
+    for n, y in items(fit):
+        table[n][y] += 1
+    hits = [table[n].most_common(1)[0][0] == y if table[n] else False for n, y in items(score)]
+    return sum(hits) / len(hits)
+
+
+@rule("claims", "per claim", "label by the number of measurements of the summary's build (review of ladder-6, M2)",
+      _claim_base)
+def _(c):
+    return None     # fitted lookup: see _claims_build_count_rule and family_rules
+
+
 def family_rules(family, fit, score):
     """Rows for the regression rules of one family (or control): fitted choices use ``fit``."""
     base_family = L.Task(family, 1, 50).base
     out = []
     for field, name, fn, base in RULES.get(base_family, []):
-        if name.startswith("label by the number of measurements"):
+        if name.startswith("label by the number of measurements of the summary's build"):
+            s, n = _claims_build_count_rule(fit, score), len(score)
+        elif name.startswith("label by the number of measurements"):
             s, n = _claims_count_rule(fit, score), len(score)
         else:
             vals = [v for v in (fn(c) for c in score) if v is not None]
@@ -728,7 +773,7 @@ def symmetry(family, which, depth=None):
     + P(tie) / 2, 0.5 when the true value's rank is uniform; for the record types the true value
     and the competitor come from, it is the total variation distance of the two distributions."""
     out = []
-    cs = [c for c in cases(family, which) if depth is None or c.depth == depth]
+    cs = [c for c in cases_every_depth(family, which) if depth is None or c.depth == depth]
     where = "all depths" if depth is None else f"depth {depth}"
     for key in cs[0].kinds:
         pairs, n = [], 0
@@ -767,7 +812,14 @@ def symmetry_all(family, which):
 
 
 _COUNTS = ("c", "seg", "kvs", "t", "n", "qrec", "Q", "NQ", "idf", "qidf", "kvmax", "kvdistinct", "words",
-           "fields", "lines", "share", "maxfreq", "agree", "distinct")
+           "fields", "lines", "share", "maxfreq", "agree", "distinct", "idpat", "idtwin")
+
+
+def _auc(a, b):
+    """P(x > y) + P(x = y) / 2 for x from a and y from b (Mann-Whitney, by counting)."""
+    from bisect import bisect_left, bisect_right
+    b = sorted(b)
+    return sum(bisect_left(b, v) + 0.5 * (bisect_right(b, v) - bisect_left(b, v)) for v in a) / (len(a) * len(b))
 
 
 def gap_symmetry(base, which, support=0.1):
@@ -776,15 +828,16 @@ def gap_symmetry(base, which, support=0.1):
     pooled and per depth, for features present in at least ``support`` of the cases."""
     out = []
     for depth in (None, *DEPTHS):
-        pos = [I._memo("features", c) for c in cases(base, which) if depth is None or c.depth == depth]
-        gap = [I._memo("features", c) for c in cases(base + "_gap", which) if depth is None or c.depth == depth]
+        pos = [I._memo("features", c) for c in cases_every_depth(base, which) if depth is None or c.depth == depth]
+        gap = [I._memo("features", c) for c in cases_every_depth(base + "_gap", which)
+               if depth is None or c.depth == depth]
         names = Counter(k for x in pos + gap for k, v in x.items() if v and k.split(":", 1)[0] in _COUNTS)
         where = "all depths" if depth is None else f"depth {depth}"
         for name, df in sorted(names.items()):
             if df < support * (len(pos) + len(gap)):
                 continue
-            a, b = sorted(x.get(name, 0) for x in gap), [x.get(name, 0) for x in pos]
-            auc = sum(sum(v > w for w in b) + 0.5 * sum(v == w for w in b) for v in a) / (len(a) * len(b))
+            a, b = [x.get(name, 0) for x in gap], [x.get(name, 0) for x in pos]
+            auc = _auc(a, b)
             out.append((f"{base}+_gap", name, f"P(_gap > positive), {where}", auc, len(a) + len(b)))
     return out
 
@@ -793,9 +846,8 @@ def asymmetric(x):
     """Over the symmetry limit (pooled) or the per-depth limit. Question-overlap features (a
     record naming the question's ids) are the intended retrieval and are reported only."""
     key, feature, stat, value, n = x
-    # Per depth: at least 0.15, wider when the depth has few cases (three standard errors of a
-    # proportion, 1.5 / sqrt(n)).
-    limit = SYMMETRY_LIMIT if stat.endswith("all depths") else max(SYMMETRY_DEPTH_LIMIT, 1.5 / n ** 0.5)
+    se = 0.5 / n ** 0.5 * (2 ** 0.5 if stat.startswith("largest type share") else 1)
+    limit = max(SYMMETRY_LIMIT if stat.endswith("all depths") else SYMMETRY_DEPTH_LIMIT, SYMMETRY_Z * se)
     if stat.startswith("largest type share"):
         return value > limit
     base = feature.split(":", 1)[0]
@@ -921,17 +973,47 @@ class SeedTests(unittest.TestCase):
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
         self.assertEqual(record["integrity_seeds"], {k: list(v) for k, v in L.INTEGRITY_SEEDS.items()})
         self.assertTrue(record["status"].startswith("candidate: pending an independent review"))
-        sets = {k: set(range(*v)) for k, v in L.INTEGRITY_SEEDS.items()}
+        sets = L.INTEGRITY_SEEDS
         plan = set(L.seeds("eval", L.SEEDS_PER_CELL)) | set(L.seeds("pilot", 1)) | set(L.seeds("certification", 30))
-        for name, seeds_ in sets.items():
-            self.assertFalse(seeds_ & plan, name)
-            for other, more in sets.items():
+        for name, (lo, hi) in sets.items():
+            self.assertFalse({s for s in plan if lo <= s < hi}, name)
+            for other, (lo2, hi2) in sets.items():
                 if other != name:
-                    self.assertFalse(seeds_ & more, (name, other))
-        self.assertEqual(set(seeds("tuning-fit")) | set(seeds("tuning-score")), sets["tuning"])
+                    self.assertTrue(hi <= lo2 or hi2 <= lo, (name, other))
+        self.assertEqual(set(seeds("tuning-fit")) | set(seeds("tuning-score")), set(range(*sets["tuning"])))
         report = REPORT.read_text(encoding="utf-8")
         self.assertIn(f"(`{L.VERSION}`)", report)
         self.assertIn(str(L.INTEGRITY_SEEDS["reserved"]), report)
+
+
+class IdPatternTests(unittest.TestCase):
+    """Review of ladder-6, B1 and M5: an orphan pool and a replacement component drawn with the
+    pattern of the true one were "pattern twins" that singled it out. Since ladder-7 every
+    identifier of one kind in a case shares a single pattern, in every family and control."""
+
+    def test_no_identifier_has_a_pattern_twin(self):
+        for family in L.FAMILIES:
+            for seed in range(60):
+                for cf in (False, True):
+                    if cf and family not in L.BASES:
+                        continue
+                    w = L.world(L.Task(family, seed, DEPTHS[seed % 3]), counterfactual=cf)
+                    texts = [r["text"] for r in w.rows] + [w.question]
+                    ids = {x for t in texts for x in I._IDS.findall(t) if not x.startswith(("T-", "D-", "r"))}
+                    kinds = defaultdict(set)
+                    for x in ids:
+                        kinds[I.shape(x)].add(I.id_pattern(x))
+                    self.assertTrue(all(len(p) == 1 for p in kinds.values()), (family, seed, cf, dict(kinds)))
+
+    def test_pattern_features_see_twins(self):
+        twin = I.Case(records=("pool registry / pool pool-1a2b3c / owner=team-aaaaaa",
+                               "pool registry / pool pool-4d5e6f / owner=team-bbbbbb",
+                               "pool registry / pool pool-abc123 / owner=team-cccccc"), question="q", expected={},
+                      kinds={})
+        f = I.features(twin)
+        self.assertEqual((f["idpat:<pool>:patterns"], f["idpat:<pool>:twins"], f["idpat:<pool>:maxgroup"]), (2, 2, 2))
+        self.assertEqual(I.id_twins(twin.records)["pool-abc123"], 0)
+        self.assertEqual(I.family_of("idpat:<pool>:twins"), "id pattern")
 
 
 class ReferenceSolverTests(unittest.TestCase):
@@ -1037,7 +1119,9 @@ SEED_SETS = (
     ("burned_500k", "500000-500299", "ladder-5 reserved set 1, scored once; flagged aggregate", "burned"),
     ("burned_600k", "600000-600299", "ladder-5 reserved set 2, scored once", "burned"),
     ("burned_700k", "700000-701199", "ladder-5 independent review (reviewer's fresh seeds)", "burned"),
-    ("reserved", "900000-900599", "ladder-6 reserved set, scored once for this report", "validation of ladder-6"),
+    ("burned_900k", "900000-900599", "ladder-6 reserved set, scored once", "burned"),
+    ("burned_review6", "40000000-44001499", "ladder-6 independent review (reviewer's analysis seeds)", "burned; never used"),
+    ("reserved", "910000-910599", "ladder-7 reserved set, scored once for this report", "validation of ladder-7"),
 )
 
 

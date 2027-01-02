@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v6-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v7-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -625,6 +625,22 @@ class ReviewTests(unittest.TestCase):
         self.assertEqual(row["cited"], clean["cited"] + 1)
         self.assertLess(row["precision"], 1.0)
         self.assertEqual(row["correct"], clean["correct"])
+
+    def test_non_ascii_digits_are_fabricated_not_a_crash(self):
+        # Review of ladder-6, M4: str.isdigit() accepts "²", which then failed the int sort.
+        task = L.Task("chain", 3, 50)
+        good = solve(task)
+        for junk in ("²", "１２３", "12³"):
+            r = L.assess(json.dumps(dict(good, evidence=good["evidence"] + "," + junk)), task)
+            self.assertEqual(r["justification"]["evidence"]["fabricated"], [junk])
+            self.assertFalse(r["grounded"])
+
+    def test_ref_prefix_without_separator_is_not_fabricated(self):
+        task = L.Task("chain", 3, 50)
+        good = solve(task)
+        ev = ",".join(f"REF{x}" for x in good["evidence"].split(","))
+        row = L.assess(json.dumps(dict(good, evidence=ev)), task)["justification"]["evidence"]
+        self.assertEqual((row["fabricated"], row["precision"], row["recall"]), ([], 1.0, 1.0))
 
     def test_every_control_has_a_record_at_the_requested_depth(self):
         for family in L.FAMILIES:

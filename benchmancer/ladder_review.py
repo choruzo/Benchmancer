@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v4.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v5.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v4.json")
-SPEC_ID = "ladder-review-4"
-SPEC_SHA256 = "8b20222840ba89d0a3a03ce7f8aa0f46438b276e5ed3b1a20cce6286201499f9"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v5.json")
+SPEC_ID = "ladder-review-5"
+SPEC_SHA256 = "d98380cd8439f713ba8aae106cb1c0a6370642f79cbdc357b551f06eb7f4d09a"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -98,16 +98,19 @@ def lineage(name):
     deepseek and qwen) and each other alphabetic token of the id that is a known family."""
     judge = spec()["judge"]
     known, markers = set(judge["known_families"]), judge["lineage_markers"]
+    marks = {*markers["after"], *markers["before"]}
     tokens = normalise_model(name).split("-")
+    # A versioned family token counts by its alphabetic stem: qwen2, llama3 -> qwen, llama.
+    stems = [(re.match(r"[a-z]*", tok)[0] if tok not in marks else tok) for tok in tokens]
     found = {family(name)}
-    for i, tok in enumerate(tokens):
-        if not tok.isalpha():
+    for i, (tok, stem) in enumerate(zip(tokens, stems)):
+        if len(stem) < 2:
             continue
-        if family(tok) in known or tok in known or tok in judge["family_aliases"]:
-            found.add(family(tok))
+        if family(stem) in known or stem in known or stem in judge["family_aliases"]:
+            found.add(family(stem))
         for j in ((i + 1,) if tok in markers["after"] else ()) + ((i - 1,) if tok in markers["before"] else ()):
-            if 0 <= j < len(tokens) and tokens[j].isalpha() and tokens[j] not in (*markers["after"], *markers["before"]):
-                found.add(family(tokens[j]))
+            if 0 <= j < len(tokens) and len(stems[j]) >= 3 and tokens[j] not in marks:
+                found.add(family(stems[j]))
     return found - {""}
 
 

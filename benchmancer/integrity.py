@@ -116,7 +116,7 @@ def _bucket(x):
 # --- case features ---------------------------------------------------------------------------
 
 FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
-            "length", "negation", "co-occurrence", "magnitude")
+            "length", "negation", "co-occurrence", "magnitude", "id pattern")
 FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
              "kvmax": "frequency", "kvdistinct": "frequency",
@@ -128,13 +128,30 @@ FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "words": "length", "wtype": "length", "fields": "length", "lines": "length",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
-             "mid": "magnitude"}
+             "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern"}
 _IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
 _WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
 
 def family_of(name):
     return FAMILY_OF[name.split(":", 1)[0]]
+
+
+def id_pattern(ident):
+    """The letter/digit pattern of an identifier, with its kind: pool-1a2b3c -> pool-9a9a9a,
+    a commit 46b5946 -> 99a99a9. shape() keeps only the kind; this keeps the pattern too, so a
+    rule can pair identifiers of one kind that share a pattern ("pattern twins")."""
+    prefix, sep, body = ident.rpartition("-")
+    pat = re.sub(r"[0-9]", "9", re.sub(r"[A-Za-z]", "a", body))
+    return f"{prefix}{sep}{pat}"
+
+
+def id_twins(texts):
+    """{identifier: number of other identifiers of the same kind with the same pattern} over
+    every identifier in ``texts``."""
+    ids = {x for t in texts for x in _IDS.findall(t)}
+    groups = Counter((shape(x), id_pattern(x)) for x in ids)
+    return {x: groups[(shape(x), id_pattern(x))] - 1 for x in ids}
 
 
 def positional(case):
@@ -239,6 +256,19 @@ def features(case):
                 f["share:" + pair] += 1
             if allvals[i] & allvals[j] & qids:
                 f["qpair:" + pair] += 1
+    # Identifier patterns per kind: how many patterns, how many identifiers share theirs with
+    # another of the kind, the largest such group, and the record types holding a twin.
+    twins = id_twins(case.records)
+    by_kind = defaultdict(list)
+    for x, k in twins.items():
+        by_kind[shape(x) or "<id>"].append((x, k))
+    for kind, items in by_kind.items():
+        f[f"idpat:{kind}:patterns"] = len({id_pattern(x) for x, _ in items})
+        f[f"idpat:{kind}:twins"] = sum(1 for _, k in items if k)
+        f[f"idpat:{kind}:maxgroup"] = max(k for _, k in items) + 1
+    for text, typ in zip(case.records, types):
+        if any(twins.get(x) for x in _IDS.findall(text)):
+            f[f"idtwin:{typ}"] += 1
     # Magnitude and agreement per key=value field.
     by_key = defaultdict(list)
     for text, typ in zip(case.records, types):
@@ -264,7 +294,8 @@ def _memo(kind, case, *args):
     case is kept alive with its entry so that the key is never reused)."""
     key = (kind, id(case), *args)
     if key not in _MEMO:
-        fn = dict(features=features, rows=record_rows, candidates=candidates)[kind]
+        fn = dict(features=features, rows=record_rows, candidates=candidates,
+                  twins=lambda c: id_twins(c.records))[kind]
         _MEMO[key] = (case, fn(case, *args))
     return _MEMO[key][1]
 
@@ -500,8 +531,10 @@ def _pattern(value, text):
 
 def _record_extra(case, i, pi, qids, qtok, n):
     text = case.records[i]
+    twins = _memo("twins", case)
     f = {"qshare": len(set(tokens(text)) & qtok), "qid": len(set(_IDS.findall(text)) & qids),
-         "fields": len(text.split(" / ")), "lines": text.count("\n") + 1}
+         "fields": len(text.split(" / ")), "lines": text.count("\n") + 1,
+         "twin": max((twins.get(x, 0) for x in _IDS.findall(text)), default=0)}
     if pi is not None:
         f["inpos"] = int(i == pi)
         f["adjpos"] = abs(i - pi) / max(n - 1, 1)
@@ -615,6 +648,9 @@ def candidates(case, key, like=None):
         if pi is not None:
             f["inpos"] = int(pi in ix)
             f["adjpos"] = min(abs(i - pi) for i in ix) / max(n - 1, 1)
+        twins = _memo("twins", case)
+        f["twin"] = twins.get(c, 0)
+        f["twinmin"] = int(twins.get(c, 0) == min(twins.get(o, 0) for o in mentions))
         f["qshare"] = max(len(set(tokens(case.records[i])) & qtok) for i in ix)
         f["qid"] = max(len(set(_IDS.findall(case.records[i])) & qids) for i in ix)
         f["fields"] = max(len(case.records[i].split(" / ")) for i in ix)
@@ -625,7 +661,7 @@ def candidates(case, key, like=None):
                 f[f"tok:{tok}"] = 1
         out.append((c, c == value, f))
     # Odd one out: a feature value no other candidate has.
-    for name in ("freq", "ntypes", "ref", "qshare", "fields", "words", "lines"):
+    for name in ("freq", "ntypes", "ref", "qshare", "fields", "words", "lines", "twin"):
         counts = Counter(f.get(name) for _, _, f in out)
         for _, _, f in out:
             f[f"unique:{name}"] = int(counts[f.get(name)] == 1)
@@ -637,7 +673,8 @@ VALUE_FAMILY = {"mag": "magnitude", "freq": "frequency", "freqrank": "frequency"
                 "ref": "position/order", "pos": "position/order", "centre": "position/order",
                 "inpos": "position/order", "adjpos": "position/order", "words": "length", "fields": "length",
                 "lines": "length", "neg": "negation", "ntypes": "source types", "type": "source types",
-                "qshare": "question overlap", "qid": "question overlap", "tok": "lexical", "unique": "co-occurrence"}
+                "qshare": "question overlap", "qid": "question overlap", "tok": "lexical", "unique": "co-occurrence",
+                "twin": "id pattern", "twinmin": "id pattern"}
 
 
 def value_family(name):

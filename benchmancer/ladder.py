@@ -26,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-6"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v6.json")
-RUBRIC_ID = "ladder-rubric-6"
-RUBRIC_SHA256 = "3a2b93055843926a17db300e8201df34d3a1fd912333b25a4aab178931676dd2"
+VERSION = "ladder-7"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v7.json")
+RUBRIC_ID = "ladder-rubric-7"
+RUBRIC_SHA256 = "7d2697edd41d42b4ab0996d1a00e801cedb936b44fe981ad8a0865dbfb51eb70"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -126,31 +126,41 @@ class _Build:
         self.refs = [str(r) for r in self.rng.sample(range(100000000, 999999999), 16)]
         self.rows = []
         self.names = set()
+        self.patterns = {}
         self.ticket = "T-" + sha(f"{VERSION}/ticket/{task.instance}")[:8].upper()
         self.es = task.lang == "es"
 
     def tr(self, en, es):
         return es if self.es else en
 
+    def pattern(self, prefix, width):
+        """The letter/digit pattern shared by every identifier of one kind (prefix and width) in
+        this case, drawn once per case. Every pool, component, commit... of a case has the same
+        pattern as the others of its kind, so no identifier has a "pattern twin" that singles it out
+        (review of ladder-6, B1), and swapping one for another keeps every length."""
+        key = (prefix, width)
+        if key not in self.patterns:
+            while True:
+                pat = tuple(self.rng.random() < 10 / 16 for _ in range(width))   # True: digit
+                if not all(pat):
+                    break
+            self.patterns[key] = pat
+        return self.patterns[key]
+
     def name(self, prefix, width=6):
+        pat = self.pattern(prefix, width)
         while True:
-            value = f"{self.rng.getrandbits(4 * width):0{width}x}"
-            value = f"{prefix}-{value}" if prefix else value
-            if value not in self.names and not value.isdigit():
+            body = "".join(self.rng.choice("0123456789" if d else "abcdef") for d in pat)
+            value = f"{prefix}-{body}" if prefix else body
+            if value not in self.names:
                 self.names.add(value)
                 return value
 
     def name_like(self, other):
-        """A new name with the same prefix and the same pattern of letter and digit runs as
-        ``other``, so that a counterfactual swapping one for the other keeps every length."""
+        """A new name of the same kind as ``other``. Since ladder-7 every name of a kind shares one
+        pattern, so this is name() with other's prefix and width."""
         prefix, _, body = other.rpartition("-")
-        pattern = [c.isdigit() for c in body]
-        while True:
-            value = "".join(self.rng.choice("0123456789" if d else "abcdef") for d in pattern)
-            value = f"{prefix}-{value}" if prefix else value
-            if value not in self.names:
-                self.names.add(value)
-                return value
+        return self.name(prefix, len(body))
 
     def add(self, text, *tags, replaces=None):
         """Add a record. ``replaces`` marks a substitute: a record of the same type as the
@@ -283,15 +293,19 @@ def _aggregate(b, gap):
     a debug report and a correction of it), and the third node has one debug report, so
     counting mentions or co-occurrence does not find the superseded report either.
 
-    The two partial readings of the task are each right about max_node with probability 1/2,
-    independently: skipping the correction, and applying the debug correction as well. Two
-    fair coins are drawn first and the values are redrawn (deterministically) until both
-    readings agree with them, so neither reading is better than a coin flip whatever the
-    other values are.
+    Three partial readings of the task are each right about max_node with probability 1/2:
+    skipping the correction, applying the debug correction as well, and taking the largest value
+    over the release reports and both corrections (the last one was +0.077 in ladder-6, review
+    M1). If the first two are right the third is, and if both are wrong it is wrong, so six of the
+    eight outcomes are possible. One of the six is drawn uniformly, which gives each reading
+    probability 1/2, and the values are redrawn (deterministically) until all three readings agree
+    with it.
     """
     t = b.ticket
     nodes = [b.name("node") for _ in range(3)]
-    skip_right, debug_right = b.rng.random() < 0.5, b.rng.random() < 0.5
+    skip_right, debug_right, union_right = b.rng.choice(
+        ((False, False, False), (False, True, False), (False, True, True),
+         (True, False, False), (True, False, True), (True, True, True)))
 
     def argmax(v):
         return max(range(3), key=v.__getitem__)
@@ -302,8 +316,10 @@ def _aggregate(b, gap):
         c, d = b.rng.sample(range(3), 2)
         skipped, both = list(true), list(true)
         skipped[c], both[d] = old, fixed_debug
+        union = max([(skipped[i], i) for i in range(3)] + [(true[c], c), (fixed_debug, d)])[1]
         if ((argmax(skipped) == argmax(true)) == skip_right
-                and (argmax(both) == argmax(true)) == debug_right):
+                and (argmax(both) == argmax(true)) == debug_right
+                and (union == argmax(true)) == union_right):
             break
     else:
         raise ValueError("no aggregate draw matches the design")
@@ -422,7 +438,10 @@ def _claims(b, gap):
     """N3: classify summary claims as supported, contradicted or unsupported for one build."""
     t = b.ticket
     build, old, older = b.name("build"), b.name("build"), b.name("build")
-    labels = ["SUPPORTED", "CONTRADICTED", "UNSUPPORTED", b.rng.choice(("SUPPORTED", "CONTRADICTED", "UNSUPPORTED"))]
+    # Exactly one claim is unsupported, so the summary's build has three measurements in every
+    # case. (In ladder-6 the fourth label could be UNSUPPORTED too, and the number of the build's
+    # measurements, two or three, told whether it was; review of ladder-6, M2.)
+    labels = ["SUPPORTED", "CONTRADICTED", "UNSUPPORTED", b.rng.choice(("SUPPORTED", "CONTRADICTED"))]
     b.rng.shuffle(labels)
     claimed = [b.rng.randrange(lo, hi) for _, lo, hi in METRICS]
     summary = "; ".join(f"C{i + 1}: {m}={x}" for i, ((m, _, _), x) in enumerate(zip(METRICS, claimed)))
@@ -872,11 +891,14 @@ def _text(value):
     return json.dumps(value, ensure_ascii=False)
 
 
+ASCII_DIGITS = re.compile(r"[0-9]+")
+
+
 def _items(value):
-    """REF list items. A REF prefix ("REF 1", "REF-1", "REF:1", "REF#1"), brackets, quotes and
-    trailing punctuation ("[1,2]", "1.") are not part of an item, so they make a list
+    """REF list items. A REF prefix ("REF 1", "REF-1", "REF:1", "REF#1", "REF1"), brackets, quotes
+    and trailing punctuation ("[1,2]", "1.") are not part of an item, so they make a list
     non-canonical (a format issue) but never a fabricated citation."""
-    value = re.sub(r"(?i)\bREF\b[\s:#-]*", " ", value)
+    value = re.sub(r"(?i)(?<![a-z0-9])REF(?![a-z])[\s:#-]*", " ", value)
     return [t for v in re.split(r"[\s,;]+", value) for t in [v.strip("[](){}<>.:#'\"`")] if t]
 
 
@@ -946,9 +968,10 @@ def assess(text, task, foreign=()):
         kind, got = w.kinds[key], answer.get(key)
         if kind == "refs":
             tokens = [x for x in _items(got or "") if x.upper() not in EMPTY_LIST]
-            cited = {x for x in tokens if x.isdigit()}
-            # Non-numeric citations are fabricated and count against precision.
-            invented = {x for x in tokens if not x.isdigit()}
+            # Only ASCII digits make a REF (str.isdigit also accepts "²"). Anything else is a
+            # fabricated citation and counts against precision.
+            cited = {x for x in tokens if ASCII_DIGITS.fullmatch(x)}
+            invented = {x for x in tokens if not ASCII_DIGITS.fullmatch(x)}
             want = set(_items(exp))
             canonical_form = refs(*cited) if cited else ""
             if got is not None and got != canonical_form:
@@ -1026,13 +1049,15 @@ OUTPUT_TOKENS = dict(chain=40, impact=50, aggregate=50, conflict=55, claims=55, 
 
 # Seeds of the integrity battery (benchmancer/integrity.py, tests/test_ladder_shallow.py). The
 # generator is tuned only on "tuning"; "reserved" is scored once per protocol, to report, and never
-# used to change it. "burned" sets were scored or used by a reviewer of ladder-5 and never count as
-# independent validation again (docs/longserve-ladder.md, "Seed sets"). All are
-# disjoint from the pilot, evaluation and certification seeds, which seeds() draws from
-# 1,000,000-9,999,999. Each family gets every seed once, at depth 5, 50 or 95.
-INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(900_000, 900_600), burned_500k=(500_000, 500_300),
-                       burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200))
-FREEZE_STATUS = ("candidate: pending an independent review of ladder-6 and explicit operator approval; "
+# used to change it. "burned" sets were scored by an earlier protocol or used by a reviewer and never
+# count as independent validation again (docs/longserve-ladder.md, "Seed sets"). All are disjoint
+# from the pilot, evaluation and certification seeds, which seeds() draws from 1,000,000-9,999,999,
+# except the ladder-6 review's analysis seeds (40,000,000-44,001,499), which are only recorded and
+# never used. Each family gets every seed once, at depth 5, 50 or 95.
+INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(910_000, 910_600), burned_500k=(500_000, 500_300),
+                       burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200),
+                       burned_900k=(900_000, 900_600), burned_review6=(40_000_000, 44_001_500))
+FREEZE_STATUS = ("candidate: pending an independent review of ladder-7 and explicit operator approval; "
                  "not executed")
 
 
@@ -1174,7 +1199,7 @@ def freeze_record(files):
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py",
                                 here / "integrity.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v4.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v5.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),

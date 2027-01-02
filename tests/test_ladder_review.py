@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v4.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v5.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -121,6 +121,16 @@ class JudgeTests(unittest.TestCase):
             self.assertTrue(R.judge_problems(dict(JUDGE, **judge), qwen), judge)
         self.assertEqual(R.normalise_model("Qwen/Qwen3.6-35B-A3B-AWQ"), "qwen3-6-35b-a3b")
         self.assertEqual(R.judge_problems(dict(JUDGE, model_id="deepseek-v4-flash", model_family="deepseek"), qwen), [])
+        # Versioned family tokens count by their alphabetic stem (review of ladder-6, M3).
+        for name, families in (("DeepSeek-R1-Distill-Qwen2.5-32B", {"deepseek", "qwen"}),
+                               ("Qwen2.5-Llama3-Merge", {"qwen", "llama"}),
+                               ("Llama-3-8B-Qwen2-merge", {"llama", "qwen"}),
+                               ("mistral-nemo-qwen2.5-slerp", {"mistral", "qwen"})):
+            self.assertLessEqual(families, R.lineage(name), name)
+            other = next(iter(families - {R.family(name)}))
+            self.assertIn("judge model family matches an evaluated model",
+                          R.judge_problems(dict(JUDGE, model_id=name, model_family="unrelated"),
+                                           [dict(model_id=f"{other}-7b", model_family="also-unrelated")]), name)
         record = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)
         self.assertEqual(record["independent_of"], EVALUATED)
         with self.assertRaises(ValueError):

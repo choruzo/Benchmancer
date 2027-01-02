@@ -74,9 +74,9 @@ would change its bytes, and v1 and LS-02 families must stay byte-identical.
 |---|---|---|---|---|---|
 | `chain` | N2 | 3 links: production manifest → profile catalog → pool registry. Also a staging path for the same service, a canary and a development manifest whose profiles have no link, and two orphan pools | `decision`, `pool`, `owner`, `evidence` | `RESOLVED`, `INSUFFICIENT` | `join` has one hop and no competing path that shares the queried identifier. The record at the requested depth is always the production manifest, which the question names anyway, so its observable position gives neither the pool nor the owner (`ladder-5` put the pool's registry entry there half of the time). `_gap` links the canary profile to an orphan pool instead of the production link, so both variants have two unlinked manifests and two unlinked pools |
 | `impact` | N2 | 7–10 component records: 2–3 transitive dependents (with an optional branch when there are 2), an unrelated chain to the leaf, the leaf, and two decoys with a dev-only and a removed edge to the target. The last affected component also declares a dev-only edge. The unrelated chain has one more hop when two components are affected than when three are, so the number of records has the same distribution for both counts | `affected`, `count`, `evidence` | — | No family has a graph |
-| `aggregate` | N2 | 3 release node reports, the correction of one, 3 debug reports (one per node) and a correction of a debug report | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. All values are drawn from the same range. The corrected node and a decoy node are each named by a correction and a debug report, so co-occurrence does not find the superseded report. The two partial readings (skip the correction; also apply the debug report's correction) are each right about `max_node` with probability 1/2, independently: two fair coins are drawn first and the values are redrawn deterministically until both readings agree with them |
+| `aggregate` | N2 | 3 release node reports, the correction of one, 3 debug reports (one per node) and a correction of a debug report | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. All values are drawn from the same range. The corrected node and a decoy node are each named by a correction and a debug report, so co-occurrence does not find the superseded report. Three partial readings (skip the correction; also apply the debug report's correction; take the largest value over the release reports and both corrections) are each right about `max_node` with probability 1/2. If the first two are right the third is, and if both are wrong so is the third, so one of the six possible outcomes is drawn uniformly and the values are redrawn deterministically until all three readings agree with it. In `ladder-6` the third reading was not controlled and scored about +0.077 at every depth, a structural effect (review M1) |
 | `conflict` | N3 | Four dumps or configs over (environment, build, component), the previous production build's record of the component, a staging record of the asked build and component, the manual, two reports from different roles and a draft config | `value`, `decision`, `evidence`, `accepted`, `rejected` | `UPDATE_DOCS`, `DOCS_OK`, `INSUFFICIENT` | `manual`/`code` never make documentation disagree with runtime evidence and have no abstention. The production value and the previous build's value are each stated by one record of the same type and by 0–2 reports (split symmetrically), and the manual matches either one in a third of the seeds. The four sources are a half fraction of the 2×2×2 design: the base shows the even half, which holds the decisive (production, asked build, asked component) record, and `_gap` the odd half, each record replaced at its position by the one that differs in one attribute and keeps its value and kind. Every environment, build and component occurs twice and every pair of them once in both, so only the triple the question asks for separates them |
-| `claims` | N3 | A summary with 4 claims and two measurements per metric, of the same build or of older builds | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has at least one claim of each label. Exactly one of a metric's two measurements states the claimed value whatever the label (the build's for a supported claim, another build's otherwise), and the other builds are drawn among two older ones, so counting values or builds carries nothing about the label |
+| `claims` | N3 | A summary with 4 claims and two measurements per metric, of the same build or of older builds | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has exactly one unsupported claim and at least one of each other label, so the summary's build always has three measurements (in `ladder-6` a second unsupported claim left it two, and that count told the duplicated label; review M2). Exactly one of a metric's two measurements states the claimed value whatever the label (the build's for a supported claim, another build's otherwise), and the other builds are drawn among two older ones, so counting values or builds carries nothing about the label |
 | `regression` | N4 | CI logs of r and r+1 with the test order shuffled per log, three commit diffs (two header changes, one harmless), a manual line, two hypotheses from different roles and another ticket's CI log of r or r+1 | `decision`, `commit`, `evidence`, `accepted`, `rejected`, `explanation` | `REGRESSION`, `PREEXISTING` | `diagnose` has no logs, no regression and no scored hypothesis. The asked test is a regression in half the seeds and already failed in r in the other half. Two commits of the range break header values, one by lowercasing them and one by replacing dashes; the failure's symptom (`expected 'X-Id', got 'x-id'` or `got 'X_Id'`) tells which one is the culprit, so no fixed diff text names it. One hypothesis says the test was already failing and one blames a commit; each names one of the two header changes at random, so the commit a hypothesis names is not the culprit (a blame of the wrong change is rejected even for a regression). Statuses have three paired phrasings that all state the header check (`PASSED`/`ok`/`passed:` and `FAILED`/`ERROR`/`broken:`), each of the same shape as its pair |
 | `consolidate` | N5 | Three raw logs over (build, area), three latency reports (one or two agree with the raw log of this build), security and documentation reports, a stale report and a private note | `decision`, `blocking`, `evidence`, `rejected`, `explanation` | `RELEASE`, `BLOCK`, `INSUFFICIENT` | `agents`/`handoff` never consolidate. The true and the wrong latency have two or three agreeing sources each, with the same distribution, so no majority or minority rule decides. The base shows the (this build, performance) and (old build, startup) logs and `_gap` the (this build, startup) and (old build, performance) logs at the same positions with the same values; an (old build, performance) log is in both. So every build, area, value and budget is as frequent in `_gap` as in the base. Also tests that a private token is not forwarded |
 | `continuity` | N5 | Turns 1–5 of one session: a constraint at turn 1, a standing decision, new evidence and two proposals. Three turns of another ticket (a permission, a decision and news of the same shapes) are the decoys | `option`, `superseded`, `evidence`, `rejected` | `A`, `B`, `C` | `edit` swaps a value. The standing decision holds while a node stays (move the cache to it) or while it leaves (move the cache off it), and the news says the node leaves or stays, in six paired wordings each that have the same words and length and differ only in where the one negation sits. The option follows from both records (`C` when the condition fails), so neither the wording nor the decision alone predicts it. `B` always breaks the turn-1 constraint. `rejected` holds every decision or proposal not adopted |
@@ -90,7 +90,7 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
 
 - **Stable identity.** `Task(family, seed, depth, lang, split)` has a protocol-qualified
   `key`. Its `instance` is shared by both languages and all controls of the same base, seed,
-  depth and split, and seeds every random choice (`random.Random("ladder-6/<instance>")`).
+  depth and split, and seeds every random choice (`random.Random("ladder-7/<instance>")`).
   `salt` selects the background order from the pinned corpus, as in LongServe v1.
   `split` is part of the instance, so pilot and evaluation tasks share no values, REFs or
   background files (the corpus splits files by digest).
@@ -111,10 +111,18 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   answer differs, and that the reference solver answers both. A second test renders both
   prompts (system, background filler, records and question) with the word codec: exactly one
   line differs, the decisive record's, and the token counts are equal, so the filler does not
-  move. Swapped ids are drawn with the same letter and digit runs (`_Build.name_like`) and
-  swapped wordings have the same words and punctuation. With a server tokenizer two different
+  move. Swapped wordings have the same words and punctuation, and swapped ids have the same
+  pattern (see identifiers below). With a server tokenizer two different
   ids, numbers or words can still differ by a few tokens, and the filler after them by as many;
   that is the stated tolerance. Pairs are a test instrument and never part of a plan.
+- **Identifiers.** Since `ladder-7`, each case draws one letter/digit pattern per kind of
+  identifier (prefix and width), and every pool, component, node, build, commit... of the case
+  follows the pattern of its kind. So no identifier shares its pattern with only some others of
+  its kind. In `ladder-6` the orphan pool that the counterfactual swaps in was drawn with the
+  true pool's pattern while the other pools were random, so "the pool whose pattern another pool
+  shares" found the answer in 98% of the cases without reading the question (review B1), and
+  `impact` had the same flaw with its replacement component (M5). A test checks every family,
+  control and counterfactual, and the battery has an id-pattern rule family.
 - **Exact references.** REFs are 9-digit numbers drawn per instance. Expected evidence is
   a set of REFs, written ascending and comma-separated. `_validate` rejects any answer key
   that cites a record missing from the prompt, fact values not present as a whole token in
@@ -171,8 +179,8 @@ results are in [the integrity report](longserve-ladder-integrity.md).
 
 **Principle.** Irrelevant surface features are balanced between the right answer and its
 designed competitor: magnitude and rank, frequency, counts and the number of agreeing sources,
-position and order, length, wording and negation, symptoms, record types, and the class
-distribution. Symmetry never removes the evidence needed: the reference solver still answers
+position and order, length, wording and negation, symptoms, record types, identifier
+patterns, and the class distribution. Symmetry never removes the evidence needed: the reference solver still answers
 every case, uniquely (see [construction](#construction)).
 
 **Method.** The generator is changed only while looking at the tuning seeds. There, the unit
@@ -180,10 +188,10 @@ tests fit every rule and learner on seeds 0–149 and score them on 150–299, a
 must stay within **base + 0.08**. After the last generator change, the battery is fitted on all
 tuning seeds and scored **once** on a new reserved set, with a looser gate of **base + 0.15**.
 A reserved set that has been scored is *burned*. The generator is never tuned on it again, and
-it never counts as independent validation again. A run stopped before it printed anything is not
-a scoring: the first `ladder-6` reserved run was stopped unread when an 8K render test showed
-that the `regression` question had to be shortened. The reserved run below is the only one that
-completed.
+it never counts as independent validation again. So are the seeds a reviewer analysed. A run
+stopped before it printed anything is not a scoring (the first `ladder-6` reserved run was
+stopped unread when an 8K render test showed that the `regression` question had to be
+shortened). The `ladder-7` reserved run below is the only one on its set.
 
 **Seed sets.** They are listed in `ladder.INTEGRITY_SEEDS`, in the freeze record and in the report:
 
@@ -193,10 +201,12 @@ completed.
 | `burned_500k` | 500,000–500,299 | `ladder-5` reserved set 1, scored once; flagged `aggregate` max_node, then fixed on tuning seeds | burned |
 | `burned_600k` | 600,000–600,299 | `ladder-5` reserved set 2, scored once | burned |
 | `burned_700k` | 700,000–701,199 | the independent review of `ladder-5` (its own fresh seeds) | burned |
-| `reserved` | 900,000–900,599 | `ladder-6`, scored once for this report | validation of `ladder-6` |
+| `burned_900k` | 900,000–900,599 | `ladder-6` reserved set, scored once | burned |
+| `burned_review6` | 40,000,000–44,001,499 | the independent review of `ladder-6` (its analysis seeds) | burned; never used here |
+| `reserved` | 910,000–910,599 | `ladder-7`, scored once for this report | validation of `ladder-7` |
 
-Every set is disjoint from the others and from the pilot, evaluation and certification seeds
-(1,000,000–9,999,999), which a test checks. Each family gets every seed once, at depth 5, 50 or
+Every set is disjoint from the others, and all but `burned_review6` from the pilot, evaluation
+and certification seeds (1,000,000–9,999,999); a test checks both. Each family gets every seed once, at depth 5, 50 or
 95, with English questions (the records are the same in both languages).
 
 **Rules.** Every rule reads only the records and the question.
@@ -212,6 +222,11 @@ Every set is disjoint from the others and from the pilot, evaluation and certifi
   - lexical unigrams and bigrams (ids and numbers reduced to their shape, numbers also raw);
   - negation scope (which clause of which record type is negated);
   - source-type presence and record counts;
+  - identifier patterns (since `ladder-7`): per kind of identifier, the number of letter/digit
+    patterns, how many identifiers share theirs with another of the kind ("pattern twins"),
+    the largest such group and the record types that hold a twin; per candidate value, its
+    number of twins. `integrity.shape` reduces an identifier to its kind, so before `ladder-7`
+    no feature saw the pattern (review of `ladder-6`, B1);
   - question overlap: records that name the question's ids (reported separately, see below).
 - Each family is tried as a decision stump over **every** threshold for labels, and as an
   argmax, argmin or within-type pick for copied values.
@@ -225,12 +240,13 @@ Every set is disjoint from the others and from the pilot, evaluation and certifi
   `correct` (every decision and fact field) and as `correct and grounded` (also every REF list).
 - `_gap` controls are pooled with their positive cases, both for the decision and for
   "control vs positive" classification.
-- Every shortcut an earlier review reported, including the scripts of the `ladder-5` and
-  `ladder-6` reviews, as regression rules rewritten for the current text: 92 distinct
-  (family, rule) pairs in the report, 90 shortcuts and 2 sanity checks. (The `ladder-5`
-  figure of 68 was checked against its report: 68 distinct rules.) They cover, among others:
+- Every shortcut an earlier review reported, including the scripts of the reviews of
+  `ladder-4`, `ladder-5` and `ladder-6`, as regression rules rewritten for the current text:
+  94 distinct (family, rule) pairs in the report, 92 shortcuts and 2 sanity checks. (The
+  `ladder-5` figure of 68 was checked against its report: 68 distinct rules.) They cover, among others:
   - `aggregate`: magnitude, k-th smallest, drop-top-k, sum of the n smallest, skipping the
-    correction, applying every correction including debug ones (review I2), the largest mean per node.
+    correction, applying every correction including debug ones, the argmax over release
+    reports and every correction (review of `ladder-6`, M1), the largest mean per node.
   - `regression`: the other ticket's symptom, symptom counts, first in log, the `FAILED`
     status, "already fail", hypothesis slot and REF, the single-commit hypothesis, the
     commit a hypothesis names.
@@ -238,9 +254,11 @@ Every set is disjoint from the others and from the pilot, evaluation and certifi
     majority, the nearest and the largest-REF report, `area=startup` and build counts.
   - `conflict`: majority of all values, production majority, reports not seen in staging,
     "effective", elimination, any-build config, manual against the majority report, `staging` counts.
-  - `chain`: first catalog, smallest REF, elimination, the record at the positional depth.
+  - `chain`: first catalog, smallest REF, elimination, the record at the positional depth,
+    the pool whose letter/digit pattern another pool shares (review of `ladder-6`, B1).
   - `impact`: any runtime dependency, record counts minus k.
-  - `claims`: ignoring the build, number of measurements that state the value.
+  - `claims`: ignoring the build, number of measurements that state the value, number of
+    measurements of the summary's build (review of `ladder-6`, M2).
   - `continuity`: negation in the first or second clause.
   - `_gap` phrase presence, link counts and word counts (review B1).
 
@@ -275,86 +293,95 @@ column), so it is the stricter base: a rule that only reaches the designed pair 
 not more. For a full answer: the lowest base of its critical fields. Scores come with 95%
 Wilson intervals. The margins are controls, not significance tests.
 
-**Result on the reserved seeds (900,000–900,599).** 872 rows, 410 gated. **No gated row
-exceeds base + 0.15**. The highest margin is +0.09, `aggregate` max_node by the ported review
-rule "argmax over release reports and every correction" (0.59, CI 0.56–0.63). That is above
-the tuning margin of +0.08 it met on the tuning seeds, and within the reserved gate. The
-highest gated row per field:
+**Result on the reserved seeds (910,000–910,599).** 917 rows, 436 gated. **No gated row
+exceeds base + 0.15, and none exceeds the tuning margin of base + 0.08 either.** The highest
+margin is +0.04. The rules the review of `ladder-6` reported are at their base: the `chain`
+pattern twin scores 0.50 (base 0.50; in `ladder-6`, 0.983), the `aggregate` "argmax over release reports and
+every correction" 0.53 (base 0.50; `ladder-6`, 0.59 on its reserved set), and the `claims` count of the summary's build's measurements 0.37 (base 0.38). The highest gated row per field:
 
 | Family | Field | Highest gated rule | Score | 95% CI | Base | Margin | n |
 |---|---|---|---|---|---|---|---|
-| `chain` | owner | co-occurrence: rank rule | 0.50 | 0.46-0.54 | 0.50 | +0.00 | 600 |
-| `chain` | pool | learned: boosted ranker, all features | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
+| `chain` | owner | learned: boosted ranker, all features | 0.51 | 0.47-0.55 | 0.50 | +0.01 | 600 |
+| `chain` | pool | learned: logistic ranker, all features | 0.52 | 0.48-0.55 | 0.50 | +0.02 | 600 |
 | `chain+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
 | `chain+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
 | `impact` | affected | review rule: every component with a runtime dependency other than the target | 0.00 | 0.00-0.01 | 0.50 | -0.50 | 600 |
-| `impact` | count | lexical: stump | 0.74 | 0.71-0.78 | 0.74 | +0.00 | 600 |
-| `aggregate` | all | review rule: every field by dropping the largest values | 0.03 | 0.02-0.04 | 0.50 | -0.47 | 600 |
-| `aggregate` | max_node | review rule: argmax over release reports and every correction | 0.59 | 0.56-0.63 | 0.50 | +0.09 | 600 |
-| `aggregate` | superseded | review rule: corrected node's release report with an extreme release value | 0.54 | 0.50-0.58 | 0.50 | +0.04 | 600 |
-| `aggregate` | total | review rule: sum of the n smallest used_mib (n release reports) | 0.03 | 0.02-0.04 | 0.50 | -0.47 | 600 |
+| `impact` | count | lexical: stump | 0.74 | 0.70-0.77 | 0.74 | +0.00 | 600 |
+| `aggregate` | all | review rule: every field by dropping the largest values | 0.02 | 0.01-0.04 | 0.50 | -0.48 | 600 |
+| `aggregate` | max_node | review rule: node of the largest release value (correction ignored) | 0.54 | 0.49-0.57 | 0.50 | +0.04 | 600 |
+| `aggregate` | superseded | learned: boosted ranker, all features | 0.53 | 0.49-0.57 | 0.50 | +0.03 | 600 |
+| `aggregate` | total | review rule: sum of the n smallest used_mib (n release reports) | 0.02 | 0.01-0.04 | 0.50 | -0.48 | 600 |
 | `conflict` | decision | co-occurrence: stump | 0.69 | 0.65-0.72 | 0.68 | +0.01 | 600 |
-| `conflict` | value | co-occurrence: rank rule | 0.50 | 0.46-0.54 | 0.50 | +0.00 | 600 |
-| `conflict+_gap` | control vs positive | learned: boosted stumps, all features | 0.51 | 0.48-0.54 | 0.50 | +0.01 | 1200 |
+| `conflict` | value | review rule: majority among records with 'production' and the component | 0.53 | 0.49-0.57 | 0.50 | +0.03 | 600 |
+| `conflict+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
 | `conflict+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `claims` | C1 | frequency: stump | 0.41 | 0.37-0.44 | 0.34 | +0.07 | 600 |
-| `claims` | C2 | frequency: stump | 0.35 | 0.32-0.39 | 0.34 | +0.01 | 600 |
-| `claims` | C3 | frequency: stump | 0.43 | 0.39-0.47 | 0.35 | +0.08 | 600 |
-| `claims` | C4 | frequency: stump | 0.44 | 0.40-0.48 | 0.36 | +0.08 | 600 |
-| `claims` | per claim | review rule: label by how many measurements state the claimed value, build ignored | 0.33 | 0.30-0.37 | 0.34 | -0.01 | 600 |
-| `regression` | commit | frequency: rank rule | 0.52 | 0.47-0.57 | 0.50 | +0.02 | 319 |
-| `regression` | decision | lexical: stump | 0.54 | 0.49-0.57 | 0.53 | +0.01 | 600 |
-| `consolidate` | blocking | learned: boosted stumps, all features | 0.54 | 0.50-0.58 | 0.52 | +0.02 | 600 |
-| `consolidate` | decision | learned: boosted stumps, all features | 0.54 | 0.50-0.58 | 0.52 | +0.02 | 600 |
-| `consolidate+_gap` | control vs positive | position/order: stump | 0.52 | 0.49-0.54 | 0.50 | +0.02 | 1200 |
+| `claims` | C1 | frequency: stump | 0.40 | 0.36-0.43 | 0.40 | +0.00 | 600 |
+| `claims` | C2 | frequency: stump | 0.39 | 0.35-0.42 | 0.39 | +0.00 | 600 |
+| `claims` | C3 | frequency: stump | 0.38 | 0.34-0.41 | 0.38 | +0.00 | 600 |
+| `claims` | C4 | position/order: stump | 0.40 | 0.36-0.44 | 0.38 | +0.02 | 600 |
+| `claims` | per claim | review rule: label by how many measurements state the claimed value, build ignored | 0.37 | 0.34-0.41 | 0.38 | -0.01 | 600 |
+| `regression` | commit | lexical: rank rule | 0.54 | 0.49-0.60 | 0.50 | +0.04 | 283 |
+| `regression` | decision | position/order: stump | 0.54 | 0.50-0.58 | 0.53 | +0.01 | 600 |
+| `consolidate` | blocking | position/order: stump | 0.51 | 0.47-0.55 | 0.52 | -0.01 | 600 |
+| `consolidate` | decision | review rule: verdict of the report whose p95 occurs twice | 0.53 | 0.49-0.57 | 0.52 | +0.01 | 600 |
+| `consolidate+_gap` | control vs positive | position/order: stump | 0.52 | 0.49-0.55 | 0.50 | +0.02 | 1200 |
 | `consolidate+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `continuity` | option | lexical: OR-lexicon <= 3 | 0.57 | 0.53-0.61 | 0.52 | +0.05 | 600 |
-| `continuity` | superseded | learned: boosted ranker, all features | 0.53 | 0.48-0.59 | 0.50 | +0.03 | 311 |
+| `continuity` | option | review rule: C iff the news says the node leaves (decision ignored) | 0.55 | 0.50-0.58 | 0.51 | +0.04 | 600 |
+| `continuity` | superseded | lexical: rank rule | 0.53 | 0.47-0.58 | 0.50 | +0.03 | 305 |
 
 Full answers, best shortcut predictor per critical field (gate: the lowest field base + 0.15):
 
 | Family | Correct | Correct and grounded | With question overlap: correct / grounded | Base |
 |---|---|---|---|---|
-| `chain` | 0.25 | 0.00 | 0.25 / 0.00 | 0.50 |
-| `chain+_gap` | 0.16 | 0.00 | 0.16 / 0.00 | 0.50 |
+| `chain` | 0.24 | 0.00 | 0.24 / 0.00 | 0.50 |
+| `chain+_gap` | 0.14 | 0.00 | 0.14 / 0.00 | 0.50 |
 | `impact` | 0.00 | 0.00 | 0.00 / 0.00 | 0.50 |
 | `aggregate` | 0.00 | 0.00 | 0.00 / 0.00 | 0.50 |
-| `conflict` | 0.37 | 0.00 | 0.68 / 0.06 | 0.50 |
-| `conflict+_gap` | 0.31 | 0.31 | 0.26 / 0.17 | 0.50 |
-| `claims` | 0.01 | 0.00 | 0.01 / 0.00 | 0.34 |
-| `regression` | 0.28 | 0.00 | 0.28 / 0.00 | 0.50 |
-| `consolidate` | 0.48 | 0.00 | 0.48 / 0.00 | 0.52 |
+| `conflict` | 0.36 | 0.00 | 0.69 / 0.01 | 0.50 |
+| `conflict+_gap` | 0.19 | 0.19 | 0.47 / 0.44 | 0.50 |
+| `claims` | 0.02 | 0.00 | 0.02 / 0.00 | 0.38 |
+| `regression` | 0.47 | 0.00 | 0.29 / 0.00 | 0.50 |
+| `consolidate` | 0.51 | 0.00 | 0.51 / 0.00 | 0.52 |
 | `consolidate+_gap` | 0.50 | 0.00 | 0.50 / 0.00 | 0.50 |
-| `continuity` | 0.38 | 0.00 | 0.49 / 0.00 | 0.50 |
+| `continuity` | 0.27 | 0.00 | 0.33 / 0.00 | 0.50 |
 
-`conflict` with question overlap (0.68) finds the value by retrieval and guesses the decision
+`conflict` with question overlap (0.69) finds the value by retrieval and guesses the decision
 at its base rate (0.68). It is reported, not gated, as stated above; without question overlap
-it is 0.37. No full answer is grounded above 0.31 (`conflict+_gap`, below its base).
+it is 0.36. Without question overlap no full answer is grounded above 0.19 (`conflict+_gap`). With it,
+`conflict+_gap` reaches 0.44, below its base.
 
 **Symmetry.** For every copied value with a tagged competitor (`competitor:<field>`, read only
 by this test): `chain` pool, `conflict` value, `aggregate` superseded, `regression` commit and
 `continuity` superseded. Each numeric surface feature of the true value is compared with the
 competitor's as P(true > competitor), and the record types that mention each as the largest
-difference of type shares. Both pooled (limit 0.5 ± 0.1 and 0.1) and **at each depth**
-(limit max(0.15, 1.5/√n)). On the reserved seeds, 996 symmetry statistics without question
-features:
+difference of type shares, pooled and **at each depth**. Since `ladder-7` these statistics use
+every seed at every depth (they learn nothing, so three times the cases), and each limit is the
+larger of a floor (0.1 pooled, 0.15 per depth) and four standard errors: 0.5/√n for P and
+0.5·√2/√n for a difference of two shares. Four standard errors is about a Bonferroni bound over
+the ~1,500 statistics of a run. The `ladder-6` band, 1.5/√n, was narrower than one such band
+(review NIT), so chance alone was expected to cross it. On the reserved seeds, 1028 symmetry
+statistics without question features:
 
-- pooled: largest |P − 0.5| is 0.045, largest type share difference 0.085;
-- per depth: largest |P − 0.5| is 0.111 (`continuity` superseded, adjacency, depth 50, n = 104);
-- **one flag**: `regression` commit, share of "test engineer hypothesis" records, depth 50:
-  0.165 against a limit of 0.15 (n = 115). Pooled it is 0.085, and at depths 5 and 95 it is at
-  most 0.078. The hypothesis names either commit with probability ½ by construction
-  (`named_pre`), and the band is narrower than three standard errors of a difference of two
-  shares, so this is consistent with noise. Because the set is reserved it was not tuned
-  away, and it is reported as a flag. The `regression` commit field itself is at 0.52 (base 0.50).
+- pooled: largest |P − 0.5| is 0.060 (`aggregate` superseded, magnitude rank of `used_mib`,
+  n = 1,800), largest type share difference 0.024;
+- per depth: largest |P − 0.5| is 0.080 (n = 300), largest type share difference 0.047;
+- **no flag**, also under the `ladder-6` band.
+
+The `aggregate` superseded magnitude effect (0.56) is within the limit, but with n = 1,800 it is
+more than chance: the superseded release report's value tends to be larger than the debug
+report it competes with. The best learned predictor of `superseded` scores 0.53 (base 0.50).
+
+The `ladder-6` flag (`regression` commit, "test engineer hypothesis" share at depth 50: 0.165) was
+noise: the independent review measured at most 0.019 at every depth on fresh seeds.
 
 Question-overlap features (the true value shares the question's ids) are P = 1.0 by design and
 are reported only.
 
-**`_gap` vs positive.** Every frequency and count feature present in at least 10% of the cases
-(token, field and key=word counts, record counts, lengths, agreement counts) is compared as
-P(`_gap` > positive), pooled and per depth. Every statistic is exactly 0.500 for `chain`,
-`conflict` and `consolidate`. Every classifier of "control vs positive" is at most 0.52 (base 0.50).
+**`_gap` vs positive.** Every frequency, count and identifier-pattern feature present in at
+least 10% of the cases (token, field and key=word counts, record counts, lengths, agreement
+counts, pattern twins) is compared as P(`_gap` > positive), pooled and per depth. Every
+statistic is exactly 0.500 for `chain`, `conflict` and `consolidate`. Every classifier of
+"control vs positive" is at most 0.52 (base 0.50).
 
 **Counterfactual pairs.** See [construction](#construction). The rendered-text check passes
 for every base family: one line differs and the word-codec token counts are equal.
@@ -368,14 +395,19 @@ never touches the reserved seeds.
 The protocol is rigorous, reproducible and transparent. It is not a proof that no shortcut
 exists.
 
+- The battery only sees what its features encode. `ladder-6` passed it with a question-blind
+  shortcut at 0.98 because identifiers were reduced to their kind and no feature saw their
+  letter/digit pattern. The review found it, not the battery. Other surface properties that no
+  feature encodes could still carry an answer.
 - The battery tests the rule families and learners it implements. A model can combine
   features in ways no rule here does, and a fixed wording set can be memorised by a reader
   that sees many cases.
 - Base rates for copied values assume the designed competitor is the only serious rival.
   The chance column shows the weaker, real chance level.
-- The margins (+0.08 tuning, +0.15 reserved) and the symmetry bands are controls, not
-  significance tests. With about a thousand symmetry statistics, a few will cross a band by
-  chance, and one did on the reserved seeds.
+- The margins (+0.08 tuning, +0.15 reserved) are controls, not significance tests. The
+  symmetry bands are a Bonferroni-style bound at four standard errors, with fixed floors; with
+  this much data an effect can be more than chance and still within its floor (`aggregate`
+  superseded, 0.56).
 - Question overlap is exempt by policy, because finding the records the question names is the
   intended retrieval. A task whose value is found by that retrieval alone (`conflict`)
   measures the decision, not the value.
@@ -394,7 +426,7 @@ exists.
 | Format | `format`, `parsed` | One JSON object, no duplicate keys. `fenced`, `non_string`, `wrong_keys` and `noncanonical:<key>` (REF list not ascending/without spaces) are recorded but do not change content scores |
 | Factual quality | `factual` | Correct copied or computed fields (`pool`, `total`, `max_node`, `affected`, …) |
 | Decision | `decision` | All decision labels equal the oracle |
-| Justification | `justification[evidence \| accepted \| rejected \| superseded]` | Per REF field: `correct`, `missing`, `wrong` (present in the prompt, not expected), `fabricated` (not in the prompt), precision and recall. `NONE`, `-`, `[]`, `N/A` or `NULL` count as an empty list and a `noncanonical` format issue, not as fabricated. So do a REF prefix (`REF 1`, `REF-1`, `REF:1`, `REF#1`), brackets, quotes and trailing punctuation (`[1,2]`, `1.`): the list is non-canonical but its items are cited. Any other non-numeric item is fabricated and counts in the citation total, so it lowers precision. When nothing is expected, recall is 1.0 (vacuous) and any citation makes precision 0 |
+| Justification | `justification[evidence \| accepted \| rejected \| superseded]` | Per REF field: `correct`, `missing`, `wrong` (present in the prompt, not expected), `fabricated` (not in the prompt), precision and recall. `NONE`, `-`, `[]`, `N/A` or `NULL` count as an empty list and a `noncanonical` format issue, not as fabricated. So do a REF prefix (`REF 1`, `REF-1`, `REF:1`, `REF#1`, and since `ladder-7` `REF1` without a separator), brackets, quotes and trailing punctuation (`[1,2]`, `1.`): the list is non-canonical but its items are cited. Only ASCII digits make a REF: any other item, including digits such as `²` or `１２３`, is fabricated and counts in the citation total, so it lowers precision. When nothing is expected, recall is 1.0 (vacuous) and any citation makes precision 0 |
 | Explanation | `explanation` | `regression` and `consolidate` only. [Rubric](#explanation-rubric) |
 | Leak | `leak` | A foreign receipt, or the `consolidate` private token, anywhere in the text |
 
@@ -508,10 +540,10 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 
 ## Compatibility and versioning
 
-- The ladder lives in `benchmancer/ladder.py`, `benchmancer/ladder-rubric-v6.json`,
+- The ladder lives in `benchmancer/ladder.py`, `benchmancer/ladder-rubric-v7.json`,
   `benchmancer/integrity.py` (the [integrity battery](#integrity-battery)) and, for the
   [explanation review](longserve-ladder-evaluation.md), `benchmancer/ladder_review.py`,
-  `ladder-review-v4.json` and `ladder-judge-prompt-v1.txt`. The
+  `ladder-review-v5.json` and `ladder-judge-prompt-v1.txt`. The
   name deliberately does not match `long*.py`. `verify_longserve` and the LS-02 freeze
   record pin the digest of every `long*.py`, so earlier receipts and the LS-02 plan are
   unaffected. No existing file changes apart from documentation, the CHANGELOG and the
@@ -520,31 +552,29 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   unchanged. `test_ladder.py` also asserts that the `long*.py` digests equal the LS-02
   freeze record, that `lc.FAMILIES` contains no ladder family and that the glob misses
   `ladder.py`.
-- The additions have their own version. The protocol is `ladder-6`, used in every key,
-  instance and value seed. The rubric is `ladder-rubric-6` and the review spec `ladder-review-4`. `tests/fixtures/ladder-v6-snapshot.json`
+- The additions have their own version. The protocol is `ladder-7`, used in every key,
+  instance and value seed. The rubric is `ladder-rubric-7` and the review spec `ladder-review-5`. `tests/fixtures/ladder-v7-snapshot.json`
   pins all 19 variants across 4 seeds, 5 depths, 2 languages and 2 splits. The background
-  corpus and its digest are LongServe v1's. `ladder-1` to `ladder-5` were replaced after
-  independent reviews, before any collection. Their snapshots, rubrics (v2–v5) and `ladder-review-v1.json`
-  to `ladder-review-v3.json` are kept unchanged. Any later change to a generator needs `ladder-7`, never a fixture rewrite.
-- The rejected `ladder-5` candidate is kept in
-  [`examples/ls03/rejected/ladder-5/`](../examples/ls03/rejected/ladder-5/). Its plan files are
-  byte-identical to the ones reviewed at `b5bf8d6`. Only the freeze record's `status` changed, to
-  "rejected by independent review". `ladder check` of that directory now fails, by design,
-  because the current code is `ladder-6`. The record documents what was reviewed and is not a
-  usable plan.
+  corpus and its digest are LongServe v1's. `ladder-1` to `ladder-6` were replaced after
+  independent reviews, before any collection. Their snapshots, rubrics (v2–v6) and `ladder-review-v1.json`
+  to `ladder-review-v4.json` are kept unchanged. Any later change to a generator needs `ladder-8`, never a fixture rewrite.
+- The rejected `ladder-5` and `ladder-6` candidates are kept in
+  [`examples/ls03/rejected/ladder-5/`](../examples/ls03/rejected/ladder-5/) and
+  [`examples/ls03/rejected/ladder-6/`](../examples/ls03/rejected/ladder-6/). Their plan files are
+  byte-identical to the ones reviewed at `b5bf8d6` and `5a3c83e`. Only each freeze record's
+  `status` changed, to "rejected by independent review". `ladder check` of those directories
+  now fails, by design, because the current code is `ladder-7`. The records document what was
+  reviewed and are not usable plans.
 - The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
   pins `ladder.py`, `ladder_review.py`, `integrity.py`, all `long*.py`, the rubric, the review spec, the judge prompt, the corpus, seeds
   (including the integrity seed sets), cells, contrasts and a fingerprint of every planned scenario. `ladder check` fails if any of these changes. Whenever a
   `long*.py` file changes, refreeze this record in the same change, because it pins the module
-  set it was reviewed with. The current record is `ladder-6`, a **candidate**: its `status`
+  set it was reviewed with. The current record is `ladder-7`, a **candidate**: its `status`
   says it is pending an independent review and explicit operator approval, and it must not be
-  used for a campaign before both. It was frozen after merging LS-02
-  `398cf1f` ([#35](https://github.com/choruzo/Benchmancer/pull/35), `ls02-diagnostics-4`;
-  no `long*.py` change since `715c233`).
-  That change updated the `longcases.py` and `longdiag.py` digests, but not
-  `Renderer._render` or the helpers the ladder reuses, so no ladder prompt changed.
-  It was rechecked unchanged after merging `main` at `893b5ad` (#34, #35, #36), which changes
-  no `long*.py` file.
+  used for a campaign before both. It was frozen on top of `main` at `893b5ad` (#34, #35,
+  #36; LS-02 `ls02-diagnostics-4`, no `long*.py` change since `715c233`). That LS-02 change
+  updated the `longcases.py` and `longdiag.py` digests, but not `Renderer._render` or the
+  helpers the ladder reuses, so no ladder prompt changed.
 - Runs recorded with 0.2.0 must be verified with the `v0.2.0` release. LS-02 runs must be
   verified with the module set in the LS-02 freeze record. This PR does not change either.
 - The LongServe collector cannot run ladder tasks yet: `longserve.read_plan` accepts only
