@@ -172,6 +172,7 @@ precedence: `fabricated`, `false_positive`, `distractor`, `calculation`,
 | `fabricated` | a value that appears in no record |
 | `wrong_keys`, `unparseable` | instruction failures without a usable object |
 | `truncated`, `invalid` | submitted but not a valid response |
+| `group_invalid` | submitted, but the collector did not close its group as `complete` (`history_contaminated`, `history_unavailable`, `guard`…) or wrote no group row. A failure, whatever the answer; the answer's own category is kept as `answer_category` |
 | `cache_mismatch` | a cold wave without cold-cache evidence (see the [cache gate](#cache-gate)). **Not scored** |
 | `alias_convention` | a non-answer (`UNKNOWN`, `N/A`, empty, `null`, `none`, `not found`…) where the target says `live` and nothing defines it (`lookup_alias`). **Not scored** |
 | `unsent` | planned but never written to the server. **Not scored** |
@@ -186,6 +187,21 @@ truncated responses count as failures. `unsent`, `cache_mismatch` and
 pair (`not_scored` in paired results) and listed separately per cell. Each cell
 reports `planned`, `sent` (planned − unsent) and `submitted`, the denominator of every
 rate: sent − `alias_convention` − `cache_mismatch`.
+
+**Group status.** `analyze` reads `groups.jsonl` and, as `longreport.group_metrics`
+does, accepts a request only if its group's status is `complete`. Otherwise the request
+is `group_invalid`: it stays in the denominator as a failed attempt. A cold wave whose
+cache evidence already fails is `cache_mismatch` instead, because the runner's own
+`cache_mismatch` group status comes from the same `cache_n`. Each cell reports
+`group_invalid`, `group_invalid_fraction` and `group_flag` (above 10%,
+`CELL_GROUP_INVALID_FRACTION`), listed under `cache.group_flagged_cells`. In a paired
+contrast a group-invalid side counts as a failure on that side, consistent with the
+denominator, and the pair is kept. Because that could favour the other arm, every
+contrast reports `group_invalid` per arm (sent, count, fraction) and sets `group_flag`
+when either arm exceeds 10%. Paired results also give `group_invalid_a` and
+`group_invalid_b` within the kept pairs. A flagged contrast is not read as evidence for
+a mechanism. `cache-gate` counts a group-invalid cold wave as a failure
+(`group:<status>`).
 
 **Preregistered reading of false-positive labels** (absent families):
 
@@ -760,6 +776,9 @@ Exploratory results never count toward certification.
     - `language_drift()` reports `orphans` and `outside_limits`.
     - `render` and `drift` accept `--url`/`--model`/`--deny-url` (`server_codec()`).
     - Without `--freeze`, `statistical_claim` reads "exploratory (freeze not supplied)".
+  - Analysis `ls02-analysis-4`: reads the group status; adds `group_invalid`,
+    `group_status()`, per-cell and per-arm group-invalid counts and flags, and
+    `group:<status>` failures in `cache-gate`.
 - Results in `results/` and the M11–M13 identifiers are unchanged.
 
 ## Limitations

@@ -1,0 +1,110 @@
+{
+  "activity": {
+    "before_after_samples": 42,
+    "inter_wave_samples": 30,
+    "max_in_flight_before_after": 0,
+    "max_in_flight_between_waves": 0,
+    "max_in_flight_in_waves": 1,
+    "samples": 6040
+  },
+  "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+  "counts": {
+    "passed": 69,
+    "planned": 125,
+    "status": {
+      "ok": 125
+    },
+    "submitted": 125,
+    "valid": 125
+  },
+  "excursions": {
+    "fraction_above_cap": 0.33298013245033115,
+    "longest_run_above_cap": [
+      6,
+      0.499979272
+    ],
+    "longest_run_above_cap_plus_10w": [
+      2,
+      0.10100754
+    ],
+    "peak_w": 327.0,
+    "samples_above_cap": 5028
+  },
+  "host": {
+    "max_server_swap_bytes": 0,
+    "max_swap_free_bytes": 1409024,
+    "max_vram_used_bytes": 30448824320,
+    "min_mem_available_bytes": 10798272512,
+    "min_swap_free_bytes": 0,
+    "vram_total_bytes": 34208743424
+  },
+  "idle": {
+    "after_samples": 41,
+    "after_w": 18.0,
+    "before_samples": 43,
+    "before_w": 10.0,
+    "gap_between_waves_ms": {
+      "maximum": 183.579298,
+      "median": 43.874842,
+      "minimum": 12.894747
+    },
+    "rule": "samples more than 1 s before the first or after the last request"
+  },
+  "integration": {
+    "hold_total_relative_difference": -0.00114648386451752,
+    "max_relative_difference": 7.336966918817735e-16,
+    "method": "trapezoid over the request interval, edges linearly interpolated",
+    "waves": 125
+  },
+  "plan_sha256": "88d74a6bd03e20bc4f15af0325ceeaa1868717324b62df8d31e6b38e1fea0d0f",
+  "protocol": "longserve-1",
+  "provenance": {
+    "receipt": {
+      "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+      "files": {
+        "activity.jsonl": "ae8f71aa1388f117644e7c2327662b5707beb67eda1cb9fc1db4903f19a8412b",
+        "cases.jsonl": "228c27b242a0dd39b36ddfbfa5575fae42a2d1024ce7d265e58959bd7b61ec30",
+        "events.jsonl": "918603b87e7ca4ca0c05ed3974707a83ced82527b52cc37c3fecc69d3fcd668e",
+        "groups.jsonl": "76229f2e93c39d5bba18657c7f61e7ad2f404cd14fcb26ed4c9a50d0339ea163",
+        "manifest.json": "40598837042d196cfbbc8c5c03197a2b03f38cf33b214e279c9a81152676e8dd",
+        "requests.jsonl": "810e9e0b44d49e178791cb4be333302e741376276c9e738c93c668079ae9aa15",
+        "resource-samples.jsonl": "991e016ec960b53efc49dae50b7abc514a49cf42053ccd1d64416e88492a0e41"
+      },
+      "group_status_counts": {
+        "complete": 125
+      },
+      "individual_passed": 69,
+      "passed": 69,
+      "plan_sha256": "88d74a6bd03e20bc4f15af0325ceeaa1868717324b62df8d31e6b38e1fea0d0f",
+      "planned_requests": 125,
+      "recorded_sha256": "037977286516dabe74fe7eebeffa7c7eb5bd6562a0ef2f0a8f0b32f97e181ba1",
+      "report_sha256": "553ee2e3963f50d33bfa6450aaa82ebaed569c95e9ecb93b5ef7f9660ba2e63c",
+      "schema": 1,
+      "status_counts": {
+        "ok": 125
+      },
+      "submitted": 125,
+      "valid_groups": 125,
+      "verifier_sha256": "143c00f57a046bbbffd8f96096201466d107c9f074967a294dc03beefb82be5c"
+    },
+    "receipt_sha256": "dd7b51839a8b4ce5075deaed5763abbf9d669728d210e0dcec346dfe6226bf49",
+    "tool": "benchmancer.sweep_audit",
+    "tool_sha256": "7e3d55404dd3e100677faa29bd854fab8339231fa7971da74f1b15bf957c9a11"
+  },
+  "run_id": "run-01",
+  "schema": "longserve-sweep-audit-1",
+  "sensor": {
+    "all_whole_watts": true,
+    "device": "0x7551",
+    "interval_s": 0.1,
+    "name": "power1_average",
+    "power_cap_w": 250.0,
+    "samples": 15100,
+    "span_s": 1509.868220428,
+    "step_ms": {
+      "maximum": 110.038152,
+      "median": 100.008545
+    },
+    "unit": "microwatt"
+  }
+}

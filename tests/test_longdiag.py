@@ -22,6 +22,9 @@ NEW = ("lookup_nostaging", "lookup_unrelated", "lookup_keyless", "lookup_before"
 ES = [vars(w) for w in read_plan(Path(__file__).resolve().parents[1] / "examples" / "ls02" / "ls02-es.json")]
 
 
+COMPLETE = dict(status="complete")
+
+
 def cold(meta, rate=4300.0):
     """Timings of a request prefilled from scratch, like every request of the sweep."""
     n = meta["prompt_n"]
@@ -437,7 +440,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertFalse(la.alias_defined(lc.Case("lookup_alias", 1, 75)))
         wave = ld._wave("x", 1, "eval", "core", "lookup_alias", 32768, 75, 11)
         meta = dict(prompt_n=32000, expected=lc.scenario(lc.Case("lookup_alias", 11, 75, split="eval"), {})[-1])
-        outcome = la._outcome(wave, dict(case=meta, request=row('{"key":"UNKNOWN"}', **cold(meta))))
+        outcome = la._outcome(wave, dict(case=meta, group=COMPLETE, request=row('{"key":"UNKNOWN"}', **cold(meta))))
         summary = la.summarize_cell([outcome])
         self.assertEqual((summary["alias_convention"], summary["sent"], summary["submitted"], summary["content"]["rate"]),
                          (1, 1, 0, None))
@@ -463,7 +466,7 @@ class OutcomeTests(unittest.TestCase):
             with self.subTest(reason):
                 self.assertIn(reason, la.cache_evidence(wave, attempt(**change)))
         key = lc.scenario(lc.Case("lookup", 11, 75, split="eval"), {})[-1]
-        failed = la._outcome(wave, dict(case=dict(meta, expected=key),
+        failed = la._outcome(wave, dict(case=dict(meta, expected=key), group=COMPLETE,
                                          request=row(json.dumps(key), **dict(good, timings=dict(good["timings"], cache_n=7)))))
         self.assertEqual((failed["category"], failed["cache_reasons"]), ("cache_mismatch", ["cache_n"]))
 
@@ -472,7 +475,7 @@ class OutcomeTests(unittest.TestCase):
         self.assertEqual(self.classify("absent", '{"key":"unknown"}')["category"], "value_format")
         wave = ld._wave("x", 1, "eval", "core", "absent_keyless", 32768, 75, 11)
         meta = dict(prompt_n=32000, expected={"key": "UNKNOWN"})
-        lowered = la._outcome(wave, dict(case=meta, request=row('{"key":"unknown"}', **cold(meta))))
+        lowered = la._outcome(wave, dict(case=meta, group=COMPLETE, request=row('{"key":"unknown"}', **cold(meta))))
         self.assertEqual((lowered["lenient"], lowered["content"], lowered["strict"]), (True, False, False))
         self.assertEqual(self.classify("absent", '```\n{"key":"UNKNOWN"}\n```')["category"], "format")
         for family, role in (("absent", "staging"), ("absent", "archive"), ("absent", "B"),
@@ -572,14 +575,16 @@ class AnalysisTests(unittest.TestCase):
                                                parity=ld.PARITY, expected_run=self.expected,
                                                contrasts=self.contrasts)), encoding="utf-8")
 
-    def run_dir(self, name, waves, answer, manifest=None, instance=None):
+    def run_dir(self, name, waves, answer, manifest=None, instance=None, group_status=None):
         path = self.root / name
         path.mkdir()
         cases, requests, groups = [], [], []
         for w in waves:
             meta = self.renderer.prepare(lc.Case(w["family"], w["seed"], w["depth"]), w["window"]).meta
             cases.append(dict(meta, rid=f"{name}/{w['id']}/0", group=w["id"]))
-            groups.append(dict(id=w["id"], status="complete"))
+            status = (group_status or {}).get(w["id"], "complete")
+            if status is not None:
+                groups.append(dict(id=w["id"], status=status))
             text = answer(w, meta)
             if text is not None:
                 requests.append(dict(rid=f"{name}/{w['id']}/0", group=w["id"], text=text, status="ok",
@@ -744,6 +749,45 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(language["adjustment"], "benjamini-hochberg")
         self.assertEqual((language["content"]["pairs"], language["content"]["only_a"], language["content"]["missing"]),
                          (2, 2, 0))
+
+    def test_invalid_groups_fail_and_are_reported(self):
+        # Every answer is correct, but the collector did not close some groups cleanly.
+        lookups = [w for w in self.frozen if w["family"] in ("lookup", "lookup_nostaging") and w["window"] == 16384]
+        bad = {lookups[0]["id"]: "history_contaminated", lookups[1]["id"]: "guard", lookups[2]["id"]: None}
+        path = self.run_dir("run-g", self.frozen, lambda w, m: json.dumps(m["expected"]), group_status=bad)
+        result = la.analyze(self.plan, [path], freeze=self.freeze)
+        outcomes = {c["family"]: c for c in result["cells"] if c["window"] == 16384}
+        self.assertEqual(sum(c["group_invalid"] for c in outcomes.values()), 3)
+        for family in ("lookup", "lookup_nostaging"):
+            cell = outcomes[family]
+            self.assertEqual(cell["submitted"], 3)      # retained in the denominator
+            self.assertEqual(cell["content"]["passed"], 3 - cell["group_invalid"])
+            self.assertEqual(cell["group_flag"], cell["group_invalid"] > 0)
+        contrast = {c["name"]: c for c in result["contrasts"]}["competitor"]
+        arms = contrast["group_invalid"]
+        self.assertEqual(arms["a"]["group_invalid"] + arms["b"]["group_invalid"], 3)
+        self.assertTrue(contrast["group_flag"])
+        paired = contrast["content"]
+        self.assertEqual(paired["pairs"], 3)
+        self.assertEqual((paired["group_invalid_a"], paired["group_invalid_b"]),
+                         (arms["a"]["group_invalid"], arms["b"]["group_invalid"]))
+        self.assertEqual(paired["both_pass"] + paired["only_a"] + paired["only_b"] + paired["both_fail"], 3)
+        self.assertEqual(len(result["cache"]["group_flagged_cells"]), 2)
+        gate = la.cache_gate(self.plan, [path])
+        self.assertFalse(gate["passed"])
+        self.assertEqual(sorted(r for f in gate["failures"] for r in f["reasons"]),
+                         ["group:guard", "group:history_contaminated", "group:missing"])
+        outcome = la._outcome(self.frozen[0], dict(case=None, group=dict(status="history_unavailable"),
+                                                   request=row(json.dumps(lc.scenario(lc.Case(
+                                                       self.frozen[0]["family"], self.frozen[0]["seed"],
+                                                       self.frozen[0]["depth"], split="eval"), {})[-1]))))
+        self.assertEqual(outcome["category"], "cache_mismatch")   # no timings: cache evidence comes first
+        meta = dict(prompt_n=32000, expected={"key": "UNKNOWN"})
+        wave = ld._wave("x", 1, "eval", "core", "absent_keyless", 32768, 75, 11)
+        invalid = la._outcome(wave, dict(case=meta, group=dict(status="history_unavailable"),
+                                         request=row('{"key":"UNKNOWN"}', **cold(meta))))
+        self.assertEqual((invalid["category"], invalid["answer_category"], invalid["group_status"], invalid["lenient"]),
+                         ("group_invalid", "exact", "history_unavailable", False))
 
     def test_parity_exclusion_and_sensitivity(self):
         def shifted(meta):

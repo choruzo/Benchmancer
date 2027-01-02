@@ -1,6 +1,6 @@
 # LongServe v1
 
-[Methodology](methodology.md) · [Collector](../benchmancer/longserve.py) · [Cases](longserve-cases.md) · [Client](longserve-http.md) · [Metrics](longserve-report.md) · [Sensors](longserve-sensors.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [LS-03 ladder](longserve-ladder.md) · [LS-03 evaluation](longserve-ladder-evaluation.md)
+[Methodology](methodology.md) · [Collector](../benchmancer/longserve.py) · [Cases](longserve-cases.md) · [Client](longserve-http.md) · [Metrics](longserve-report.md) · [Sensors](longserve-sensors.md) · [LS-02 diagnostics](longserve-diagnostics.md) · [Memory protocol (draft)](longserve-memory.md) · [LS-03 ladder](longserve-ladder.md) · [LS-03 evaluation](longserve-ladder-evaluation.md)
 
 Use this opt-in suite to test a **dedicated local Tintero server**. It makes real Chat Completions requests, including concurrent generations. It uses Python 3.10+ and the standard library. The [longctx v1](longctx.md) fixtures and scoring remain independent.
 
