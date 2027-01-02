@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v6.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v7.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -142,6 +142,20 @@ class JudgeTests(unittest.TestCase):
         self.assertIn("qwen", R.lineage("QwenLong-L1-32B"))
         self.assertLessEqual({"deepseek", "qwen"}, R.lineage("FuseO1-DeepSeekR1-QwQ-SkyT1-32B"))
         self.assertNotIn("phi", R.lineage("philosopher-7b"))
+
+    def test_lineage_matches_known_families_inside_tokens_across_digits(self):
+        # Review of ladder-8, M1: a known family of four or more letters anywhere inside a token.
+        for name, families in (("OpenLLaMA-7B", {"llama"}), ("MetaLlama3-8B", {"llama"}),
+                               ("Hermes3Llama-8B", {"llama"}), ("NousHermes2Mixtral", {"mistral"}),
+                               ("Llama3Qwen-merge", {"llama", "qwen"}),
+                               ("DeepSeekR1DistillQwen-32B", {"deepseek", "qwen"}), ("SkyT1Qwen", {"qwen"})):
+            self.assertLessEqual(families, R.lineage(name), name)
+        for judge, evaluated in (("Hermes3Llama-8B", "Llama-3.1-8B"), ("SkyT1Qwen", "Qwen3.6-35B-A3B"),
+                                 ("NousHermes2Mixtral", "Mistral-7B"), ("OpenLLaMA-7B", "llama3")):
+            self.assertIn("judge model family matches an evaluated model",
+                          R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
+                                           [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
+        self.assertEqual(R.lineage("philosopher-7b") & {"phi", "llama", "qwen"}, set())
         record = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)
         self.assertEqual(record["independent_of"], EVALUATED)
         with self.assertRaises(ValueError):

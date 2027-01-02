@@ -163,6 +163,20 @@ def _n(c):
     return sum(kind == "release node report" for *_, kind in _agg(c))
 
 
+# ladder-9: max_node is no longer asked (review of ladder-8, B1). Its rules stay as reported rows
+# ("max_node (not asked)", never gated), scored against the node with the largest corrected
+# value, the reading the ladder-8 question asked for.
+NOT_ASKED = "max_node (not asked)"
+
+
+def _mx(c):
+    """The node with the largest corrected release value (the ladder-8 max_node)."""
+    vals = {m[1]: int(m[2]) for _, m in find(c, r"/ release node report / (\S+) / used_mib=(\d+)")}
+    for _, m in find(c, r"/ correction / (\S+) / used_mib=(\d+) / supersedes the release node report"):
+        vals[m[1]] = int(m[2])
+    return max(vals, key=vals.get)
+
+
 @rule("aggregate", "total", "sum of the n smallest used_mib (n release reports)")
 def _(c):
     return str(sum(v for v, *_ in sorted(_agg(c))[:_n(c)])) == c.expected["total"]
@@ -180,20 +194,20 @@ for _k in (1, 2, 3, 4, 5):
 
 
 for _k in (1, 2, 3, 4, 5):
-    @rule("aggregate", "max_node", f"node of the {_k}. smallest value")
+    @rule("aggregate", NOT_ASKED, f"node of the {_k}. smallest value")
     def _(c, k=_k):
         v = sorted(_agg(c))
-        return len(v) >= k and v[k - 1][1] == c.expected["max_node"]
+        return len(v) >= k and v[k - 1][1] == _mx(c)
 
 
-@rule("aggregate", "max_node", "node of the largest release value (correction ignored)")
+@rule("aggregate", NOT_ASKED, "node of the largest release value (correction ignored)")
 def _(c):
-    return max(x for x in _agg(c) if x[3] == "release node report")[1] == c.expected["max_node"]
+    return max(x for x in _agg(c) if x[3] == "release node report")[1] == _mx(c)
 
 
-@rule("aggregate", "max_node", "node of the largest value of any record")
+@rule("aggregate", NOT_ASKED, "node of the largest value of any record")
 def _(c):
-    return max(_agg(c))[1] == c.expected["max_node"]
+    return max(_agg(c))[1] == _mx(c)
 
 
 @rule("aggregate", "superseded", "release report with the largest value")
@@ -213,9 +227,9 @@ def _(c):
     return (c.expected["superseded"] in hits) / len(hits) if hits else None
 
 
-@rule("aggregate", "max_node", "node of the n. smallest value (n release reports)")
+@rule("aggregate", NOT_ASKED, "node of the n. smallest value (n release reports)")
 def _(c):
-    return sorted(_agg(c))[_n(c) - 1][1] == c.expected["max_node"]
+    return sorted(_agg(c))[_n(c) - 1][1] == _mx(c)
 
 
 @rule("aggregate", "evidence", "REFs of the n smallest values")
@@ -227,7 +241,7 @@ def _(c):
 def _(c):
     v, n = sorted(_agg(c)), _n(c)
     rel = [x for x in v if x[3] == "release node report"]
-    return (str(sum(x[0] for x in v[:n])) == c.expected["total"] and v[n - 1][1] == c.expected["max_node"]
+    return (str(sum(x[0] for x in v[:n])) == c.expected["total"]
             and max(rel)[2] == c.expected["superseded"] and L.refs(*[x[2] for x in v[:n]]) == c.expected["evidence"])
 
 
@@ -420,26 +434,6 @@ def _(c):
     return sum(p == c.expected["pool"] for p in pick) / len(pick) if pick else None
 
 
-# impact (ladder-3 review: any runtime dependency; ladder-5 review: record counts)
-@rule("impact", "affected", "every component with a runtime dependency other than the target")
-def _(c):
-    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
-    hit = [m[1] for _, m in find(c, r"/ component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$")
-           if m[2] != "none" and m[1] != target and not re.search(r"/ (dev-only|removed) deps", m[0])]
-    return ",".join(sorted(hit)) == c.expected["affected"]
-
-
-for _off in range(2, 9):
-    @rule("impact", "count", f"number of records minus {_off}", _count_label("count"))
-    def _(c, off=_off):
-        return str(len(c.records) - off) == c.expected["count"]
-
-    @rule("impact", "count", f"records with runtime deps (not none) minus {_off - 2}", _count_label("count"))
-    def _(c, off=_off - 2):
-        n = sum(bool(re.search(r"runtime deps: (?!none)", x)) for x in c.records)
-        return str(n - off) == c.expected["count"]
-
-
 # claims (ladder-5 review: ignore the build)
 @rule("claims", "per claim", "label by value equality, ignoring the build",
       lambda cs: sum(Counter(x.expected[f"C{i}"] for x in cs).most_common(1)[0][1] for i in range(1, 5)) / (4 * len(cs)))
@@ -507,10 +501,10 @@ for _name, _how in (
              / sum(1 for _, m, _ in r + d + [x[:3] for x in k] if m == n), n))),
         ("skip the release correction, apply the debug one",
          lambda c, r, d, k: _argmax_node({**{n: v for _, n, v in r}, **{x[1]: x[2] for x in k if x[3] == "debug"}}))):
-    @rule("aggregate", "max_node", _name)
+    @rule("aggregate", NOT_ASKED, _name)
     def _(c, how=_how):
         r, d, cor = _agg_parts(c)
-        return how(c, r, d, cor) == c.expected["max_node"]
+        return how(c, r, d, cor) == _mx(c)
 
 
 @rule("aggregate", "total", "release values with every correction applied, release or debug")
@@ -691,41 +685,52 @@ def _(c):
 
 # --- ladder-8: review of ladder-7 (4c7d346) --------------------------------------------------
 
-@rule("aggregate", "max_node", "per node min of the non-debug values, then argmax (review of ladder-7, B2)")
+@rule("aggregate", NOT_ASKED, "per node min of the non-debug values, then argmax (review of ladder-7, B2)")
 def _(c):
     r, d, cor = _agg_parts(c)
     vals = defaultdict(list)
     for _, n, v in r + [x[:3] for x in cor if x[3] == "release"]:
         vals[n].append(v)
-    return _argmax_node({n: min(v) for n, v in vals.items()}) == c.expected["max_node"]
+    return _argmax_node({n: min(v) for n, v in vals.items()}) == _mx(c)
 
 
-@rule("aggregate", "max_node", "largest value over the release reports and the release correction "
+@rule("aggregate", NOT_ASKED, "largest value over the release reports and the release correction "
                                "(review of ladder-7, B2)")
 def _(c):
     r, d, cor = _agg_parts(c)
-    return max(r + [x[:3] for x in cor if x[3] == "release"], key=lambda x: x[2])[1] == c.expected["max_node"]
+    return max(r + [x[:3] for x in cor if x[3] == "release"], key=lambda x: x[2])[1] == _mx(c)
 
 
-def _production_build_once(c):
-    """Review of ladder-7, I1: among production dumps and configs, the record whose build appears
-    once in the records; its value if it names the manual's component, else UNKNOWN. None if no
-    single such record."""
+def _production_build_fewest(c):
+    """Review of ladder-7, I1, restated for ladder-9 (review of ladder-8, NIT): since ladder-8
+    every build occurs twice, so "the production record whose build appears once" never applies
+    (it scored 0.000). The equivalent that still tests something: the production dumps and configs
+    of the builds with the fewest records, uniform among ties; each predicts its value if it names
+    the manual's component, else UNKNOWN. Returns the list of predictions."""
     comp = re.search(r"docs / (svc-[0-9a-f]{6}) operations manual", "\n".join(c.records))[1]
     builds = Counter(b for x in c.records for b in set(re.findall(r"build-[0-9a-f]{6}", x.split(" / written")[0])))
     prod = [x for x in c.records if re.search(r"/ (?:runtime dump|deployed config) / production build-", x)]
-    once = [x for x in prod if builds[re.search(r"build-[0-9a-f]{6}", x)[0]] == 1]
-    if len(once) != 1:
-        return None
-    m = re.search(rf"{comp} (?:effective )?queue_depth=(\d+)", once[0])
-    return m[1] if m else "UNKNOWN"
+    if not prod:
+        return []
+    least = min(builds[re.search(r"build-[0-9a-f]{6}", x)[0]] for x in prod)
+    out = []
+    for x in prod:
+        if builds[re.search(r"build-[0-9a-f]{6}", x)[0]] == least:
+            m = re.search(rf"{comp} (?:effective )?queue_depth=(\d+)", x)
+            out.append(m[1] if m else "UNKNOWN")
+    return out
 
 
-@rule("conflict", "value", "value of the production record whose build appears once, UNKNOWN if it names "
-                           "another component (review of ladder-7, I1)")
+def _fewest_score(c):
+    preds = _production_build_fewest(c)
+    return sum(v == c.expected["value"] for v in preds) / len(preds) if preds else 0.0
+
+
+@rule("conflict", "value", "value of the production record of the build with the fewest records, uniform among "
+                           "ties, UNKNOWN if it names another component (review of ladder-7, I1; restated in "
+                           "ladder-9, review of ladder-8 NIT)")
 def _(c):
-    v = _production_build_once(c)
-    return v == c.expected["value"] if v is not None else 0.0
+    return _fewest_score(c)
 
 
 def _graph(c):
@@ -776,25 +781,6 @@ def _impact_twins(c):
     return sorted(x for x in ids if pats[I.id_pattern(x)] > 1)
 
 
-@rule("impact", "affected", "components whose letter/digit pattern another component shares "
-                            "(review of ladder-6, B1 and M5; named in the review of ladder-7)")
-def _(c):
-    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
-    return ",".join(x for x in _impact_twins(c) if x != target) == c.expected["affected"]
-
-
-@rule("impact", "count", "count by the longest runtime path of the chain without the target (review of "
-                         "ladder-7, I2; fitted lookup)", _count_label("count"))
-def _(c):
-    return None     # fitted lookup: see FITTED
-
-
-@rule("impact", "count", "count by the sorted longest paths of every runtime chain, question-blind (review of "
-                         "ladder-7, I2; fitted lookup)", _count_label("count"))
-def _(c):
-    return None     # fitted lookup: see FITTED
-
-
 def _header_key(x):
     """A record's header without its value: the field that changes between a record and its
     _gap substitute is its build, so duplicated (type, environment, build) headers are what the
@@ -814,39 +800,9 @@ def _build_pair_duplicated(c):
     return any(v > 1 for v in pairs.values())
 
 
-def _impact_sibling_path(c):
-    """The longest runtime path into the sibling: the other component that depends on the target's
-    own runtime dependency. Its tree has 5 - count components by construction (role swap), so this
-    is the intended traversal run on the other tree, not a shortcut (docs, known limitations)."""
-    target = re.search(r"cmp-[0-9a-f]{6}", c.question)[0]
-    g = _graph(c)
-    up = g.get(target, set())
-    siblings = [x for x, d in g.items() if d & up and x != target]
-    if not siblings:
-        return None
-    inv = defaultdict(set)
-    for a, bs in g.items():
-        for b in bs:
-            inv[b].add(a)
-    return max(I._longest_from(x, inv) for x in siblings)
-
-
-@rule("impact", "count", "sanity (role swap, the intended traversal on the other tree): count by the longest "
-                         "path into the sibling (review of ladder-7, I2; fitted lookup)", _count_label("count"))
-def _(c):
-    return None     # fitted lookup: see FITTED
-
-
 # Fitted lookups: rule name -> (key(case), field). The most frequent label per key on the fit
 # cases predicts the scored cases (an unseen key predicts the fit cases' most frequent label).
-FITTED = {
-    "count by the longest runtime path of the chain without the target (review of ladder-7, I2; fitted lookup)":
-        (_impact_other_path, "count"),
-    "count by the sorted longest paths of every runtime chain, question-blind (review of ladder-7, I2; fitted lookup)":
-        (_impact_path_profile, "count"),
-    "sanity (role swap, the intended traversal on the other tree): count by the longest path into the sibling "
-    "(review of ladder-7, I2; fitted lookup)": (_impact_sibling_path, "count"),
-}
+FITTED = {}   # filled by the rules below that declare a fitted lookup
 
 
 def _lookup(key, field, fit, score):
@@ -856,6 +812,233 @@ def _lookup(key, field, fit, score):
     common = Counter(c.expected[field] for c in fit).most_common(1)[0][0]
     return sum((table[key(c)].most_common(1)[0][0] if table[key(c)] else common) == c.expected[field]
                for c in score) / len(score)
+
+
+def fitted(family, field, name, key, base=None):
+    """A review rule scored as a fitted lookup: key(case) -> most frequent label on the fit cases."""
+    RULES[family].append((field, name, lambda c: None, base))
+    FITTED[name] = (key, field)
+
+
+# --- impact (ladder-9: membership of one named component) -----------------------------------
+# Every impact shortcut an earlier review reported, rewritten for the decision: ladder-3 (any
+# runtime dependency), ladder-5 (record counts), ladder-6 and -7 (pattern twins, the longest path
+# of the chain without the target, the path profile) and ladder-8 (review I1: k-hop readers,
+# degree readers, the same rules mirrored on the sibling, and the sibling's tree size).
+
+def _imp(c):
+    """(target, asked, runtime parent of each component, every edge as (component, kind, node))."""
+    target, asked = re.findall(r"cmp-[0-9a-f]{6}", c.question)[:2]
+    up, edges = {}, []
+    for _, m in find(c, r"/ component (cmp-[0-9a-f]{6}) / (.*)$"):
+        for kind, node in re.findall(r"(runtime|dev-only|removed) deps: (cmp-[0-9a-f]{6})", m[2]):
+            edges.append((m[1], kind, node))
+            if kind == "runtime":
+                up[m[1]] = node
+    return target, asked, up, edges
+
+
+def _down(up, node, k):
+    """Components within k runtime hops below node."""
+    inv = defaultdict(set)
+    for a, b in up.items():
+        inv[b].add(a)
+    seen, frontier = set(), {node}
+    for _ in range(k):
+        frontier = {x for f in frontier for x in inv[f]} - seen
+        seen |= frontier
+    return seen
+
+
+def _ancestors(up, node, k):
+    out = []
+    while node in up and len(out) < k:
+        node = up[node]
+        out.append(node)
+    return out
+
+
+def _roots(c):
+    """Components named by a dependency that have no record of their own."""
+    own = {m[1] for _, m in find(c, r"/ component (cmp-[0-9a-f]{6}) /")}
+    return sorted({n for _, _, n in _imp(c)[3]} - own)
+
+
+def _twin(c):
+    target = _imp(c)[0]
+    return next((r for r in _roots(c) if r != target), None)
+
+
+def _in_degrees(up, nodes):
+    inv = Counter(up.values())
+    return tuple(sorted(inv[n] for n in nodes))
+
+
+def _decide_fails(flag):
+    return "FAILS" if flag else "UNAFFECTED"
+
+
+_dec = _count_label("decision")
+
+
+@rule("impact", "decision", "FAILS iff the asked component has a runtime dependency (ladder-3 review: any runtime "
+                            "dependency)", _dec)
+def _(c):
+    target, asked, up, _ = _imp(c)
+    return _decide_fails(asked in up) == c.expected["decision"]
+
+
+@rule("impact", "decision", "FAILS iff the asked component reaches the target through any dependency, dev-only and "
+                            "removed included", _dec)
+def _(c):
+    target, asked, _, edges = _imp(c)
+    out = defaultdict(set)
+    for a, _, b in edges:
+        out[a].add(b)
+    seen, stack = set(), [asked]
+    while stack:
+        x = stack.pop()
+        if x not in seen:
+            seen.add(x)
+            stack += out[x]
+    return _decide_fails(target in seen) == c.expected["decision"]
+
+
+@rule("impact", "decision", "FAILS iff the asked component's letter/digit pattern is shared by another component "
+                            "(review of ladder-6, B1 and M5)", _dec)
+def _(c):
+    return _decide_fails(_imp(c)[1] in _impact_twins(c)) == c.expected["decision"]
+
+
+fitted("impact", "decision", "decision by the number of records (ladder-5 review; fitted lookup)",
+       lambda c: len(c.records), _dec)
+fitted("impact", "decision", "decision by the number of records with a runtime dependency (ladder-5 review; "
+       "fitted lookup)", lambda c: sum(bool(re.search(r"runtime deps: (?!none)", x)) for x in c.records), _dec)
+fitted("impact", "decision", "decision by the longest runtime path of the chains without the target (review of "
+       "ladder-7, I2; fitted lookup)", lambda c: _impact_other_path(c), _dec)
+fitted("impact", "decision", "decision by the sorted longest paths of every runtime chain, question-blind (review "
+       "of ladder-7, I2; fitted lookup)", lambda c: _impact_path_profile(c), _dec)
+
+for _k in (1, 2):
+    @rule("impact", "decision", f"{_k}-hop reader: FAILS iff the asked component is within {_k} runtime hops below "
+                                "the target (review of ladder-8, I1)", _dec)
+    def _(c, k=_k):
+        target, asked, up, _ = _imp(c)
+        return _decide_fails(asked in _down(up, target, k)) == c.expected["decision"]
+
+    @rule("impact", "decision", f"upward {_k}-hop reader: FAILS iff the target is within {_k} runtime hops above "
+                                "the asked component (review of ladder-8, I1)", _dec)
+    def _(c, k=_k):
+        target, asked, up, _ = _imp(c)
+        return _decide_fails(target in _ancestors(up, asked, k)) == c.expected["decision"]
+
+    fitted("impact", "decision", f"decision by the runtime tree within {_k} hops below the target (size and "
+           f"in-degrees; review of ladder-8, I1; fitted lookup)",
+           lambda c, k=_k: (lambda t, a, up, e: (len(_down(up, t, k)), _in_degrees(up, _down(up, t, k))))(*_imp(c)),
+           _dec)
+    fitted("impact", "decision", f"decision by the in-degrees of the asked component's {_k} runtime ancestors "
+           f"(review of ladder-8, I1; fitted lookup)",
+           lambda c, k=_k: (lambda t, a, up, e: _in_degrees(up, _ancestors(up, a, k)))(*_imp(c)), _dec)
+    fitted("impact", "decision", f"decision by the runtime tree within {_k} hops below the sibling (the other "
+           f"component without a record; review of ladder-8, I1, mirrored; fitted lookup)",
+           lambda c, k=_k: (lambda t, a, up, e: (len(_down(up, _twin(c), k)),
+                                                 _in_degrees(up, _down(up, _twin(c), k))))(*_imp(c)), _dec)
+
+for _who in ("target", "sibling"):
+    @rule("impact", "decision", f"degree reader: FAILS iff a direct dependent of the {_who} has two runtime "
+                                "dependents (review of ladder-8, I1)", _dec)
+    def _(c, who=_who):
+        target, asked, up, _ = _imp(c)
+        node = target if who == "target" else _twin(c)
+        inv = Counter(up.values())
+        return _decide_fails(any(inv[d] >= 2 for d in _down(up, node, 1))) == c.expected["decision"]
+
+fitted("impact", "decision", "decision by the sizes of the target's and the sibling's runtime trees (review of "
+       "ladder-8, I1: 5 - sibling tree size; fitted lookup)",
+       lambda c: (lambda t, a, up, e: (len(_down(up, t, 9)), len(_down(up, _twin(c), 9))))(*_imp(c)), _dec)
+fitted("impact", "decision", "decision by the sibling's runtime tree size (review of ladder-8, I1; fitted lookup)",
+       lambda c: (lambda t, a, up, e: len(_down(up, _twin(c), 9)))(*_imp(c)), _dec)
+fitted("impact", "decision", "decision by the kinds of the dependencies declared next to the asked component's "
+       "runtime parent (fitted lookup)",
+       lambda c: (lambda t, a, up, e: tuple(sorted(k for x, k, _ in e if x == up.get(a))))(*_imp(c)), _dec)
+
+
+@rule("impact", "decision", "sanity (intended reasoning): follow the asked component's runtime dependencies up to "
+                            "a component without a record", lambda cs: 1.0)
+def _(c):
+    target, asked, up, _ = _imp(c)
+    path = _ancestors(up, asked, 20)
+    return _decide_fails(bool(path) and path[-1] == target) == c.expected["decision"]
+
+
+# --- aggregate: review of ladder-8 (B1) ------------------------------------------------------
+
+def _agg_release(c):
+    return {m[1]: (ref, int(m[2])) for ref, m in find(c, r"/ release node report / (\S+) / used_mib=(\d+)")}
+
+
+def _agg_fixes(c):
+    """[(node, value, superseded type)] of both corrections, smaller value first."""
+    return sorted(((m[1], int(m[2]), m[3]) for _, m in find(
+        c, r"/ correction / (\S+) / used_mib=(\d+) / supersedes the (release|debug) node report")),
+        key=lambda x: x[1])
+
+
+def _median_node(vals):
+    return sorted(vals, key=lambda n: vals[n])[len(vals) // 2]
+
+
+@rule("aggregate", NOT_ASKED, "node of the median release value, corrections ignored (review of ladder-8, B1 "
+                              "rule 1)")
+def _(c):
+    return _median_node({n: v for n, (_, v) in _agg_release(c).items()}) == _mx(c)
+
+
+for _i, _which in ((0, "smaller"), (1, "larger")):
+    @rule("aggregate", NOT_ASKED, f"node of the {_which} of the two correction values (review of ladder-8, B1 "
+                                  f"rule {2 if _i == 0 else '2, mirrored'})")
+    def _(c, i=_i):
+        fixes = _agg_fixes(c)
+        return fixes[i][0] == _mx(c) if len(fixes) == 2 else None
+
+    @rule("aggregate", "total", f"release sum with the {_which} correction replacing its node's value (review of "
+                                "ladder-8, B1)")
+    def _(c, i=_i):
+        rel = {n: v for n, (_, v) in _agg_release(c).items()}
+        if len(_agg_fixes(c)) != 2:
+            return None
+        node, value, _ = _agg_fixes(c)[i]
+        rel[node] = value
+        return str(sum(rel.values())) == c.expected["total"]
+
+    @rule("aggregate", "superseded", f"release report of the node of the {_which} correction (review of ladder-8, "
+                                     "B1)")
+    def _(c, i=_i):
+        fixes = _agg_fixes(c)
+        return _agg_release(c)[fixes[i][0]][0] == c.expected["superseded"] if len(fixes) == 2 else None
+
+for _k in range(3):
+    @rule("aggregate", "superseded", f"release report with the {_k + 1}. smallest release value (median and k-th "
+                                     "selections; review of ladder-8, B1)")
+    def _(c, k=_k):
+        rel = _agg_release(c)
+        return sorted(rel.values(), key=lambda x: x[1])[k][0] == c.expected["superseded"]
+
+    @rule("aggregate", NOT_ASKED, f"node of the {_k + 1}. smallest release value, corrections ignored (k-th "
+                                  "selection)")
+    def _(c, k=_k):
+        rel = _agg_release(c)
+        return sorted(rel, key=lambda n: rel[n][1])[k] == _mx(c)
+
+
+@rule("aggregate", "superseded", "release report of the node whose correction ranks highest among the release "
+                                 "values (rank of each correction; review of ladder-8, B1)")
+def _(c):
+    rel = _agg_release(c)
+    vals = [v for _, v in rel.values()]
+    fixes = [f for f in _agg_fixes(c) if f[0] in rel]
+    best = max(fixes, key=lambda f: (sum(f[1] > v for v in vals), f[1]))
+    return rel[best[0]][0] == c.expected["superseded"]
 
 
 def family_rules(family, fit, score):
@@ -934,12 +1117,11 @@ def gap_rules(family, fit, score):
         out.append(I.Row(f"{family}+_gap", "control vs positive", f"review rule: _gap iff {name} (review of "
                          "ladder-7, B1)", max(s, len(score) - s) / len(score), 0.5, 0.5, len(score)))
     if family == "conflict":
-        vals = [_production_build_once(c) for c in score]
-        s = sum(v == c.expected["value"] for v, c in zip(vals, score) if v is not None)
         base_v = Counter(c.expected["value"] == "UNKNOWN" for c in score).most_common(1)[0][1] / len(score)
-        out.append(I.Row("conflict+_gap", "value", "review rule: value of the production record whose build appears "
-                         "once, UNKNOWN if it names another component (review of ladder-7, I1)",
-                         s / len(score), max(0.5, base_v), 0.0, len(score)))
+        out.append(I.Row("conflict+_gap", "value", "review rule: value of the production record of the build with "
+                         "the fewest records, uniform among ties, UNKNOWN if it names another component (review of "
+                         "ladder-7, I1; restated in ladder-9)", sum(_fewest_score(c) for c in score) / len(score),
+                         max(0.5, base_v), 0.0, len(score)))
     if family == "consolidate":
         def unresolved(c):
             build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
@@ -1134,8 +1316,12 @@ class ShallowBatteryTests(unittest.TestCase):
             self.assertTrue(any(r.group == f"{base}+_gap" and r.field == "control vs positive" for r in self.rows))
 
     def test_no_rule_beats_the_base_rate(self):
-        over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail)
-                for r in self.rows if gated(r, TUNING_LIMIT)]
+        # A row over the margin is re-scored at every depth (confirm); it fails only if it is
+        # still over, or cannot be re-scored.
+        over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail,
+                 None if again is None else round(again.score, 3))
+                for r, again in confirm([r for r in self.rows if gated(r, TUNING_LIMIT)])
+                if again is None or gated(again, TUNING_LIMIT)]
         self.assertEqual(over, [])
 
     def test_gap_controls_are_not_separable_from_positive_cases(self):
@@ -1162,6 +1348,58 @@ class ShallowBatteryTests(unittest.TestCase):
         self.assertEqual(bad, [])
         self.assertTrue({("chain", "pool"), ("conflict", "value"), ("aggregate", "superseded"),
                          ("regression", "commit"), ("continuity", "superseded")} <= checked, checked)
+
+
+def review_rows(fit="tuning-fit", score="tuning-score", get=None):
+    """Every review rule (family_rules and gap_rules) without the learners: fast enough for the
+    default suite and CI (review of ladder-8, I2). ``get`` is cases (one depth per seed, as the
+    battery) or cases_every_depth."""
+    get = get or cases
+    rows = []
+    for family in L.FAMILIES:
+        rows += family_rules(family, get(family, fit), get(family, score))
+    for base in L.GAPPED:
+        a = list(get(base, fit)) + list(get(base + "_gap", fit))
+        b = list(get(base, score)) + list(get(base + "_gap", score))
+        for x in a + b:
+            x.group = f"{base}+_gap"
+        try:
+            rows += gap_rules(base, a, b)
+        finally:
+            for x in a + b:
+                x.group = W(x).task.family
+    return rows
+
+
+class FastRuleTests(unittest.TestCase):
+    """Review of ladder-8, I2: every rule an earlier review reported runs in the default suite and
+    in CI: fit on tuning seeds 0-149 and scored on 150-299, every seed at every depth (450 and 450
+    cases per group). The learner battery (ShallowBatteryTests) stays opt-in."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.rows = review_rows(get=cases_every_depth)
+
+    def test_no_review_rule_beats_the_base_rate(self):
+        over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3)) for r in self.rows
+                if gated(r, TUNING_LIMIT)]
+        self.assertEqual(over, [])
+
+    def test_every_family_has_review_rules_and_sanity_rows_hold(self):
+        groups = {r.group for r in self.rows}
+        self.assertTrue(set(L.BASES) <= groups, groups)
+        self.assertGreaterEqual(len({r.rule for r in self.rows}), 100)
+        for r in self.rows:
+            if r.rule.startswith("review rule: sanity") and not r.group.endswith("_plain"):
+                self.assertGreaterEqual(r.score, 0.99, (r.group, r.rule))
+
+    def test_the_rules_of_the_review_of_ladder_8_are_present(self):
+        rules = " | ".join(r.rule for r in self.rows)
+        for needle in ("B1 rule 1", "B1 rule 2", "smaller correction replacing", "2-hop reader",
+                       "degree reader: FAILS iff a direct dependent of the target",
+                       "degree reader: FAILS iff a direct dependent of the sibling", "sibling's runtime tree size",
+                       "build with the fewest records"):
+            self.assertIn(needle, rules)
 
 
 class SeedTests(unittest.TestCase):
@@ -1244,22 +1482,60 @@ class StructuralFamilyTests(unittest.TestCase):
     def test_readings_cover_the_reviewers_readings_and_the_intended_one(self):
         c = cases("aggregate", "tuning")[0]
         r = I.readings(c)
-        self.assertEqual(len(r), 3 * 16 * len(I.REDUCTIONS))
-        intended = [k for k, (total, _, _) in r.items() if total == c.expected["total"]]
+        self.assertEqual(len(r), 3 * (16 + 2) * len(I.REDUCTIONS))
+        intended = [k for k, (total, *_) in r.items() if total == c.expected["total"]]
         self.assertTrue(any("release node report fix named" in k and "debug node report fix ignore" in k
                             and "/ release node report /" in k for k in intended))
         self.assertTrue(any(k.startswith("all / release node report / debug node report fix ignore,release node "
                                          "report fix add / min") for k in r))
         self.assertEqual(I.readings(cases("chain", "tuning")[0]), {})
+        # Ladder-9 (review of ladder-8, B1): comparisons between the corrections, median and k-th
+        # selections, and the node of each correction.
+        self.assertTrue(any("debug node report fix smaller,release node report fix smaller / sum" in k for k in r))
+        self.assertTrue(any("debug node report fix larger,release node report fix larger / sum" in k for k in r))
+        total, sel, _, reports = next(v for v in r.values() if v[3])
+        self.assertTrue({"argmax", "argmin", "median", "rank0", "rank1"} <= set(sel))
+        preds = I._reading_predictions(c)
+        self.assertIn(("corrections", "release node report of the smaller correction node"), preds)
+        self.assertTrue(any(k[1] == "median report" for k in preds))
 
     def test_reading_rows_exclude_the_intended_reading_from_the_gate(self):
         a, b = list(cases("aggregate", "tuning-fit")), list(cases("aggregate", "tuning-score"))
         rows = I.reading_rows(a, b)
         sanity = [r for r in rows if "sanity" in r.rule]
         self.assertTrue(sanity and all(r.score == 1.0 for r in sanity))
-        naive = [r for r in rows if r.field in ("total", "max_node") and "sanity" not in r.rule]
+        naive = [r for r in rows if r.field in ("total", "superseded") and "sanity" not in r.rule]
         self.assertEqual(len(naive), 4)
         self.assertEqual([r for r in naive if gated(r, TUNING_LIMIT)], [])
+
+
+    def test_traversal_features_count_hops_from_the_named_ids(self):
+        g = I.Case(records=("T-AAAAAAAA / component cmp-aaaaaa / runtime deps: cmp-a0a0a0",
+                            "T-AAAAAAAA / component cmp-bbbbbb / runtime deps: cmp-aaaaaa",
+                            "T-AAAAAAAA / component cmp-cccccc / runtime deps: cmp-bbbbbb",
+                            "T-AAAAAAAA / component cmp-dddddd / runtime deps: cmp-aaaaaa"),
+                   question="cmp-a0a0a0 is down. Does cmp-cccccc fail?", expected={}, kinds={})
+        f = I.traversal_features(g)
+        self.assertEqual((f["trav:runtime deps:q0:down1"], f["trav:runtime deps:q0:down2"],
+                          f["trav:runtime deps:q0:down1in:0"]), (1, 3, 2))
+        self.assertEqual((f["trav:runtime deps:q1:up1"], f["trav:runtime deps:q1:up2"]), (1, 2))
+        self.assertEqual(I.family_of("trav:*:q0:in"), "traversal")
+        self.assertNotIn("trav:*:q0:in", I.no_question(I.features(g)))
+        self.assertIn("trav:*:q0:in", I.features(g))
+
+    def test_node_candidates_carry_value_ranks(self):
+        agg = I.Case(records=("T-AAAAAAAA / release node report / node-aaaaaa / used_mib=300",
+                              "T-AAAAAAAA / release node report / node-bbbbbb / used_mib=500",
+                              "T-AAAAAAAA / release node report / node-cccccc / used_mib=400",
+                              "T-AAAAAAAA / correction / node-aaaaaa / used_mib=450 / supersedes the release node "
+                              "report of node-aaaaaa"),
+                     question="q", expected=dict(node="node-cccccc"), kinds=dict(node="fact"),
+                     refs=("1", "2", "3", "4"))
+        cands = {c: f for c, _, f in I.candidates(agg, "node")}
+        self.assertEqual(cands["node-cccccc"]["vmid:release node report:used_mib"], 1)
+        self.assertEqual(cands["node-bbbbbb"]["vrank:release node report:used_mib"], 1.0)
+        self.assertEqual(cands["node-aaaaaa"]["vcross:correction>release node report:used_mib"], 2 / 3)
+        self.assertEqual(I.value_family("vcross:correction>release node report:used_mib"), "magnitude")
 
 
 class ReferenceSolverTests(unittest.TestCase):
@@ -1351,13 +1627,51 @@ def gated(r, margin=I.LIMIT):
     families and of _gap pooled with them. Reported, not gated: _plain (it removes the decoys by
     design, so shallow rules are expected to solve it), sanity rows (the intended reasoning),
     question-overlap rows (matching the question's ids to records is the intended retrieval of
-    every family) and the REF lists evidence, accepted and rejected (justification; covered by
+    every family), fields that are no longer asked (kept as regression rows) and the REF lists evidence, accepted and rejected (justification; covered by
     the grounded full answer)."""
-    if r.group.endswith("_plain") or r.field in JUSTIFICATION:
+    if r.group.endswith("_plain") or r.field in JUSTIFICATION or r.field.endswith("(not asked)"):
         return False
     if r.rule.startswith(("review rule: sanity", I.QUESTION)) or ": sanity" in r.rule:
         return False
+    if r.rule.startswith("traversal") and r.group.split("+")[0] not in TRAVERSAL_GATED:
+        return False
     return r.over_by(margin)
+
+
+# The traversal family counts hops from the ids the question names. In impact the answer is a
+# three-hop path, so one or two hops are a shallow reading and its rows are gated. Elsewhere the
+# question's ids name the records to retrieve (conflict_gap: the asked build's records name
+# another component), so hops from them are the intended retrieval, reported like question overlap.
+TRAVERSAL_GATED = ("impact",)
+
+
+def confirm(rows, fit="tuning-fit", score="tuning-score"):
+    """Rows over the tuning margin, re-scored on the same fit and score seeds at every depth (three
+    times the cases). A development check only: it never applies to the reserved run."""
+    out = []
+    groups = {r.group for r in rows}
+    redo = []
+    for g in groups:
+        if "+" in g:
+            base = g.split("+")[0]
+            a = list(cases_every_depth(base, fit)) + list(cases_every_depth(base + "_gap", fit))
+            b = list(cases_every_depth(base, score)) + list(cases_every_depth(base + "_gap", score))
+            for x in a + b:
+                x.group = g
+            try:
+                redo += I.audit(a, b, label_keys=["decision"]) + I.classify(a, b, lambda c: W(c).task.control == "gap", g)
+                redo += gap_rules(base, a, b)
+            finally:
+                for x in a + b:
+                    x.group = W(x).task.family
+        else:
+            a, b = list(cases_every_depth(g, fit)), list(cases_every_depth(g, score))
+            redo += I.audit(a, b) + family_rules(g, a, b)
+    index = {(r.group, r.field, r.rule): r for r in redo}
+    for r in rows:
+        again = index.get((r.group, r.field, r.rule))
+        out.append((r, again))
+    return out
 
 
 SEED_SETS = (
@@ -1372,13 +1686,30 @@ SEED_SETS = (
      "burned; never used"),
     ("burned_design8", "80000000-80099999", "checks of the ladder-8 aggregate tilt while it was designed",
      "burned; never used for validation"),
-    ("adversarial8", "81000000-81000599", "ladder-8 adversarial solvers (question-blind, graded by assess)",
+    ("burned_adversarial8", "81000000-81000599", "ladder-8 adversarial solvers (question-blind, graded by assess)",
+     "burned; reported in the ladder-8 PR, never tuned on"),
+    ("burned_920k", "920000-920599", "ladder-8 reserved set, scored once", "burned"),
+    ("burned_review8", "60000000-65000150", "ladder-8 independent review (reviewer's analysis seeds)",
+     "burned; never used"),
+    ("adversarial9", "82000000-82000599", "ladder-9 adversarial solvers (tests/test_ladder_adversarial.py)",
      "reported in the PR; never tuned on"),
-    ("reserved", "920000-920599", "ladder-8 reserved set, scored once for this report", "validation of ladder-8"),
+    ("reserved", "930000-930599", "ladder-9 reserved set, scored once for this report", "validation of ladder-9"),
 )
 
 
-def report(rows, sym, gsym, fit, score):
+# Review of ladder-8, M3: the inputs of a run are hashed before and after it, and the report
+# records both (a run aborts if they differ).
+INPUTS = ("benchmancer/ladder.py", "benchmancer/integrity.py", "benchmancer/ladder_review.py",
+          f"benchmancer/{L.RUBRIC_PATH.name}", "benchmancer/ladder-review-v7.json", "tests/test_ladder_shallow.py",
+          "examples/ls03/ls03-freeze.json")
+
+
+def input_hashes():
+    import hashlib
+    return {name: hashlib.sha256((ROOT / name).read_bytes()).hexdigest() for name in INPUTS}
+
+
+def report(rows, sym, gsym, fit, score, hashes=None):
     named = sorted({(r.group.split("+")[0].replace("_plain", "").replace("_gap", ""), r.rule)
                     for r in rows if r.rule.startswith("review rule")})
     full = [r for r in rows if r.field == "full answer"]
@@ -1395,8 +1726,13 @@ def report(rows, sym, gsym, fit, score):
              "Rows of `_plain` groups are reported and not gated: `_plain` removes the decoys by design. "
              "Rows of base families and of `<family>+_gap` (the control pooled with its positive cases) are "
              "gated. `sanity` rows measure the intended reasoning.", "",
-             f"Review rules ported from earlier reviews: {len(named)} distinct (family, rule) pairs.", "",
-             "## Seed sets", "", "| Set | Seeds | Use | Status |", "|---|---|---|---|"]
+             f"Review rules ported from earlier reviews: {len(named)} distinct (family, rule) pairs.", ""]
+    if hashes:
+        before, after = hashes
+        lines += ["## Inputs (SHA-256 before and after the run)", "", "| File | Before | After |", "|---|---|---|"]
+        lines += [f"| `{k}` | `{before[k]}` | `{after[k]}` |" for k in before]
+        lines += [""]
+    lines += ["## Seed sets", "", "| Set | Seeds | Use | Status |", "|---|---|---|---|"]
     lines += [f"| `{a}` | {b} | {c} | {d} |" for a, b, c, d in SEED_SETS]
     lines += ["", "## Over the gate", ""]
     over = [r for r in rows if gated(r)]
@@ -1417,6 +1753,8 @@ def report(rows, sym, gsym, fit, score):
 if __name__ == "__main__":
     fit, score = ("tuning-fit", "tuning-score") if "--tuning" in sys.argv else ("tuning", "reserved")
     which = "tuning" if "--tuning" in sys.argv else score
+    before = input_hashes()
+    print("inputs before:", before)
     rows = battery(fit, score)
     sym = [(f, *x) for f in L.FAMILIES for x in symmetry_all(f, which)]
     gsym = [x for base in L.GAPPED for x in gap_symmetry(base, which)]
@@ -1426,10 +1764,17 @@ if __name__ == "__main__":
                          key=lambda r: (r.score - r.base), reverse=True)[:40]))
     print(I.table([r for r in rows if r.field == "full answer"]))
     print("over the gate:", [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in over])
+    if "--tuning" in sys.argv and over:
+        print("re-scored at every depth:", [(r.group, r.field, r.rule, round(r.score, 3), None if a is None else
+                                             round(a.score, 3), a is None or gated(a, margin)) for r, a in confirm(over)])
     print("asymmetric:", [x for x in sym if not x[0].endswith("_plain") and asymmetric(x[1:])])
     print("gap asymmetric:", [x for x in gsym if asymmetric(x)])
     print("worst symmetry:", sorted([x for x in sym if not x[0].endswith("_plain")],
                                     key=lambda x: -(x[4] if x[3].startswith("largest") else abs(x[4] - 0.5)))[:10])
     print("worst gap symmetry:", sorted(gsym, key=lambda x: -abs(x[3] - 0.5))[:10])
+    after = input_hashes()
+    print("inputs after:", after)
+    if after != before:
+        sys.exit("inputs changed during the run: " + ", ".join(k for k in before if before[k] != after[k]))
     if "--write" in sys.argv:
-        REPORT.write_text(report(rows, sym, gsym, fit, score), encoding="utf-8")
+        REPORT.write_text(report(rows, sym, gsym, fit, score, (before, after)), encoding="utf-8")

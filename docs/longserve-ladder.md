@@ -73,8 +73,8 @@ would change its bytes, and v1 and LS-02 families must stay byte-identical.
 | Family | Level | Records | Keys (string values) | Decision labels | Why a new family |
 |---|---|---|---|---|---|
 | `chain` | N2 | 3 links: production manifest → profile catalog → pool registry. Also a staging path for the same service, a canary and a development manifest whose profiles have no link, and two orphan pools | `decision`, `pool`, `owner`, `evidence` | `RESOLVED`, `INSUFFICIENT` | `join` has one hop and no competing path that shares the queried identifier. The record at the requested depth is always the production manifest, which the question names anyway, so its observable position gives neither the pool nor the owner (`ladder-5` put the pool's registry entry there half of the time). `_gap` links the canary profile to an orphan pool instead of the production link, so both variants have two unlinked manifests and two unlinked pools |
-| `impact` | N2 | 10 component records: the target and a sibling that both depend on one shared component (which depends on a root with no record), 2–3 transitive dependents of the target and 5 − that many of the sibling (a chain, or for three a chain of two with a branch on its first link), and two decoys with a dev-only or a removed edge to the target and to the sibling. The last link of each tree also declares a dev-only edge into the other tree | `affected`, `count`, `evidence` | — | No family has a graph. The runtime graph is one tree whose shape is the same whatever the count, up to swapping the target and the sibling, whose records have the same form, so only the question says which of the two is down. In `ladder-7` an unrelated chain had one more hop exactly when two components were affected, and its longest path told the count (review of `ladder-7`, I2). No chain is unrelated now: the sibling's tree is reached only through the shared component, and its size is 5 − count by construction (see [known limitations](#known-limitations)) |
-| `aggregate` | N2 | 3 release node reports, the correction of one, 3 debug reports (one per node) and a correction of a debug report | `total`, `max_node`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. All values are drawn from the same range. The corrected node and a decoy node are each named by a correction and a debug report, so co-occurrence does not find the superseded report. Since `ladder-8` the values are drawn by rejection sampling from a maximum-entropy tilt of the uniform draw that bounds a whole grammar of naive readings at once: which records (release, debug or all), each correction ignored, added, replacing the record it names or replacing every value of its node, a per-node reduction (min, max, first, last, sum, mean) and argmax or argmin. Every one of the 470 readings that differ from the intended one names the true `max_node` in at most about half of the draws (0.505 on the fitting pool; the linear-programming minimum of the largest agreement is 0.5). In `ladder-7` two readings outside the three controlled ones scored 0.789 and 0.681 (review of `ladder-7`, B2). The first ladder-8 tilt, fitted on a smaller grammar, moved the agreement to a reading it did not cover (sum per node with each correction replacing its node, then argmin: 0.83 on the tuning seeds), so the tilt is now fitted on the grammar of `integrity.readings` |
+| `impact` | N2 | 8 component records. Two components have no record of their own: the target, which the question names as down, and a twin. Each has the same tree of dependents: a chain n1 ← n2 ← n3 of runtime dependencies and a side component that depends on n1 or n2 by a runtime, dev-only or removed edge. Each n2 also declares a dev-only or removed dependency on the other tree's n1. The question names the n3 of one of the two trees (probability 1/2) | `decision`, `evidence` | `FAILS`, `UNAFFECTED` | No family has a graph. The answer is decided three hops from the target and three hops from the asked component, and the two trees are exchangeable in everything else (shape, degrees, depths, record types and counts), so every reader that stops short of the whole path, with or without the question, is at its base by symmetry. Following dev-only or removed edges reaches the target from both trees, so a reading that lets them propagate is right half of the time. **Reduced in `ladder-9`** from the list and the count of affected components: a 2-hop reader, degree readers and the sibling's tree size solved the `ladder-8` count (0.74–1.00; review of `ladder-8`, I1), and no design within ten records could bring every such reader to base (see [known limitations](#known-limitations)) |
+| `aggregate` | N2 | 3 release node reports, the correction of one, 3 debug reports (one per node) and a correction of a debug report | `total`, `evidence`, `superseded` | — | `join` has one subtraction and `multi*` has no arithmetic. Every value is drawn independently and uniformly from the same range, so neither magnitude nor rank separates the values to sum from the decoys, and every comparison between two values (a release value and a correction, the two corrections, a release and a debug value) goes either way with probability 1/2. The corrected node and a decoy node are each named by a correction and a debug report, so co-occurrence does not find the superseded report. **Reduced in `ladder-9`**: `max_node` is no longer asked. An argmax over the corrected values shares two of its three values with every naive reading, so `ladder-8` tilted the value distribution to bound each reading's agreement from above; the tilt made readings it did not cover agree more often (the node of the median release value 0.83, the node of the smaller correction 0.82, and a `total` reading 0.65; review of `ladder-8`, B1). A total is the sum of all three corrected values: a naive reading gives another number unless two drawn values coincide, and a reading that applies one correction chosen by its size is right exactly when that comparison goes its way, half of the time. The `max_node` rules stay in the battery as reported rows |
 | `conflict` | N3 | Six dumps or configs in three build roles (r1: production and staging of the component; r2: production and staging of the component; r3: staging of the component and production of another component), the manual, two reports from different roles and a draft config | `value`, `decision`, `evidence`, `accepted`, `rejected` | `UPDATE_DOCS`, `DOCS_OK`, `INSUFFICIENT` | `manual`/`code` never make documentation disagree with runtime evidence and have no abstention. The production value and the previous build's value are each stated by one record of the same type and by 0–2 reports (split symmetrically), and the manual matches either one in a third of the seeds. Since `ladder-8` the records have fixed roles and `_gap` only swaps which build the question names: the base names the asked build r1 and `_gap` names it r3, whose production record is of another component. So every build occurs in exactly two records and every (environment, build) pair once, in both variants, and the two have the same header multiset up to the build names. In `ladder-7` a `_gap` stand-in repeated a header, and the production record whose build appears once answered the question without reading it (review of `ladder-7`, B1 and I1) |
 | `claims` | N3 | A summary with 4 claims and two measurements per metric, of the same build or of older builds | `C1`–`C4`, `evidence` | `SUPPORTED`, `CONTRADICTED`, `UNSUPPORTED` | No oracle distinguishes a contradicted claim from an unsupported one. Each summary has exactly one unsupported claim and at least one of each other label, so the summary's build always has three measurements (in `ladder-6` a second unsupported claim left it two, and that count told the duplicated label; review M2). Exactly one of a metric's two measurements states the claimed value whatever the label (the build's for a supported claim, another build's otherwise), and the other builds are drawn among two older ones, so counting values or builds carries nothing about the label |
 | `regression` | N4 | CI logs of r and r+1 with the test order shuffled per log, three commit diffs (two header changes, one harmless), a manual line, two hypotheses from different roles and another ticket's CI log of r or r+1 | `decision`, `commit`, `evidence`, `accepted`, `rejected`, `explanation` | `REGRESSION`, `PREEXISTING` | `diagnose` has no logs, no regression and no scored hypothesis. The asked test is a regression in half the seeds and already failed in r in the other half. Two commits of the range break header values, one by lowercasing them and one by replacing dashes; the failure's symptom (`expected 'X-Id', got 'x-id'` or `got 'X_Id'`) tells which one is the culprit, so no fixed diff text names it. One hypothesis says the test was already failing and one blames a commit; each names one of the two header changes at random, so the commit a hypothesis names is not the culprit (a blame of the wrong change is rejected even for a regression). Statuses have three paired phrasings that all state the header check (`PASSED`/`ok`/`passed:` and `FAILED`/`ERROR`/`broken:`), each of the same shape as its pair |
@@ -90,7 +90,7 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
 
 - **Stable identity.** `Task(family, seed, depth, lang, split)` has a protocol-qualified
   `key`. Its `instance` is shared by both languages and all controls of the same base, seed,
-  depth and split, and seeds every random choice (`random.Random("ladder-8/<instance>")`).
+  depth and split, and seeds every random choice (`random.Random("ladder-9/<instance>")`).
   `salt` selects the background order from the pinned corpus, as in LongServe v1.
   `split` is part of the instance, so pilot and evaluation tasks share no values, REFs or
   background files (the corpus splits files by digest).
@@ -104,8 +104,8 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   the prompt and is unique under the stated rules.
 - **Counterfactual pairs.** `world(task, counterfactual=True)` builds the paired world of a
   base family: the same draws, REFs, positions, question and records, except that the decisive
-  record changes one field so that the expected answer changes (the pinned pool, the last
-  dependency edge, the correction value, the production value, one measurement, the asked
+  record changes one field so that the expected answer changes (the pinned pool, the asked
+  component's runtime dependency, the correction value, the production value, one measurement, the asked
   test's status in r, the raw latency or the paired wording of the news). A test checks, for
   100 seeds × 3 depths per family, that exactly one record and one " / " field differ, that the
   answer differs, and that the reference solver answers both. A second test renders both
@@ -130,8 +130,8 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   containing a REF marker. The renderer rejects any generated identifier that also occurs
   in the background. `longcases` already rejects ambiguous or mispositioned REF anchors.
 - **Positions.** The primary record sits at `depth` in the base and in every control. It is
-  always needed and never removed by a control: the production manifest (`chain`), the first
-  dependent of the target (`impact`), a release report at random (`aggregate`), the manual (`conflict`), the
+  always needed and never removed by a control: the production manifest (`chain`), one of the six
+  chain links at random (`impact`), a release report at random (`aggregate`), the manual (`conflict`), the
   summary (`claims`), the baseline CI log (`regression`), the performance report
   (`consolidate`) and the turn-1 constraint (`continuity`). A reader can locate it by position
   alone (at depth 5 it is the first record, at 95 the last, at 50 the one nearest the middle;
@@ -139,7 +139,7 @@ The families are `chain`, `impact`, `aggregate`, `conflict`, `claims`,
   drawn at random among records of the same role, and its position gives no answer. `ladder-5`
   broke this in `chain`, where the pool's registry entry sat there half of the time (review I1).
   `world()` rejects a task with no record at its depth. The others fill slots at least 5 points
-  away (8, 16, 24, 32, 40, 60, 68, 76, 84, 92; `chain`, `impact` and `conflict` have up to 10
+  away (8, 16, 24, 32, 40, 60, 68, 76, 84, 92; `chain` and `conflict` have up to 10
   records), in a per-instance shuffled order. The symmetry test compares the true value with
   its competitor at each depth separately, not only pooled.
 - **Paired controls.** `_plain` removes only records tagged `distractor`. Its records, REFs,
@@ -194,7 +194,7 @@ stopped unread when an 8K render test showed that the `regression` question had 
 shortened). The first `ladder-7` reserved run was stopped the same way, unread: it had printed
 nothing (0 bytes of output) when it was stopped to add the `claims` build-count rule, and
 `ladder.py` did not change between the two runs (the same SHA-256, `2f06ef2b…`); only
-`tests/test_ladder_shallow.py` did, to add that rule (review of `ladder-7`, M2). The `ladder-8`
+`tests/test_ladder_shallow.py` did, to add that rule (review of `ladder-7`, M2). The `ladder-9`
 reserved run below is the only one on its set.
 
 **Seed sets.** They are listed in `ladder.INTEGRITY_SEEDS`, in the freeze record and in the report:
@@ -210,8 +210,11 @@ reserved run below is the only one on its set.
 | `burned_910k` | 910,000–910,599 | `ladder-7` reserved set, scored once | burned |
 | `burned_review7` | 50,000,000–50,713,500 | the independent review of `ladder-7` (its analysis seeds) | burned; never used here |
 | `burned_design8` | 80,000,000–80,099,999 | checks of the `ladder-8` aggregate tilt while it was designed | burned; never used for validation |
-| `adversarial8` | 81,000,000–81,000,599 | the `ladder-8` adversarial pass (question-blind solvers graded by `assess`) | reported; never tuned on |
-| `reserved` | 920,000–920,599 | `ladder-8`, scored once for this report | validation of `ladder-8` |
+| `burned_adversarial8` | 81,000,000–81,000,599 | the `ladder-8` adversarial pass (question-blind solvers graded by `assess`) | burned; never tuned on |
+| `burned_920k` | 920,000–920,599 | `ladder-8` reserved set, scored once | burned |
+| `burned_review8` | 60,000,000–65,000,150 | the independent review of `ladder-8` (its analysis seeds) | burned; never used here |
+| `adversarial9` | 82,000,000–82,000,599 | the `ladder-9` adversarial pass (`tests/test_ladder_adversarial.py`) | reported; never tuned on |
+| `reserved` | 930,000–930,599 | `ladder-9`, scored once for this report | validation of `ladder-9` |
 
 Every set is disjoint from the others, and all but the review, design and adversarial sets
 (40,000,000 and up) from the pilot, evaluation and certification seeds (1,000,000–9,999,999),
@@ -251,6 +254,21 @@ which they are above; a test checks both. Each family gets every seed once, at d
     of **every** component, in- and out-degree sequences, sources, sinks and the depth profile,
     each sorted so that no question is needed; per node candidate, its degrees, the longest
     paths from and into it and its component's size and longest path (review of `ladder-7`, I2);
+  - traversal (since `ladder-9`): k-hop and degree readers anchored on the ids the question
+    names, in the order it names them. Per edge label and over all labels, for each named id:
+    the number of components within one and two hops below it (its dependents) and above it
+    (its dependencies), its own in- and out-degree, and the largest in- and out-degrees one hop
+    away (review of `ladder-8`, I1). Traversals stop at two hops, because three are the
+    intended reasoning of `impact`, and intersections of two ids' neighbourhoods (meeting in
+    the middle, which covers the path) are left out for the same reason. Like question overlap,
+    the family reads the question, so question-blind predictors drop it; unlike it, its rows are
+    gated;
+  - value ranks (since `ladder-9`): per subject (the first identifier of a header) and per
+    record type with a numeric key, the rank of the subject's value among the values of that
+    type, whether it is the median, and where its value of one type falls among the values of
+    each other type (where a node's correction falls among the release values). Node candidates
+    and REF candidates (through their record's subject) carry them, in the magnitude family
+    (review of `ladder-8`, B1);
   - question overlap: records that name the question's ids (reported separately, see below).
 - Each family is tried as a decision stump over **every** threshold for labels, and as an
   argmax, argmin or within-type pick for copied values.
@@ -262,13 +280,22 @@ which they are above; a test checks both. Each family gets every seed once, at d
   identifier and one key=number field, some of them corrections ("supersedes the <type> of
   <id>"), are read every naive way: every non-empty set of record types, each correction
   ignored, added, replacing the record it names or replacing every value of its subject, a
-  per-subject reduction (min, max, first, last, sum, mean) and argmax or argmin. Each of the
-  288 readings predicts the total, the selected subject (argmax and argmin) and the records
-  used. The reading that scores best on the tuning cases is gated on the scored cases, and so
+  per-subject reduction (min, max, first, last, sum, mean) and a selection. Since `ladder-9`
+  (review of `ladder-8`, B1) two corrections can also be compared, applying only the smaller or
+  only the larger one (replacing its node), and the selections are argmax, argmin, the median
+  and every k-th value. Each of the 324 readings of `aggregate` predicts the total, each
+  selected subject, the records of the reading's types of each selected subject (the release
+  report of the median node, for instance) and the records used; once per case, the subject of
+  the smaller and of the larger correction and their records of each type are predictions too.
+  The records of a selected subject are predicted only by readings that handle both
+  corrections the same way: a reading that treats the release correction unlike the debug one
+  has read which correction supersedes a release report, which is the intended retrieval of
+  the superseded report, not a shortcut to it (such a reading scored 0.86 on the tuning seeds
+  before the restriction). The reading that scores best on the tuning cases is gated on the scored cases, and so
   is the best of all naive readings on the scored cases themselves (post hoc, biased upward).
   Readings exact on every tuning case are the intended reading up to equivalence (for
   instance, how a correction of a filtered-out record is handled) and are reported as a
-  sanity row. The generator's tilt is fitted on the same grammar (see `aggregate`).
+  sanity row.
 - REF lists (evidence, accepted, rejected) are predicted as exact sets, one per-record stump or
   logistic decision per record, with multi-element lists.
 - Full answers: the best predictor of each critical field is combined per seed, and scored as
@@ -277,7 +304,7 @@ which they are above; a test checks both. Each family gets every seed once, at d
   "control vs positive" classification.
 - Every shortcut an earlier review reported, including the scripts of the reviews of
   `ladder-4`, `ladder-5` and `ladder-6`, as regression rules rewritten for the current text:
-  107 distinct (family, rule) pairs in the report, 104 shortcuts and 3 sanity checks. (The
+  126 distinct (family, rule) pairs in the report, 123 shortcuts and 3 sanity checks. (The
   `ladder-5` figure of 68 was checked against its report: 68 distinct rules.) They cover, among others:
   - `aggregate`: magnitude, k-th smallest, drop-top-k, sum of the n smallest, skipping the
     correction, applying every correction including debug ones, the argmax over release
@@ -291,7 +318,8 @@ which they are above; a test checks both. Each family gets every seed once, at d
     "effective", elimination, any-build config, manual against the majority report, `staging` counts.
   - `chain`: first catalog, smallest REF, elimination, the record at the positional depth,
     the pool whose letter/digit pattern another pool shares (review of `ladder-6`, B1).
-  - `impact`: any runtime dependency, record counts minus k.
+  - `impact` (rewritten for the decision in `ladder-9`): any runtime dependency, record counts,
+    dependencies of every kind propagating.
   - `claims`: ignoring the build, number of measurements that state the value, number of
     measurements of the summary's build (review of `ladder-6`, M2).
   - `continuity`: negation in the first or second clause.
@@ -303,7 +331,36 @@ which they are above; a test checks both. Each family gets every seed once, at d
     appears once for `conflict` and `conflict`+`_gap` value (I1); the count by the longest
     runtime path of the chain without the target, by the sorted longest paths of every chain
     (question-blind), and, as a sanity row, by the longest path into the sibling (I2); and the
-    `impact` pattern-twin rule as a named rule (NIT).
+    `impact` pattern-twin rule as a named rule (NIT). Since `ladder-9` the `impact` ones decide
+    the membership and the production record whose build appears once, which never applied
+    after `ladder-8` (every build occurs twice), is restated as the production record of the
+    build with the fewest records, uniform among ties (review of `ladder-8`, NIT).
+  - The review of `ladder-8`: the node of the median release value (B1 rule 1), the node of the
+    smaller and of the larger correction (rule 2), the release report of each correction's node,
+    the release report of every k-th release value, the release report of the node whose
+    correction ranks highest among the release values, and the release sum with the smaller or
+    the larger correction replacing its node's value (B1). For `impact` (I1): 1- and 2-hop
+    readers below the target and above the asked component, degree readers on the target and
+    on the sibling (the other component without a record), fitted lookups on the size and the
+    in-degrees of the runtime tree within one and two hops of the target and of the sibling, on
+    the in-degrees of the asked component's ancestors, on the two trees' sizes (the `ladder-8`
+    "5 − sibling tree size") and on the sibling's size alone.
+  - `max_node` rules (every earlier one and the two of the review of `ladder-8`) are kept as
+    rows of the field "max_node (not asked)", scored against the node with the largest corrected
+    value, reported and never gated.
+
+All review rules (`family_rules` and `gap_rules`, no learners) also run in the default suite
+and in CI as `FastRuleTests`, fitted on tuning seeds 0–149 and scored on 150–299 at every depth
+(about 6 seconds), with the tuning gate of base + 0.08 (review of `ladder-8`, I2).
+
+**Adversarial pass.** [`tests/test_ladder_adversarial.py`](../tests/test_ladder_adversarial.py)
+keeps the adversarial solvers in the repo (review of `ladder-8`, M2): 32 shallow solvers, at
+least three per family, that answer whole prompts and are graded by `assess`. Most are
+question-blind (median, k-th and extreme selections, comparisons between corrections, degree-
+and depth-limited graph readers, majorities and counts); three `impact` solvers read the
+question (a 2-hop reader, a degree reader on the target, the sibling's tree size). A unit test
+requires every solver to stay within its family's base + 0.15 on the tuning seeds, and
+`python3 -m tests.test_ladder_adversarial` prints the table for the `adversarial9` seeds.
 
 **Gating.** A row *invalidates* a task when it scores more than the margin above its base.
 Gated: every decision, copied or computed value and label of a base family and of
@@ -316,12 +373,13 @@ Gated: every decision, copied or computed value and label of a base family and o
   (the question names the environment, build and component of the decisive run), and in
   `continuity` the superseded turn. What the task then tests is the decision.
 - REF lists (evidence, accepted, rejected): justification, covered by the grounded full answer.
+- Fields that are no longer asked ("max_node (not asked)" since `ladder-9`), kept as regression rows.
 
 | Family | Gated fields | Reported only |
 |---|---|---|
 | `chain`, `chain_gap` | decision, pool, owner, control vs positive, full answer | `_plain`, evidence, question overlap |
-| `impact` | affected, count, full answer | `_plain`, evidence, question overlap |
-| `aggregate` | max_node, superseded, total, full answer | `_plain`, evidence, question overlap |
+| `impact` | decision, full answer | `_plain`, evidence, question overlap |
+| `aggregate` | superseded, total, full answer | `_plain`, evidence, question overlap, max_node (not asked) |
 | `conflict`, `conflict_gap` | decision, value, control vs positive, full answer | `_plain`, evidence, accepted, rejected, question overlap |
 | `claims` | C1–C4 and per claim, full answer | `_plain`, evidence, question overlap |
 | `regression` | decision, commit, full answer | `_plain`, evidence, accepted, rejected, question overlap |
@@ -336,122 +394,132 @@ column), so it is the stricter base: a rule that only reaches the designed pair 
 not more. For a full answer: the lowest base of its critical fields. Scores come with 95%
 Wilson intervals. The margins are controls, not significance tests.
 
-**Result on the reserved seeds (920,000–920,599).** 1,031 rows, 496 gated. **No gated row
-exceeds base + 0.15.** Two rows exceed the tuning margin of base + 0.08, both on `aggregate`
-superseded: the boosted candidate ranker scores 0.60 and the `ladder-6` review rule "corrected
-node's release report with an extreme release value" 0.59 (base 0.50; on the tuning seeds 0.54
-and 0.57). This is a **deviation** on the reserved set, disclosed and not tuned away: the
-generator was not changed after this run. The likely cause is the `aggregate` tilt, which
-conditions the values on the `max_node` readings and so shifts where the superseded release
-value falls among the release values; the tilt does not constrain `superseded`. Lowering it
-needs `ladder-9` and a new reserved set. Every other gated row is within +0.04. The rules the
-review of `ladder-7` reported are at or below their base: the duplicated-header and
-(environment, build) rules separate `_gap` at 0.50 (base 0.50), "per node min of the non-debug
-values, then argmax" scores 0.49 and "largest over the release reports and the release
-correction" 0.52 (base 0.50; `ladder-7`: 0.789 and 0.681), the production record whose build
-appears once 0.00 (it never applies: every build occurs twice), and the longest path of the
-chain without the target 0.52 (base 0.52; no chain is unrelated). The best naive aggregation
-reading scores 0.53 for `max_node` and 0.52 for `total`, fitted or post hoc. The record-header
-and graph families are at most +0.02 on any gated field. The highest gated row per field:
+**Result on the reserved seeds (930,000–930,599).** 1,060 rows, 485 gated. **No gated row
+exceeds base + 0.15, and none exceeds the tuning margin of base + 0.08.** The largest gated
+margin is +0.03 (`aggregate` total, best naive reading on the tuning cases, 0.53 against 0.50;
+`regression` commit frequency rank 0.53; `continuity` option kNN 0.54 against 0.51). The
+`ladder-8` deviation on `aggregate` superseded (0.60) is gone: with uniform values and no tilt the
+boosted ranker is at 0.50 and the best of 4,542 naive (reading, output) pairs, chosen post hoc,
+0.52. The rules of the review of `ladder-8` are at or below their base on every asked field:
+
+- `impact` decision (base 0.53): 1- and 2-hop readers, tree-within-k lookups, the in-degrees of
+  the asked component's runtime ancestors and of the target, the sibling's tree size and the
+  kinds next to the parent all score 0.53 or less; the traversal learners 0.50; the best gated
+  row is a frequency stump at 0.54. The full answer reaches 0.52 correct and 0.00 grounded.
+- `aggregate` (base 0.50): the smaller/larger-correction rules score 0.52/0.48 on total and
+  0.52/0.48 on superseded, the correction-rank rule 0.48, the magnitude and value-rank families
+  at most 0.16. `max_node` is no longer asked. Its rules are kept as regression rows labelled
+  "max_node (not asked)" and are not gated. They still score up to 0.85 ("per node min of the
+  non-debug values, then argmax") and 0.67 (median release node), which is why the field was
+  dropped rather than patched (see [known limitations](#known-limitations)).
+
+The highest gated row per field:
 
 | Family | Field | Highest gated rule | Score | 95% CI | Base | Margin | n |
 |---|---|---|---|---|---|---|---|
-| `chain` | owner | learned: boosted ranker, all features | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
-| `chain` | pool | learned: logistic ranker, all features | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
-| `chain+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `chain+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `impact` | affected | review rule: every component with a runtime dependency other than the target | 0.00 | 0.00-0.01 | 0.50 | -0.50 | 600 |
-| `impact` | count | lexical: stump | 0.52 | 0.48-0.55 | 0.52 | +0.00 | 600 |
-| `aggregate` | all | review rule: every field by dropping the largest values | 0.00 | 0.00-0.01 | 0.50 | -0.50 | 600 |
-| `aggregate` | max_node | aggregation readings: best naive reading on the tuning cases | 0.53 | 0.49-0.57 | 0.50 | +0.03 | 600 |
-| `aggregate` | superseded | learned: boosted ranker, all features | 0.60 | 0.56-0.64 | 0.50 | +0.10 | 600 |
-| `aggregate` | total | aggregation readings: best naive reading on the tuning cases | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
-| `conflict` | decision | frequency: stump | 0.67 | 0.63-0.70 | 0.63 | +0.04 | 600 |
-| `conflict` | value | review rule: majority among records with 'production' and the component | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
-| `conflict+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `conflict+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `conflict+_gap` | value | review rule: value of the production record whose build appears once, UNKNOWN if it names another component (review of ladder-7, I1) | 0.00 | 0.00-0.00 | 0.50 | -0.50 | 1200 |
-| `claims` | C1 | lexical: stump | 0.39 | 0.35-0.42 | 0.38 | +0.01 | 600 |
-| `claims` | C2 | position/order: stump | 0.38 | 0.34-0.42 | 0.40 | -0.02 | 600 |
-| `claims` | C3 | magnitude: stump | 0.39 | 0.35-0.43 | 0.40 | -0.01 | 600 |
-| `claims` | C4 | lexical: stump | 0.38 | 0.34-0.42 | 0.39 | -0.01 | 600 |
+| `chain` | pool | review rule: pool of the first catalog link | 0.51 | 0.47-0.55 | 0.50 | +0.01 | 600 |
+| `chain` | owner | learned: logistic ranker, all features | 0.51 | 0.47-0.55 | 0.50 | +0.01 | 600 |
+| `impact` | decision | frequency: stump | 0.54 | 0.50-0.58 | 0.53 | +0.01 | 600 |
+| `aggregate` | superseded | aggregation readings: best of 4542 naive (reading, output) pairs, post hoc | 0.52 | 0.48-0.56 | 0.50 | +0.02 | 600 |
+| `aggregate` | total | aggregation readings: best naive reading on the tuning cases | 0.53 | 0.49-0.56 | 0.50 | +0.03 | 600 |
+| `aggregate` | all | review rule: every field by dropping the largest values | 0.02 | 0.01-0.03 | 0.50 | -0.48 | 600 |
+| `conflict` | value | learned: boosted ranker, all features | 0.51 | 0.47-0.55 | 0.50 | +0.01 | 600 |
+| `conflict` | decision | lexical: stump | 0.66 | 0.62-0.70 | 0.66 | +0.00 | 600 |
+| `claims` | C1 | frequency: stump | 0.38 | 0.35-0.42 | 0.37 | +0.01 | 600 |
+| `claims` | C2 | position/order: stump | 0.39 | 0.35-0.42 | 0.39 | +0.00 | 600 |
+| `claims` | C3 | lexical: stump | 0.40 | 0.36-0.43 | 0.39 | +0.01 | 600 |
+| `claims` | C4 | position/order: stump | 0.40 | 0.36-0.44 | 0.40 | +0.00 | 600 |
 | `claims` | per claim | review rule: label by how many measurements state the claimed value, build ignored | 0.38 | 0.34-0.42 | 0.38 | +0.00 | 600 |
-| `regression` | commit | learned: boosted ranker, all features | 0.52 | 0.46-0.58 | 0.50 | +0.02 | 291 |
-| `regression` | decision | co-occurrence: stump | 0.54 | 0.50-0.58 | 0.52 | +0.02 | 600 |
-| `consolidate` | blocking | lexical: stump | 0.51 | 0.47-0.55 | 0.51 | +0.00 | 600 |
-| `consolidate` | decision | lexical: stump | 0.51 | 0.47-0.55 | 0.51 | +0.00 | 600 |
-| `consolidate+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
+| `regression` | decision | review rule: PREEXISTING iff a hypothesis says 'already fail' | 0.53 | 0.49-0.57 | 0.51 | +0.02 | 600 |
+| `regression` | commit | frequency: rank rule | 0.53 | 0.48-0.59 | 0.50 | +0.03 | 306 |
+| `consolidate` | decision | lexical: stump | 0.53 | 0.49-0.56 | 0.52 | +0.01 | 600 |
+| `consolidate` | blocking | lexical: stump | 0.53 | 0.49-0.56 | 0.52 | +0.01 | 600 |
+| `continuity` | option | learned: kNN (k=7), all features | 0.54 | 0.50-0.58 | 0.51 | +0.03 | 600 |
+| `continuity` | superseded | position/order: rank rule | 0.52 | 0.47-0.58 | 0.50 | +0.02 | 303 |
+| `chain+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
+| `chain+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
+| `conflict+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
+| `conflict+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
+| `conflict+_gap` | value | review rule: value of the production record of the build with the fewest records, uniform among ties, UNKNOWN if it names another component (review of ladder-7, I1; restated in ladder-9) | 0.33 | 0.31-0.36 | 0.50 | -0.17 | 1200 |
 | `consolidate+_gap` | decision | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
-| `continuity` | option | review rule: C iff the decision moves the cache off the node (news ignored) | 0.52 | 0.48-0.56 | 0.54 | -0.02 | 600 |
-| `continuity` | superseded | learned: boosted ranker, all features | 0.53 | 0.47-0.58 | 0.50 | +0.03 | 321 |
+| `consolidate+_gap` | control vs positive | lexical: stump | 0.50 | 0.47-0.53 | 0.50 | +0.00 | 1200 |
 
 Full answers, best shortcut predictor per critical field (gate: the lowest field base + 0.15):
 
 | Family | Correct | Correct and grounded | With question overlap: correct / grounded | Base |
 |---|---|---|---|---|
-| `chain` | 0.28 | 0.00 | 0.28 / 0.00 | 0.50 |
-| `chain+_gap` | 0.15 | 0.00 | 0.15 / 0.00 | 0.50 |
-| `impact` | 0.00 | 0.00 | 0.00 / 0.00 | 0.50 |
+| `chain` | 0.25 | 0.00 | 0.25 / 0.00 | 0.50 |
+| `chain+_gap` | 0.16 | 0.00 | 0.16 / 0.00 | 0.50 |
+| `impact` | 0.52 | 0.00 | 0.50 / 0.00 | 0.53 |
 | `aggregate` | 0.00 | 0.00 | 0.00 / 0.00 | 0.50 |
-| `conflict` | 0.31 | 0.10 | 0.67 / 0.08 | 0.50 |
-| `conflict+_gap` | 0.00 | 0.00 | 0.28 / 0.16 | 0.50 |
-| `claims` | 0.01 | 0.00 | 0.01 / 0.00 | 0.38 |
-| `regression` | 0.17 | 0.01 | 0.17 / 0.01 | 0.50 |
-| `consolidate` | 0.48 | 0.00 | 0.48 / 0.00 | 0.51 |
-| `consolidate+_gap` | 0.50 | 0.00 | 0.50 / 0.50 | 0.50 |
-| `continuity` | 0.46 | 0.00 | 0.47 / 0.45 | 0.50 |
+| `conflict` | 0.34 | 0.08 | 0.66 / 0.20 | 0.50 |
+| `conflict+_gap` | 0.00 | 0.00 | 0.83 / 0.50 | 0.50 |
+| `claims` | 0.01 | 0.00 | 0.01 / 0.00 | 0.37 |
+| `regression` | 0.20 | 0.06 | 0.20 / 0.05 | 0.50 |
+| `consolidate` | 0.51 | 0.00 | 0.51 / 0.00 | 0.52 |
+| `consolidate+_gap` | 0.50 | 0.33 | 0.50 / 0.33 | 0.50 |
+| `continuity` | 0.09 | 0.00 | 0.14 / 0.00 | 0.50 |
 
-`conflict` with question overlap (0.67) finds the value by retrieval and guesses the decision
-near its base rate (0.63). It is reported, not gated, as stated above; without question overlap
-it is 0.31. Without question overlap no full answer is grounded above 0.10 (`conflict`). With
-it, `consolidate+_gap` (0.50) and `continuity` (0.45) are at or below their base.
+`conflict` with question overlap (0.66) finds the value by retrieval and guesses the decision
+near its base rate (0.66). `conflict+_gap` with question overlap (0.83) recognises the control
+because the asked build's records name another component. Both are reported, not gated, as
+stated above. Without question overlap no full answer is grounded above 0.33
+(`consolidate+_gap`, base 0.50).
 
 **Symmetry.** For every copied value with a tagged competitor (`competitor:<field>`, read only
 by this test): `chain` pool, `conflict` value, `aggregate` superseded, `regression` commit and
 `continuity` superseded. Each numeric surface feature of the true value is compared with the
 competitor's as P(true > competitor), and the record types that mention each as the largest
-difference of type shares, pooled and **at each depth**. Since `ladder-7` these statistics use
-every seed at every depth (they learn nothing, so three times the cases), and each limit is the
-larger of a floor (0.1 pooled, 0.15 per depth) and four standard errors: 0.5/√n for P and
-0.5·√2/√n for a difference of two shares. Four standard errors is about a Bonferroni bound over
-the ~1,500 statistics of a run. The `ladder-6` band, 1.5/√n, was narrower than one such band
-(review NIT), so chance alone was expected to cross it. On the reserved seeds, 2,824 symmetry
-statistics (the new record-header and graph features add to them), reported without question
-features:
+difference of type shares, pooled and **at each depth**. These statistics use every seed at
+every depth (they learn nothing, so three times the cases), and each limit is the larger of a
+floor (0.1 pooled, 0.15 per depth) and four standard errors: 0.5/√n for P and 0.5·√2/√n for a
+difference of two shares. Four standard errors is about a Bonferroni bound over the statistics
+of a run. On the reserved seeds there are 2,892 symmetry statistics (with the new value-rank
+features). Without question features and `_plain` groups:
 
-- pooled: largest |P − 0.5| is 0.066, largest type share difference 0.032;
-- per depth: largest |P − 0.5| is 0.087 (`aggregate` superseded, magnitude rank of `used_mib`
-  at depth 95, n = 600), largest type share difference 0.097 (`regression` commit, reviewer
-  hypothesis, depth 50);
+- pooled: largest |P − 0.5| is 0.032 (`regression` commit, token "failing"), largest type share
+  difference 0.054 (`regression` commit, reviewer hypothesis);
+- per depth: largest |P − 0.5| is 0.059 (`continuity` superseded, REF at depth 5, n = 333),
+  largest type share difference 0.099 (`regression` commit, reviewer hypothesis, depth 50,
+  n = 313; its limit is 0.15);
+- `aggregate` superseded: largest |P − 0.5| is 0.047 at any depth (value rank among the debug
+  reports at depth 50), down from 0.087 in `ladder-8`;
 - **no flag**.
 
-The `aggregate` superseded magnitude effect is within its limits, but with this much data it is
-more than chance, and it is the same effect as the deviation above.
-
-The `ladder-6` flag (`regression` commit, "test engineer hypothesis" share at depth 50: 0.165) was
-noise: the independent review measured at most 0.019 at every depth on fresh seeds.
-
 Question-overlap features (the true value shares the question's ids) are P = 1.0 by design and
-are reported only.
+are reported only. In `aggregate_plain` the superseded report's node id is the asked one, so its
+header feature is also 1.0; `_plain` is not gated.
 
 **`_gap` vs positive.** Every frequency, count and identifier-pattern feature present in at
 least 10% of the cases (token, field and key=word counts, record counts, lengths, agreement
 counts, pattern twins) is compared as P(`_gap` > positive), pooled and per depth. Every
-statistic is exactly 0.500 for `chain`, `conflict` and `consolidate`, including the new
-record-header and graph features. Every classifier of "control vs positive" is at most 0.50
-(base 0.50) without question overlap; with it, `conflict+_gap` reaches 0.66 (reported only: the
-question names the build).
+statistic is exactly 0.500 for `chain`, `conflict` and `consolidate`. Every classifier of
+"control vs positive" is at most 0.50 (base 0.50) without question overlap and traversal; with
+question overlap or traversal from the question's ids, `conflict+_gap` reaches 1.00 (reported
+only: the question names the build, whose records name another component).
+
+**Tuning run (disclosed).** Before the reserved run, `--tuning` on seeds 0–299 showed three rows
+over the tuning margin. Two were the new traversal family on `conflict+_gap` (decision 0.85,
+control vs positive 1.00: "the asked build has two or more outgoing links"). That is the intended
+retrieval of the asked build, the same information as question overlap, so traversal rows are
+gated only for `impact`, where the answer is a 3-hop path (`TRAVERSAL_GATED`). The third was
+the boosted ranker on `continuity` superseded (0.583, n = 84). On three times the data (every
+depth) it scored 0.538, so it was noise. Since then `confirm()` re-scores every row over the
+tuning margin at every depth before it counts as a failure. It is used by `--tuning` and the opt-in
+battery, never by `--write`, which reports every row as scored. The generators were not changed
+after the tuning run.
 
 **Counterfactual pairs.** See [construction](#construction). The rendered-text check passes
 for every base family: one line differs and the word-codec token counts are equal.
 
-`python3 -m tests.test_ladder_shallow --write` regenerates the report (about 43 minutes).
+`python3 -m tests.test_ladder_shallow --write` regenerates the report (about 43 minutes; the `ladder-9` run took 43).
 The unit tests run the same battery on the tuning seeds only (fit on 0–149, score on 150–299),
 so development never touches the reserved seeds. Since `ladder-8` that battery takes longer
 than the CI job's 8-minute limit, so it runs only with `BENCHMANCER_LADDER_BATTERY=1` (about 11
 minutes); `--tuning` and `--write` always run it. The input hashes of `ladder.py`,
-`integrity.py`, `ladder_review.py`, `tests/test_ladder_shallow.py`, the rubric and the freeze
-record were recorded before and after the reserved run and are identical.
+`integrity.py`, `ladder_review.py`, `tests/test_ladder_shallow.py`, the rubric, the review spec
+and the freeze record were recorded before and after the reserved run and are identical; the
+report lists them, and the run aborts if they differ.
 
 ### Known limitations
 
@@ -469,8 +537,8 @@ exists.
   The chance column shows the weaker, real chance level.
 - The margins (+0.08 tuning, +0.15 reserved) are controls, not significance tests. The
   symmetry bands are a Bonferroni-style bound at four standard errors, with fixed floors; with
-  this much data an effect can be more than chance and still within its floor (`aggregate`
-  superseded, whose learned ranker is also the one row over base + 0.08 on the `ladder-8`
+  this much data an effect can be more than chance and still within its floor (in `ladder-8`,
+  `aggregate` superseded, whose learned ranker was also the one row over base + 0.08 on its
   reserved set).
 - Question overlap is exempt by policy, because finding the records the question names is the
   intended retrieval. A task whose value is found by that retrieval alone (`conflict`)
@@ -478,21 +546,34 @@ exists.
 - Counterfactual pairs are exact for the word codec. With a server tokenizer, the swapped id,
   number or word can differ by a few tokens, and the filler after it moves by as many.
 - Role swaps fix what a question-blind reader sees, and cannot hide what follows from the
-  answer once the question is read (the "marginal" argument). If both variants of a case must
-  have the same records up to renaming the asked entity, then everything outside the asked
-  entity's part is fixed by the answer. In `impact` the runtime graph is one tree of fixed size,
-  so the sibling's tree has 5 − count components: a reader who finds the target, climbs to the
-  shared component and measures the sibling's tree gets the count (0.70 against a base of 0.52
-  on the tuning seeds and 0.78 on the reserved seeds, reported as a sanity row). That reader runs the intended transitive
-  traversal on the other tree, after the same retrieval, so it is not a shallower route; but it
-  is a property of the design, not something the battery rules out. Breaking it would need a
-  varying total, which a question-blind count of records then reads (a total drawn from four
-  values still gives about 0.62).
-- The aggregate tilt bounds the readings of its grammar (470 of them; every one within about
-  0.5 of the true `max_node`), not every function of the values. A reading outside the grammar
-  can still agree more often, as the first ladder-8 tilt showed when it was fitted on a smaller
-  grammar (see `aggregate`). The battery's reading family is the same grammar, so it is not an
-  independent check of the tilt; the learned rankers and the review rules are.
+  answer once the question is read (the "marginal" argument). In a closed world of at most ten
+  records, a count of the set a question selects cannot be hidden from every reader. With a
+  fixed record total the rest of the world complements it: the `ladder-8` sibling's tree had 5 −
+  count components, and the review read the count from it at 1.000. With a varying total a
+  question-blind count of records reads it (about 0.62 for a total drawn from four values). The
+  review of `ladder-8` suggested a sibling tree of independent size with same-shape padding to a
+  fixed total; by enumeration, the component that holds both trees then has count + sibling + a
+  constant components, which tells the count question-blind in 0.75 of the cases. A fixed tree
+  shape with only the edge kinds varying was also tried: linear programs over the 2^10
+  edge-kind patterns of every tree shape of nine or ten components, minimising the largest
+  accuracy over k-hop, degree, single-flag, flag-pair, layer-count and component-size readers,
+  found no shape below base + 0.067 with a uniform count (flag pairs included, component sizes
+  left out); with component sizes, no shape went below + 0.076 even at a 0.6/0.4 prior; and at a
+  0.65/0.35 prior that brought the named readers to base, flag triples and quadruples stayed at
+  base + 0.01 and + 0.05 and five-flag readers reached 0.83. (The programs ran with SciPy outside
+  the repository, which stays standard-library only; only their results are recorded here.) So `ladder-9` reduces `impact` to the membership of one named component, where the two
+  trees are exchangeable and every reader short of the whole path is at base by symmetry. What
+  the reduction gives up: the family measures following one transitive path through
+  non-propagating decoy edges, no longer enumerating a transitive closure.
+- `aggregate` no longer asks `max_node`. An argmax over the corrected values shares two of its
+  three values with every naive reading, so a distribution that bounds each reading's agreement
+  from above moves agreement to readings it does not cover (the `ladder-8` tilt: 0.83 for the
+  median release node); bounding every reading from both sides, with ranks uniform and the
+  smaller or larger correction equally likely, was not found compatible with a solvable case.
+  The `max_node` rules are still reported: with uniform values, "the largest value over the
+  release reports and the release correction" names the largest corrected value in about 0.82
+  of the cases, as expected when two of the three values are shared. They are not gated,
+  because the field is not asked.
 - The reserved set has now been scored. Any later generator change needs a new protocol
   version and a new, unused reserved set.
 
@@ -504,7 +585,7 @@ exists.
 | Dimension | Field | Rule |
 |---|---|---|
 | Format | `format`, `parsed` | One JSON object, no duplicate keys. `fenced`, `non_string`, `wrong_keys` and `noncanonical:<key>` (REF list not ascending/without spaces) are recorded but do not change content scores |
-| Factual quality | `factual` | Correct copied or computed fields (`pool`, `total`, `max_node`, `affected`, …) |
+| Factual quality | `factual` | Correct copied or computed fields (`pool`, `owner`, `total`, `value`, `commit`, …) |
 | Decision | `decision` | All decision labels equal the oracle |
 | Justification | `justification[evidence \| accepted \| rejected \| superseded]` | Per REF field: `correct`, `missing`, `wrong` (present in the prompt, not expected), `fabricated` (not in the prompt), precision and recall. `NONE`, `-`, `[]`, `N/A` or `NULL` count as an empty list and a `noncanonical` format issue, not as fabricated. So do a REF prefix (`REF 1`, `REF-1`, `REF:1`, `REF#1`, and since `ladder-7` `REF1` without a separator), brackets, quotes and trailing punctuation (`[1,2]`, `1.`): the list is non-canonical but its items are cited. Only ASCII digits make a REF: any other item, including digits such as `²` or `１２３`, is fabricated and counts in the citation total, so it lowers precision. When nothing is expected, recall is 1.0 (vacuous) and any citation makes precision 0 |
 | Explanation | `explanation` | `regression` and `consolidate` only. [Rubric](#explanation-rubric) |
@@ -549,8 +630,8 @@ prose and duplicate keys, and a leaked canary. Each fails in its own category.
 
 ### Explanation rubric
 
-[`ladder-rubric-v6.json`](../benchmancer/ladder-rubric-v6.json) (`ladder-rubric-6`) is
-fixed before generation, and its SHA-256 is pinned in `ladder.RUBRIC_SHA256` and in the
+[`ladder-rubric-v9.json`](../benchmancer/ladder-rubric-v9.json) (`ladder-rubric-9`; items
+unchanged since `ladder-rubric-6`, bound to protocol `ladder-9`) is fixed before generation, and its SHA-256 is pinned in `ladder.RUBRIC_SHA256` and in the
 freeze record. The automatic items are:
 
 - A1: cites at least one expected evidence REF
@@ -574,8 +655,8 @@ Tests cover these cases:
   `regression`, `regression_plain`, `consolidate`, `consolidate_plain` and `consolidate_gap`.
 
 `auto` measures citation coverage and minimal prose only. Never report it without the
-human items H1–H4. `ladder-rubric-1` to `ladder-rubric-5` were never used for scoring.
-The v2–v5 files stay in the package, unchanged, for traceability.
+human items H1–H4. `ladder-rubric-1` to `ladder-rubric-8` were never used for scoring.
+The v2–v8 files stay in the package, unchanged, for traceability.
 
 ## Rendering and offline checks
 
@@ -599,7 +680,7 @@ contacted. This check is a prerequisite ([campaign](longserve-ladder-campaign.md
 
 `--tokenizer` applies a ChatML layout. The collector still checks real template lengths.
 With the local Qwen3.6 `tokenizer.json` (a relative of the served model, not its exact
-GGUF vocabulary), all 46 pilot and 890 evaluation waves of `ladder-6` prepare, including the 160 at 8K.
+GGUF vocabulary), all 46 pilot and 890 evaluation waves of `ladder-9` prepare, including the 160 at 8K.
 Failures are reported per block.
 
 `ladder.WordCodec` tokenizes into digit runs, letter runs, whitespace and single
@@ -620,10 +701,10 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 
 ## Compatibility and versioning
 
-- The ladder lives in `benchmancer/ladder.py`, `benchmancer/ladder-rubric-v8.json`,
+- The ladder lives in `benchmancer/ladder.py`, `benchmancer/ladder-rubric-v9.json`,
   `benchmancer/integrity.py` (the [integrity battery](#integrity-battery)) and, for the
   [explanation review](longserve-ladder-evaluation.md), `benchmancer/ladder_review.py`,
-  `ladder-review-v6.json` and `ladder-judge-prompt-v1.txt`. The
+  `ladder-review-v7.json` and `ladder-judge-prompt-v1.txt`. The
   name deliberately does not match `long*.py`. `verify_longserve` and the LS-02 freeze
   record pin the digest of every `long*.py`, so earlier receipts and the LS-02 plan are
   unaffected. No existing file changes apart from documentation, the CHANGELOG and the
@@ -632,25 +713,26 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
   unchanged. `test_ladder.py` also asserts that the `long*.py` digests equal the LS-02
   freeze record, that `lc.FAMILIES` contains no ladder family and that the glob misses
   `ladder.py`.
-- The additions have their own version. The protocol is `ladder-8`, used in every key,
-  instance and value seed. The rubric is `ladder-rubric-8` and the review spec `ladder-review-6`. `tests/fixtures/ladder-v8-snapshot.json`
+- The additions have their own version. The protocol is `ladder-9`, used in every key,
+  instance and value seed. The rubric is `ladder-rubric-9` and the review spec `ladder-review-7`. `tests/fixtures/ladder-v9-snapshot.json`
   pins all 19 variants across 4 seeds, 5 depths, 2 languages and 2 splits. The background
-  corpus and its digest are LongServe v1's. `ladder-1` to `ladder-7` were replaced after
-  independent reviews, before any collection. Their snapshots, rubrics (v2–v7) and `ladder-review-v1.json`
-  to `ladder-review-v5.json` are kept unchanged. Any later change to a generator needs `ladder-9`, never a fixture rewrite.
-- The rejected `ladder-5`, `ladder-6` and `ladder-7` candidates are kept in
+  corpus and its digest are LongServe v1's. `ladder-1` to `ladder-8` were replaced after
+  independent reviews, before any collection. Their snapshots, rubrics (v2–v8) and `ladder-review-v1.json`
+  to `ladder-review-v6.json` are kept unchanged. Any later change to a generator needs `ladder-10`, never a fixture rewrite.
+- The rejected `ladder-5` to `ladder-8` candidates are kept in
   [`examples/ls03/rejected/ladder-5/`](../examples/ls03/rejected/ladder-5/),
-  [`examples/ls03/rejected/ladder-6/`](../examples/ls03/rejected/ladder-6/) and
-  [`examples/ls03/rejected/ladder-7/`](../examples/ls03/rejected/ladder-7/). Their plan files are
-  byte-identical to the ones reviewed at `b5bf8d6`, `5a3c83e` and `4c7d346`. Only each freeze
-  record's `status` changed, to "rejected by independent review". `ladder check` of those
-  directories now fails, by design, because the current code is `ladder-8`. The records document what was
+  [`examples/ls03/rejected/ladder-6/`](../examples/ls03/rejected/ladder-6/),
+  [`examples/ls03/rejected/ladder-7/`](../examples/ls03/rejected/ladder-7/) and
+  [`examples/ls03/rejected/ladder-8/`](../examples/ls03/rejected/ladder-8/). Their plan files are
+  byte-identical to the ones reviewed at `b5bf8d6`, `5a3c83e`, `4c7d346` and `24f9f07`. Only each
+  freeze record's `status` changed, to "rejected by independent review". `ladder check` of those
+  directories now fails, by design, because the current code is `ladder-9`. The records document what was
   reviewed and are not usable plans.
 - The freeze record [`examples/ls03/ls03-freeze.json`](../examples/ls03/ls03-freeze.json)
   pins `ladder.py`, `ladder_review.py`, `integrity.py`, all `long*.py`, the rubric, the review spec, the judge prompt, the corpus, seeds
   (including the integrity seed sets), cells, contrasts and a fingerprint of every planned scenario. `ladder check` fails if any of these changes. Whenever a
   `long*.py` file changes, refreeze this record in the same change, because it pins the module
-  set it was reviewed with. The current record is `ladder-8`, a **candidate**: its `status`
+  set it was reviewed with. The current record is `ladder-9`, a **candidate**: its `status`
   says it is pending an independent review and explicit operator approval, and it must not be
   used for a campaign before both. It was frozen on top of `main` at `893b5ad` (#34, #35,
   #36; LS-02 `ls02-diagnostics-4`, no `long*.py` change since `715c233`). That LS-02 change
@@ -665,7 +747,8 @@ a change to `longcases.py` ([open decisions](longserve-ladder-campaign.md#open-d
 ## Commands (offline)
 
 ```sh
-python3 -m unittest discover -s tests -p 'test_ladder*.py'
+python3 -m unittest discover -s tests -p 'test_ladder*.py'   # includes FastRuleTests and the adversarial solvers
+python3 -m tests.test_ladder_adversarial                     # adversarial table on the adversarial9 seeds
 python3 -m benchmancer.ladder check examples/ls03
 python3 -m benchmancer.ladder show conflict --seed 3 --depth 50 --lang es   # pilot split by default
 python3 -m benchmancer.ladder render --corpus "$work/sources.json" --plan examples/ls03/ls03-eval.json

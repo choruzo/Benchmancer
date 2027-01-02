@@ -117,7 +117,8 @@ def _bucket(x):
 # --- case features ---------------------------------------------------------------------------
 
 FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
-            "length", "negation", "co-occurrence", "magnitude", "id pattern", "record headers", "graph")
+            "length", "negation", "co-occurrence", "magnitude", "id pattern", "record headers", "graph",
+            "traversal")
 FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
              "kvmax": "frequency", "kvdistinct": "frequency",
@@ -130,7 +131,7 @@ FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
              "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern",
-             "hdr": "record headers", "graph": "graph"}
+             "hdr": "record headers", "graph": "graph", "trav": "traversal"}
 _IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
 _WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
@@ -288,6 +289,7 @@ def features(case):
     # Record headers and graph shape (ladder-8, see "structural features" below).
     f.update(_memo("hdr", case)[0])
     f.update(_memo("graph", case)[0])
+    f.update(_memo("trav", case))
     return f
 
 
@@ -301,7 +303,8 @@ def _memo(kind, case, *args):
     if key not in _MEMO:
         fn = dict(features=features, rows=record_rows, candidates=candidates,
                   twins=lambda c: id_twins(c.records), hdr=header_structure, graph=graph_structure,
-                  readings=readings, readpred=_reading_predictions)[kind]
+                  readings=readings, readpred=_reading_predictions, trav=traversal_features,
+                  vranks=value_ranks)[kind]
         _MEMO[key] = (case, fn(case, *args))
     return _MEMO[key][1]
 
@@ -550,6 +553,7 @@ def _record_extra(case, i, pi, qids, qtok, n):
     subject = _header_ids(text)[:1]
     if subject:
         f.update(_memo("graph", case)[1].get(subject[0], {}))
+        f.update(_memo("vranks", case).get(subject[0], {}))
     return f
 
 
@@ -669,6 +673,7 @@ def candidates(case, key, like=None):
         for k in {k for i in ix for k in hper[i]}:
             f[k] = min(hper[i].get(k, 0) for i in ix)
         f.update(_memo("graph", case)[1].get(c, {}))
+        f.update(_memo("vranks", case).get(c, {}))
         for i in ix:
             f[f"type:{types[i]}"] = 1
             for tok in set(tokens(case.records[i])):
@@ -689,7 +694,8 @@ VALUE_FAMILY = {"mag": "magnitude", "freq": "frequency", "freqrank": "frequency"
                 "lines": "length", "neg": "negation", "ntypes": "source types", "type": "source types",
                 "qshare": "question overlap", "qid": "question overlap", "tok": "lexical", "unique": "co-occurrence",
                 "twin": "id pattern", "twinmin": "id pattern", "hdr": "record headers", "hdrid": "record headers",
-                "hdrfield": "record headers", "hdrpair": "record headers", "g": "graph"}
+                "hdrfield": "record headers", "hdrpair": "record headers", "g": "graph", "vrank": "magnitude",
+                "vmid": "magnitude", "vcross": "magnitude"}
 
 
 def value_family(name):
@@ -699,9 +705,14 @@ def value_family(name):
 QUESTION = "question overlap"
 
 
+# Families that read the question: question overlap (its ids matched to the records) and
+# traversal (hops counted from the ids it names). A question-blind predictor drops both.
+QUESTION_ANCHORED = ("question overlap", "traversal")
+
+
 def no_question(f):
-    """Case features without the question-overlap family."""
-    return {k: v for k, v in f.items() if FAMILY_OF[k.split(":", 1)[0]] != QUESTION}
+    """Case features without the families that read the question (QUESTION_ANCHORED)."""
+    return {k: v for k, v in f.items() if FAMILY_OF[k.split(":", 1)[0]] not in QUESTION_ANCHORED}
 
 
 def no_question_value(f):
@@ -1026,6 +1037,75 @@ def graph_structure(case):
     return f, per
 
 
+def traversal_features(case):
+    """Traversal family (ladder-9; review of ladder-8, I1): k-hop and degree readers anchored on
+    the ids the question names, in the order it names them. For each edge label (and all labels
+    together) and each named id: how many components lie within k = 1 and 2 hops below it (its
+    dependents) and above it (its dependencies), its own in- and out-degree, and the largest in- and
+    out-degrees among the components one hop away. Three hops are the intended reasoning of
+    impact, so traversals stop at two; intersections of two ids' neighbourhoods (meeting in the
+    middle, which covers the path) are left out for the same reason."""
+    f = Counter()
+    edges = graph_edges(case)
+    if not edges:
+        return f
+    named = []
+    for x in _IDS.findall(case.question):
+        if not x.startswith("T-") and x not in named:
+            named.append(x)
+    labels = sorted({lab for _, lab, _, _ in edges})
+    for lab in [*labels, "*"]:
+        out, inn = defaultdict(set), defaultdict(set)
+        for a, l_, b, _ in edges:
+            if lab in ("*", l_):
+                out[a].add(b)
+                inn[b].add(a)
+        for qi, q in enumerate(named[:3]):
+            key = f"trav:{lab}:q{qi}"
+            f[f"{key}:in"], f[f"{key}:out"] = len(inn[q]), len(out[q])
+            for direction, adj in (("down", inn), ("up", out)):
+                seen, frontier = set(), {q}
+                for k in (1, 2):
+                    frontier = {y for x in frontier for y in adj[x]} - seen - {q}
+                    seen |= frontier
+                    f[f"{key}:{direction}{k}"] = len(seen)
+                hop1 = adj[q]
+                for j, v in enumerate(sorted((len(inn[x]) for x in hop1), reverse=True)[:2]):
+                    f[f"{key}:{direction}1in:{j}"] = v
+                for j, v in enumerate(sorted((len(out[x]) for x in hop1), reverse=True)[:2]):
+                    f[f"{key}:{direction}1out:{j}"] = v
+    return f
+
+
+def value_ranks(case):
+    """Per-subject value-rank features (ladder-9; review of ladder-8, B1): {subject id: features}.
+    For every record type and numeric key that states values of two or more subjects: the rank of
+    the subject's value among them (vrank), whether it is the median (vmid), and the rank of the
+    subject's value of one type among the values of each other type (vcross: e.g. where a node's
+    correction falls among the release values). Subjects are the first id of a header."""
+    groups = defaultdict(dict)
+    for text in case.records:
+        header = text.split("\n", 1)[0]
+        ids, nums = _header_ids(header), _VALUE.findall(header)
+        if ids and len(nums) == 1:
+            groups[(source_type(text), nums[0][0])].setdefault(ids[0], int(nums[0][1]))
+    per = defaultdict(dict)
+    for (typ, k), vals in groups.items():
+        if len(vals) < 2:
+            continue
+        ordered = sorted(vals.values())
+        for subj, v in vals.items():
+            per[subj][f"vrank:{typ}:{k}"] = _rank(v, ordered)
+            per[subj][f"vmid:{typ}:{k}"] = int(len(ordered) % 2 == 1 and v == ordered[len(ordered) // 2])
+    for (typ, k), vals in groups.items():
+        for (typ2, k2), vals2 in groups.items():
+            if k2 != k or typ2 == typ or len(vals2) < 2:
+                continue
+            for subj, v in vals.items():
+                per[subj][f"vcross:{typ}>{typ2}:{k}"] = sum(v > w for w in vals2.values()) / len(vals2)
+    return per
+
+
 _SUPERSEDES = re.compile(r"supersedes the (.+?) of (" + _IDS.pattern + ")")
 
 
@@ -1053,7 +1133,18 @@ REDUCTIONS = ("min", "max", "first", "last", "sum", "mean")
 
 
 def readings(case):
-    """{reading: (total, {selection: [tied subjects]}, used REFs)} over every naive reading."""
+    """{reading: (total, {selection: [tied subjects]}, used REFs, {subject: REFs of its records})}
+    over every naive reading. The records of a selected subject are given only for readings that
+    handle every correction the same way: a reading that treats a release correction unlike a
+    debug one has read which correction supersedes a release report, which is the intended
+    retrieval of the superseded report, not a shortcut to it.
+
+    A reading keeps a non-empty set of record types, handles each correction (ignored, added as
+    another value, replacing the record it names, or replacing every value of its node; with two
+    corrections also "apply only the smaller one" or "only the larger one", replacing its node),
+    reduces each subject's values (REDUCTIONS) and sums them or selects a subject: argmax, argmin,
+    median and every k-th value (rank0 is the smallest). Comparisons between corrections, median
+    and k-th selections: ladder-9, review of ladder-8, B1."""
     recs = _aggregation_records(case)
     if not recs:
         return {}
@@ -1062,15 +1153,27 @@ def readings(case):
     fixes = sorted((r for r in recs if r[5]), key=lambda r: (r[5][0], r[0]))   # by the type they supersede
     types = sorted({r[2] for r in plain})
     scopes = ["all"] + (["ticket"] if len({r[1] for r in recs}) > 1 and qtickets else [])
+    choices_all = list(itertools.product(("ignore", "add", "named", "node"), repeat=len(fixes)))
+    if len(fixes) == 2:
+        choices_all += [("smaller",) * 2, ("larger",) * 2]
     out = {}
     for scope in scopes:
         inscope = (lambda r: True) if scope == "all" else (lambda r: r[1] in qtickets)
         for k in range(1, len(types) + 1):
             for chosen in itertools.combinations(types, k):
                 base = [r for r in plain if r[2] in chosen and inscope(r)]
-                for choices in itertools.product(("ignore", "add", "named", "node"), repeat=len(fixes)):
+                reports = defaultdict(list)
+                for r in base:
+                    reports[r[3]].append(case.refs[r[0]] if case.refs else "")
+                reports = {subj: ",".join(sorted(v, key=lambda x: int(x) if x else 0)) for subj, v in reports.items()}
+                for choices in choices_all:
                     vals = [(r[0], r[3], r[4]) for r in base]
                     for fix, how in zip(fixes, choices):
+                        if how in ("smaller", "larger"):
+                            pick = (min if how == "smaller" else max)(fixes, key=lambda r: (r[4], r[0]))
+                            if fix is not pick:
+                                continue
+                            how = "node"
                         if how == "ignore" or not inscope(fix):
                             continue
                         if how == "named":
@@ -1081,41 +1184,58 @@ def readings(case):
                         vals.append((fix[0], fix[3], fix[4]))
                     vals.sort()
                     by = defaultdict(list)
-                    for i, s, v in vals:
-                        by[s].append((i, v))
+                    for i, s_, v in vals:
+                        by[s_].append((i, v))
                     if not by:
                         continue
                     for red in REDUCTIONS:
                         reduced, used = {}, []
-                        for s, items in by.items():
+                        for s_, items in by.items():
                             vs = [v for _, v in items]
                             if red in ("sum", "mean"):
-                                reduced[s] = sum(vs) / (len(vs) if red == "mean" else 1)
+                                reduced[s_] = sum(vs) / (len(vs) if red == "mean" else 1)
                                 used += [i for i, _ in items]
                             else:
                                 pick = dict(min=min, max=max)[red](items, key=lambda t: t[1]) if red in ("min", "max") \
                                     else items[0 if red == "first" else -1]
-                                reduced[s] = pick[1]
+                                reduced[s_] = pick[1]
                                 used.append(pick[0])
                         total = sum(reduced.values())
-                        hi, lo = max(reduced.values()), min(reduced.values())
+                        ordered = sorted(reduced.values())
+                        sel = dict(argmax=sorted(s_ for s_, v in reduced.items() if v == ordered[-1]),
+                                   argmin=sorted(s_ for s_, v in reduced.items() if v == ordered[0]),
+                                   median=sorted(s_ for s_, v in reduced.items() if v == ordered[len(ordered) // 2]))
+                        for j, value in enumerate(ordered):
+                            sel[f"rank{j}"] = sorted(s_ for s_, v in reduced.items() if v == value)
                         fixed = ",".join(f"{fx[5][0]} fix {how}" for fx, how in zip(fixes, choices)) or "-"
                         name = f"{scope} / {'+'.join(chosen)} / {fixed} / {red}"
-                        out[name] = (str(int(total)) if float(total).is_integer() else f"{total:.1f}",
-                                     dict(argmax=sorted(s for s, v in reduced.items() if v == hi),
-                                          argmin=sorted(s for s, v in reduced.items() if v == lo)),
-                                     ",".join(sorted({case.refs[i] for i in used}, key=int)) if case.refs else "")
+                        out[name] = (str(int(total)) if float(total).is_integer() else f"{total:.1f}", sel,
+                                     ",".join(sorted({case.refs[i] for i in used}, key=int)) if case.refs else "",
+                                     reports if len(set(choices)) <= 1 else {})
     return out
 
 
 def _reading_predictions(case):
-    """{(reading, output): [tied predictions]} with outputs total, argmax, argmin and refs."""
+    """{(reading, output): [tied predictions]}. Outputs: total, every selection (a subject), the
+    records of the reading's types of each selected subject ("<selection> report", e.g. the
+    release report of the median node), the REFs used, and, once per case, the subject of the
+    smaller and of the larger correction and their records of each type ("corrections")."""
     out = {}
-    for name, (total, sel, used) in _memo("readings", case).items():
+    for name, (total, sel, used, reports) in _memo("readings", case).items():
         out[(name, "total")] = [total]
-        out[(name, "argmax")] = sel["argmax"]
-        out[(name, "argmin")] = sel["argmin"]
+        for key, subjects in sel.items():
+            out[(name, key)] = subjects
+            out[(name, f"{key} report")] = [reports[x] for x in subjects if x in reports]
         out[(name, "refs")] = [used]
+    recs = _aggregation_records(case) or []
+    fixes = sorted((r for r in recs if r[5]), key=lambda r: (r[4], r[0]))
+    if len(fixes) >= 2:
+        for label, fx in (("smaller", fixes[0]), ("larger", fixes[-1])):
+            out[("corrections", f"{label} correction node")] = [fx[3]]
+            for typ in sorted({r[2] for r in recs if not r[5]}):
+                refs_ = [case.refs[r[0]] for r in recs if not r[5] and r[2] == typ and r[3] == fx[3]] if case.refs else []
+                if refs_:
+                    out[("corrections", f"{typ} of the {label} correction node")] = [",".join(sorted(refs_, key=int))]
     return out
 
 

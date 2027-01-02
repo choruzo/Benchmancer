@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v6.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v7.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v6.json")
-SPEC_ID = "ladder-review-6"
-SPEC_SHA256 = "c00a9b0da15c8ca12db6d2fdfdde34fd7cac43af9f26c882e44db45d38be1fca"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v7.json")
+SPEC_ID = "ladder-review-7"
+SPEC_SHA256 = "4e5c5fbfa1284834dac0385a449281e0b026609ebbf82b447edfc7958389a041"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -108,10 +108,12 @@ def lineage(name):
             continue
         if family(stem) in known or stem in known or stem in judge["family_aliases"]:
             found.add(family(stem))
-        # A known family or alias of four or more letters that starts a token counts too:
-        # QwenLong -> qwen, DeepSeekR1 -> deepseek (review of ladder-7, M1).
+        # A known family or alias of four or more letters anywhere inside a token counts too, with
+        # the token's digits removed: QwenLong -> qwen, DeepSeekR1DistillQwen -> deepseek and qwen,
+        # OpenLLaMA, Hermes3Llama -> llama (reviews of ladder-7 and ladder-8, M1).
+        letters = re.sub(r"[^a-z]", "", tok)
         for name in (*known, *judge["family_aliases"]):
-            if len(name) >= 4 and stem.startswith(name) and stem != name:
+            if len(name) >= 4 and name in letters and letters != name:
                 found.add(family(name))
         for j in ((i + 1,) if tok in markers["after"] else ()) + ((i - 1,) if tok in markers["before"] else ()):
             if 0 <= j < len(tokens) and len(stems[j]) >= 3 and tokens[j] not in marks:

@@ -1437,9 +1437,9 @@
   "consolidate_gap"
  ],
  "integrity_seeds": {
-  "adversarial8": [
-   81000000,
-   81000600
+  "adversarial9": [
+   82000000,
+   82000600
   ],
   "burned_500k": [
    500000,
@@ -1461,6 +1461,14 @@
    910000,
    910600
   ],
+  "burned_920k": [
+   920000,
+   920600
+  ],
+  "burned_adversarial8": [
+   81000000,
+   81000600
+  ],
   "burned_design8": [
    80000000,
    80100000
@@ -1473,9 +1481,13 @@
    50000000,
    50713501
   ],
+  "burned_review8": [
+   60000000,
+   65000151
+  ],
   "reserved": [
-   920000,
-   920600
+   930000,
+   930600
   ],
   "tuning": [
    0,
@@ -1493,9 +1505,9 @@
   "regression": "N4"
  },
  "modules": {
-  "integrity.py": "991b8b06958961642b82763cf3a894157610c0ec0de0907e5a02784d3bd0e2e2",
-  "ladder.py": "18f9f682d89d50e8d7f72e7a9d7509e2af206e965d1ac05040491ca4a34b2458",
-  "ladder_review.py": "d40872670993f4cceae03e82cd9d7869ac9eb0ca8df8b140ddb9d566787f31e6",
+  "integrity.py": "fc6d70ade5cf7f6c3bdade743962467dab52e2e02e7f1113df935017feae685d",
+  "ladder.py": "832e5c8214995f77beb0fb241eeca3f43c6bb0f42890643d418c5331c7076eff",
+  "ladder_review.py": "e7d5eabd553fb071b2382fd9550c271d74bd1180aa87f1a60cb7c24d5f001f59",
   "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
   "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
   "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
@@ -1512,7 +1524,7 @@
     "ext-8k": 0.19,
     "primary": 1.79
    },
-   "cases_sha256": "43bfc09c084ba484980f2bfa789f8511a97330c7442336d106bfa1c1dfcaa280",
+   "cases_sha256": "d35bf66ac755bc81c7d0fdb51bdf986fa1422e4cef9ef42357e76a235125d13a",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1563,14 +1575,14 @@
    },
    "file": "ls03-eval.json",
    "requests": 890,
-   "sha256": "4123a70fad47e0e71a0950cdbb39001f3cac5828e3a035cc9c22376043e9ba0a",
+   "sha256": "004808d22358618361044beb33b6189737990c1fb6d543364e18c0d477f02679",
    "waves": 890
   },
   "pilot": {
    "blocks": {
     "pilot": 0.09
    },
-   "cases_sha256": "ea9d9ddd1bddd304529f5e71d1cf798e90bcf3888efdd1c76b2d48503e641114",
+   "cases_sha256": "ec81a82398095c7a4b7d5064dc575d6b924839d8a77cba9a4feff6d7f43eef44",
    "estimate": {
     "assumptions": {
      "decode_tps": 200,
@@ -1617,38 +1629,38 @@
    },
    "file": "ls03-pilot.json",
    "requests": 46,
-   "sha256": "b4e3e24365bf3777d26195f527aea16c082247bcf085f27072fc8ed2b66baac9",
+   "sha256": "2e2394633f9e5ab5d551b40f75632586ef9f492ec17066ddc873cfecc751ab5e",
    "waves": 46
   }
  },
- "protocol": "ladder-8",
+ "protocol": "ladder-9",
  "reserve": 512,
  "review": {
   "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
-  "ladder-review-v6.json": "c00a9b0da15c8ca12db6d2fdfdde34fd7cac43af9f26c882e44db45d38be1fca"
+  "ladder-review-v7.json": "4e5c5fbfa1284834dac0385a449281e0b026609ebbf82b447edfc7958389a041"
  },
  "rubric": {
-  "id": "ladder-rubric-8",
-  "sha256": "787107589aa8b3abff65c6cd6c47c87318ed8da1200792795fffd2ff6c9cbaf0"
+  "id": "ladder-rubric-9",
+  "sha256": "745d4a138f65310a2709ccf97bc6bf02f9c1c0582a08bc3cb2f69105fe83bd8d"
  },
  "seeds": {
   "eval": [
-   1377702,
-   3182182,
-   4590387,
-   4702431,
-   6219093,
-   7120323,
-   8280458,
-   8323447,
-   8482156,
-   9257357
+   1809167,
+   2029148,
+   5071064,
+   6955912,
+   7494110,
+   7882506,
+   8082721,
+   8448071,
+   8696777,
+   9145218
   ],
   "pilot": [
-   5892369
+   4013491
   ]
  },
  "seeds_per_cell": 10,
  "spacing": 12,
- "status": "candidate: pending an independent review of ladder-8 and explicit operator approval; not executed"
+ "status": "candidate: pending an independent review of ladder-9 and explicit operator approval; not executed"
 }

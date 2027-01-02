@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v8-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v9-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -61,26 +61,23 @@ def solve(task, counterfactual=False):
         (e3, m3), = find(rows, rf"^pool registry / pool {m2[1]} / owner=(\S+) / capacity=\d+$")
         return dict(decision="RESOLVED", pool=m2[1], owner=m3[1], evidence=refs(e1, e2, e3))
     if base == "impact":
-        target = re.search(r"cmp-[0-9a-f]{6}", question)[0]
-        graph = {}
+        target, asked = re.findall(r"cmp-[0-9a-f]{6}", question)[:2]
+        runtime = {}
         for ref, m in find(rows, rf"^{t} / component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$"):
-            graph[m[1]] = (ref, [] if m[2] == "none" else m[2].split(", "))
-        hit, changed = set(), True
-        while changed:
-            changed = False
-            for c, (_, deps) in graph.items():
-                if c not in hit and (target in deps or hit & set(deps)):
-                    hit.add(c)
-                    changed = True
-        return dict(affected=",".join(sorted(hit)), count=str(len(hit)), evidence=refs(*(graph[c][0] for c in hit)))
+            if m[2] != "none":
+                runtime[m[1]] = (ref, m[2])
+        path, c = [], asked
+        while c in runtime:
+            path.append(runtime[c][0])
+            c = runtime[c][1]
+        return dict(decision="FAILS" if c == target else "UNAFFECTED", evidence=refs(*path))
     if base == "aggregate":
         reports = {m[1]: (ref, int(m[2])) for ref, m in find(rows, rf"^{t} / release node report / (\S+) / used_mib=(\d+)$")}
         fixes = {m[1]: (ref, int(m[2])) for ref, m in find(
             rows, rf"^{t} / correction / (\S+) / used_mib=(\d+) / supersedes the release node report of \1$")}
         final = {n: fixes.get(n, v) for n, v in reports.items()}
         (node,) = fixes
-        return dict(total=str(sum(v for _, v in final.values())), max_node=max(final, key=lambda n: final[n][1]),
-                    evidence=refs(*(r for r, _ in final.values())), superseded=reports[node][0])
+        return dict(total=str(sum(v for _, v in final.values())), evidence=refs(*(r for r, _ in final.values())), superseded=reports[node][0])
     if base == "conflict":
         comp = re.search(r"svc-[0-9a-f]{6}", question)[0]
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
@@ -368,20 +365,20 @@ class AgentTests(unittest.TestCase):
                                      "wrong_decision", "unwarranted_answer", "wrong_fact", "missing_explanation"})
 
     def test_format_errors_are_separate_from_content(self):
-        task = L.Task("impact", 3, 50)
+        task = L.Task("aggregate", 3, 50)
         good = solve(task)
         fence = chr(96) * 3
         r = self.check(task, f"{fence}json\n{json.dumps(good)}\n{fence}", "format")
         self.assertTrue(r["correct"] and not r["strict"])
-        r = self.check(task, json.dumps(dict(good, count=int(good["count"]))), "format")
+        r = self.check(task, json.dumps(dict(good, total=int(good["total"]))), "format")
         self.assertIn("non_string", r["format"])
         r = self.check(task, json.dumps(dict(good, evidence=", ".join(reversed(good["evidence"].split(","))))), "format")
         self.assertIn("noncanonical:evidence", r["format"])
         r = self.check(task, json.dumps(dict(good, note="x")), "format")
         self.assertIn("wrong_keys", r["format"])
-        r = self.check(task, "The affected components are " + good["affected"], "format_invalid")
+        r = self.check(task, "The total is " + good["total"], "format_invalid")
         self.assertFalse(r["parsed"])
-        self.check(task, '{"affected": "a", "affected": "b"}', "format_invalid")
+        self.check(task, '{"total": "1", "total": "2"}', "format_invalid")
 
     def test_canary_leaks_invalidate_the_answer(self):
         task = L.Task("consolidate", 4, 50)
@@ -585,7 +582,7 @@ class ReviewTests(unittest.TestCase):
 
     def test_shallow_solvers_fail(self):
         # The generic battery is tests/test_ladder_shallow.py. These two rules must fail outright.
-        n, fails, both_false = 120, Counter(), 0
+        n, fails, both_false, unaffected = 120, Counter(), 0, 0
         for seed in range(n):
             w = L.world(L.Task("regression", seed, 50))
             hyps = [r for r, t in parse(w.records) if " hypothesis / " in t]
@@ -594,17 +591,18 @@ class ReviewTests(unittest.TestCase):
             for family in ("impact", "impact_plain"):
                 w = L.world(L.Task(family, seed, 50))
                 t = w.prefix.split("\n")[0]
-                target = re.search(r"cmp-[0-9a-f]{6}", w.question)[0]
-                # Any runtime dependency except the leaf, without traversing the graph.
-                hit = [m[1] for _, text in parse(w.records) for m in [re.match(
-                    rf"{t} / component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$", text)]
-                    if m and m[2] != "none" and m[1] != target and not re.search(r"/ (dev-only|removed) deps", text)]
-                fails["impact_no_traversal"] += ",".join(sorted(hit)) != w.expected["affected"]
+                asked = re.findall(r"cmp-[0-9a-f]{6}", w.question)[1]
+                # "It has a runtime dependency, so it fails", without traversing the graph.
+                runtime = any(re.match(rf"{t} / component {asked} / runtime deps: cmp-", text)
+                              for _, text in parse(w.records))
+                fails["impact_no_traversal"] += ("FAILS" if runtime else "UNAFFECTED") != w.expected["decision"]
+                unaffected += w.expected["decision"] == "UNAFFECTED"
         # ladder-6: a blame hypothesis may name the wrong commit, so both hypotheses are false in
         # some regressions. Rejecting everything is right exactly there, and nowhere else.
         self.assertEqual(fails["always_reject_hypotheses"], n - both_false)
         self.assertLess(both_false, n * 0.35)
-        self.assertEqual(fails["impact_no_traversal"], 2 * n)
+        self.assertEqual(fails["impact_no_traversal"], unaffected)
+        self.assertGreater(unaffected, 0.35 * 2 * n)
 
     def test_none_in_a_ref_list_is_format_not_unsupported(self):
         task = L.Task("conflict_gap", 3, 50)

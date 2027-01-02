@@ -14,9 +14,7 @@ and placed at deterministic positions inside the pinned LongServe background.
 from __future__ import annotations
 
 import argparse
-import itertools
 import json
-import math
 import random
 import re
 import sys
@@ -28,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-8"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v8.json")
-RUBRIC_ID = "ladder-rubric-8"
-RUBRIC_SHA256 = "787107589aa8b3abff65c6cd6c47c87318ed8da1200792795fffd2ff6c9cbaf0"
+VERSION = "ladder-9"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v9.json")
+RUBRIC_ID = "ladder-rubric-9"
+RUBRIC_SHA256 = "745d4a138f65310a2709ccf97bc6bf02f9c1c0582a08bc3cb2f69105fe83bd8d"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -235,184 +233,99 @@ def _chain(b, gap):
 
 
 def _impact(b, gap):
-    """N2: transitive runtime dependencies. Dev-only and removed edges do not propagate.
+    """N2: transitive runtime dependencies, asked as the membership of one named component.
 
-    The target and a second component of the same kind (the sibling) both depend on one shared
-    component, which depends on a root that has no record of its own. Each of the two has a tree
-    of runtime dependents, of count and 5 - count components (count is 2 or 3), built by the same
-    rule (a chain, or for three components a chain of two with a branch on its first link, with
-    probability 1/2), and the two records have the same form. So the runtime graph is one tree
-    whose shape is the same whatever the count, up to swapping the target and the sibling, and
-    only the question says which of the two is down. In ladder-7 one unrelated chain had one more
-    hop exactly when two components were affected; in the ladder-8 candidate the target's and the
-    other root's trees were separate components, so the one without the target still told the
-    count (review of ladder-7, I2). Now no chain is unrelated: the sibling's tree is reached only
-    through the shared component, upwards from the target and down again, and its size is 5 -
-    count by construction (docs/longserve-ladder.md, known limitations). Each of the two also has a
-    decoy that depends on it by a dev-only or a removed edge, and the last link of each chain
-    declares a dev-only edge into the other tree.
+    Two components have no record of their own: the target, which the question names as down,
+    and a twin. Each has the same tree of dependents: a chain n1 <- n2 <- n3 of runtime
+    dependencies and one side component that depends on n1 or n2 by a runtime, dev-only or
+    removed edge. Each n2 also declares a dev-only or removed dependency on the other tree's n1.
+    The question names the n3 of one of the two trees (probability 1/2) and asks whether it fails
+    with the target, so the answer is decided three hops from the target and three hops from the
+    asked component, and the two trees are exchangeable in every other respect: the same shape,
+    degrees and depths, record types and counts, and no count or size to complement.
+
+    Reduced in ladder-9 from the list and the count of affected components (review of ladder-8,
+    I1). In a closed world of at most ten records, a count of the affected set is either
+    complemented by the rest of the world (a fixed record total), told by the record total (a
+    varying one), or told by the multiset of component sizes (a fixed shape); docs/longserve-
+    ladder.md, known limitations, gives the measured floors. Following dev-only or removed edges
+    reaches the target from both trees, so a reading that lets them propagate is right half of
+    the time.
     """
     t = b.ticket
-    count = b.rng.choice((2, 3))
-    names = [b.name("cmp") for _ in range(11)]
-    target, sibling, shared, root, u2, u3, pool = (names[0], names[1], names[2], names[3], names[4], names[5],
-                                                   names[6:11])
-
-    def tree(top, members):
-        branch = len(members) == 3 and b.rng.random() < 0.5
-        chain = members[:len(members) - branch]
-        deps, prev = {}, top
-        for c in chain:
-            deps[c], prev = [prev], c
-        if branch:
-            deps[members[-1]] = [chain[0]]
-        return deps, chain
-
-    mine, theirs = pool[:count], pool[count:]
-    deps, chain = tree(target, mine)
-    deps2, chain2 = tree(sibling, theirs)
-    # Counterfactual: the last link of the target's chain depends on the last link of the other
-    # tree instead, so it leaves the affected set; the record keeps its length.
+    names = [b.name("cmp") for _ in range(10)]
+    roots, trees = names[:2], (names[2:6], names[6:10])
+    asked = b.rng.randrange(2)
+    records, deps = {}, {}
+    for k, (n1, n2, n3, side) in enumerate(trees):
+        other = trees[1 - k][0]
+        deps[n1], deps[n2], deps[n3] = roots[k], n1, n2
+        records[n1] = f"{t} / component {n1} / runtime deps: {roots[k]}"
+        records[n2] = (f"{t} / component {n2} / runtime deps: {n1} / "
+                       f"{b.rng.choice(('dev-only', 'removed'))} deps: {other}")
+        records[n3] = f"{t} / component {n3} / runtime deps: {n2}"
+        parent, kind = b.rng.choice((n1, n2)), b.rng.choice(("runtime", "dev-only", "removed"))
+        if kind == "runtime":
+            deps[side] = parent
+            records[side] = f"{t} / component {side} / runtime deps: {parent}"
+        else:
+            records[side] = f"{t} / component {side} / runtime deps: none / {kind} deps: {parent}"
+    target, x = roots[0], trees[asked][2]
     if b.cf:
-        deps[chain[-1]] = [chain2[-1]]
-    dev = {chain[-1]: b.rng.choice(theirs), chain2[-1]: b.rng.choice(mine)}
-    spine = {shared: [root], target: [shared], sibling: [shared]}
-    declared = {}
-    for c, d in [*spine.items(), *deps.items(), *deps2.items()]:
-        extra = f" / dev-only deps: {dev[c]}" if c in dev else ""
-        declared[c] = b.add(f"{t} / component {c} / runtime deps: {', '.join(d)}{extra}",
-                            *(("primary",) if c == chain[0] else ()))
-    for u, top in ((u2, target), (u3, sibling)):
-        b.add(f"{t} / component {u} / runtime deps: none / {b.rng.choice(('dev-only', 'removed'))} deps: {top}",
-              "distractor")
-    graph = {**spine, **deps, **deps2}
-    hit, grew = {target}, True
-    while grew:
-        new = {c for c, d in graph.items() if c not in hit and set(d) & hit}
-        hit |= new
-        grew = bool(new)
-    affected = sorted(hit - {target})
-    declared = {c: declared[c] for c in affected}
+        # Counterfactual: the asked component's record changes its answer and keeps its length.
+        if asked == 0:
+            records[x] = records[x].replace("/ runtime deps:", "/ removed deps:")
+            del deps[x]
+        else:
+            records[x] = records[x].replace(deps[x], trees[0][1])
+            deps[x] = trees[0][1]
+    order = [c for tree in trees for c in tree]
+    # The record at the requested depth is one of the six chain links, drawn at random.
+    anchor = b.rng.choice([c for tree in trees for c in tree[:3]])
+    declared = {c: b.add(records[c], *(("distractor",) if c in (trees[0][3], trees[1][3]) else ()),
+                         *(("primary",) if c == anchor else ())) for c in order}
+    path, c = [], x
+    while c in deps:
+        path.append(declared[c])
+        c = deps[c]
     question = b.tr(
-        f"In {t}, component {target} is down. List every component that fails with it through runtime "
-        "dependencies, directly or transitively. Dev-only and removed dependencies do not propagate. Give affected "
-        "(names in ascending order separated by commas without spaces), count and evidence (REFs of the records "
-        "declaring each affected component's dependencies).",
-        f"En {t}, el componente {target} está caído. Enumera todos los componentes que fallan con él por "
-        "dependencias de ejecución, directas o transitivas. Las dependencias solo de desarrollo o eliminadas no se "
-        "propagan. Da affected (nombres en orden ascendente separados por comas sin espacios), count y evidence "
-        "(los REF de los registros que declaran las dependencias de cada componente afectado).")
-    expected = dict(affected=",".join(affected), count=str(len(affected)), evidence=refs(*declared.values()))
-    return question, expected, dict(affected="names", count="computed", evidence="refs"), {}
-
-
-# Naive readings of aggregate bounded jointly by the generator (see _aggregate): (records,
-# release correction, debug correction, reduction, selection) -> tilt weight. Records: release
-# reports, debug reports or all of them ("non-debug" is "release" here). A correction is ignored,
-# added as another value, replaces the record it names ("named") or every value of its node
-# ("node"). "any" is first and last: uniform over the node's values, as the generator does not
-# know the prompt order. Fitted offline on 60,000 uniform draws: maximum entropy subject to every
-# one of the 470 readings that differ from the intended one agreeing at most 0.505 (the linear-
-# programming minimum of the largest agreement is 0.5). The grammar is the one of
-# integrity.readings; review of ladder-7, B2.
-AGGREGATE_TILT = {
-    ('release', 'add', 'ignore', 'min', 'argmax'): 10.6793,
-    ('release', 'add', 'ignore', 'any', 'argmax'): 6.5909,
-    ('all', 'node', 'ignore', 'min', 'argmax'): 3.159,
-    ('release', 'add', 'ignore', 'max', 'argmax'): 2.5024,
-    ('all', 'node', 'ignore', 'any', 'argmax'): 2.2458,
-    ('release', 'named', 'add', 'min', 'argmax'): 1.9887,
-    ('release', 'named', 'named', 'min', 'argmax'): 1.9887,
-    ('release', 'node', 'add', 'min', 'argmax'): 1.9887,
-    ('release', 'node', 'named', 'min', 'argmax'): 1.9887,
-    ('all', 'node', 'node', 'sum', 'argmin'): 1.4649,
-    ('release', 'named', 'add', 'any', 'argmax'): 1.4407,
-    ('release', 'named', 'named', 'any', 'argmax'): 1.4407,
-    ('release', 'node', 'add', 'any', 'argmax'): 1.4407,
-    ('release', 'node', 'named', 'any', 'argmax'): 1.4407,
-    ('all', 'node', 'named', 'min', 'argmax'): 1.4184,
-    ('release', 'named', 'add', 'max', 'argmax'): 0.8928,
-    ('release', 'named', 'named', 'max', 'argmax'): 0.8928,
-    ('release', 'node', 'add', 'max', 'argmax'): 0.8928,
-    ('release', 'node', 'named', 'max', 'argmax'): 0.8928,
-    ('all', 'ignore', 'node', 'max', 'argmin'): 0.7148,
-    ('all', 'ignore', 'node', 'sum', 'argmin'): 0.3101,
-    ('release', 'add', 'ignore', 'mean', 'argmax'): 0.1791,
-    ('release', 'ignore', 'node', 'min', 'argmin'): 0.1651,
-    ('release', 'ignore', 'node', 'max', 'argmin'): 0.1651,
-    ('release', 'ignore', 'node', 'any', 'argmin'): 0.1651,
-    ('release', 'ignore', 'node', 'sum', 'argmin'): 0.1651,
-    ('release', 'ignore', 'node', 'mean', 'argmin'): 0.1651,}
-AGGREGATE_TILT_C0 = 21.5503
-
-
-def _reading_agrees(true, old, debug, fixed_debug, c, d, reading):
-    """Probability that a naive reading names the true max_node (ties split, "any" averaged)."""
-    records, cr, cd, red, sel = reading
-    lists = []
-    for n in range(3):
-        vals = []
-        if records in ("release", "all"):
-            vals.append(("release", old if n == c else true[n]))
-        if records in ("debug", "all"):
-            vals.append(("debug", debug[n]))
-        for node, kind, value, how in ((c, "release", true[c], cr), (d, "debug", fixed_debug, cd)):
-            if n != node or how == "ignore":
-                continue
-            if how == "named":
-                vals = [v for v in vals if v[0] != kind]
-            elif how == "node":
-                vals = []
-            vals.append(("correction", value))
-        lists.append([v for _, v in vals])
-    target = max(range(3), key=true.__getitem__)
-    pick = max if sel == "argmax" else min
-    present = [i for i in range(3) if lists[i]]
-    if red == "any":
-        combos = list(itertools.product(*(lists[i] for i in present)))
-    else:
-        f = dict(min=min, max=max, sum=sum, mean=lambda x: sum(x) / len(x))[red]
-        combos = [tuple(f(lists[i]) for i in present)]
-    total = 0.0
-    for combo in combos:
-        best = pick(combo)
-        win = [present[k] for k in range(len(present)) if combo[k] == best]
-        total += (target in win) / len(win)
-    return total / len(combos)
+        f"In {t}, component {target} is down. Does component {x} fail with it through runtime dependencies, "
+        "directly or transitively? Dev-only and removed dependencies do not propagate. Give decision (FAILS or "
+        f"UNAFFECTED) and evidence (REFs of the records that declare the runtime dependency of {x} and of each "
+        "component it depends on at runtime, directly or transitively).",
+        f"En {t}, el componente {target} está caído. ¿Falla el componente {x} con él por dependencias de "
+        "ejecución, directas o transitivas? Las dependencias solo de desarrollo o eliminadas no se propagan. Da "
+        f"decision (FAILS o UNAFFECTED) y evidence (los REF de los registros que declaran la dependencia de "
+        f"ejecución de {x} y la de cada componente del que depende en ejecución, directa o transitivamente).")
+    expected = dict(decision="FAILS" if c == target else "UNAFFECTED", evidence=refs(*path))
+    return question, expected, dict(decision="decision", evidence="refs"), {}
 
 
 def _aggregate(b, gap):
-    """N2: a sum and an argmax over reports, after applying a correction. Debug reports are decoys.
+    """N2: a sum over reports after applying a correction. Debug reports are decoys.
 
-    Three nodes. Every value is drawn from the same range, so neither magnitude nor rank
-    separates the values to sum from the decoys. The corrected node and a decoy node are
-    mentioned equally often by records of the same types (a correction and a debug report;
-    a debug report and a correction of it), and the third node has one debug report, so
-    counting mentions or co-occurrence does not find the superseded report either.
+    Three nodes. Every value is drawn independently and uniformly from the same range, so neither
+    magnitude nor rank separates the values to sum from the decoys, and every comparison between
+    two values (a release value and a correction, the two corrections, a release and a debug
+    value) goes either way with probability 1/2. The corrected node and a decoy node are
+    mentioned equally often by records of the same types (a correction and a debug report; a
+    debug report and a correction of it), and the third node has one debug report, so counting
+    mentions or co-occurrence does not find the superseded report either.
 
-    Every naive reading of the task is right about max_node in about half of the cases at
-    most (review of ladder-7, B2). A reading filters the records (release, debug or all), treats
-    each correction as ignored, added as another value, replacing the record it supersedes or
-    replacing every value of its node, reduces each node's values (min, max, first, last, sum,
-    mean) and selects the argmax or argmin. The values are drawn by rejection sampling with acceptance
-    exp(-(sum of AGGREGATE_TILT weight x agreement) + AGGREGATE_TILT_C0): a maximum-entropy tilt of
-    the uniform draw, fitted offline so that no reading agrees with the true argmax more than about
-    half of the time (docs/longserve-ladder.md, aggregate). first and last are averaged over the
-    prompt order, which the generator does not know. The readings equivalent to the intended one
-    (release reports, the release correction replacing, the debug correction ignored) are not
-    constrained.
+    Reduced in ladder-9: max_node is no longer asked (review of ladder-8, B1). An argmax over the
+    corrected values shares two of its three values with every naive reading, so bounding each
+    naive reading's agreement required tilting the value distribution, and the tilt made the
+    readings it did not cover (the median release node, the node of the smaller correction)
+    agree more often than chance. A total is the sum of all three corrected values: a naive
+    reading gives another number unless two drawn values coincide, and a reading that picks one
+    of the two corrections by its size is right exactly when that comparison goes its way, half
+    of the time (docs/longserve-ladder.md, aggregate).
     """
     t = b.ticket
     nodes = [b.name("node") for _ in range(3)]
-    for _ in range(100000):
-        values = b.rng.sample(range(300, 2000), 9)
-        true, old, debug, fixed_debug = values[:3], values[3], values[4:7], values[7]
-        c, d = b.rng.sample(range(3), 2)
-        energy = sum(w * _reading_agrees(true, old, debug, fixed_debug, c, d, r) for r, w in AGGREGATE_TILT.items())
-        if b.rng.random() < math.exp(min(0.0, AGGREGATE_TILT_C0 - energy)):
-            break
-    else:
-        raise ValueError("no aggregate draw accepted")
+    values = b.rng.sample(range(300, 2000), 9)
+    true, old, debug, fixed_debug = values[:3], values[3], values[4:7], values[7]
+    c, d = b.rng.sample(range(3), 2)
     # The record at the requested depth is a release report drawn at random, so its position
     # tells neither the superseded report nor which correction applies.
     anchor = b.rng.randrange(3)
@@ -430,14 +343,14 @@ def _aggregate(b, gap):
           f"of {nodes[d]}", "distractor")
     question = b.tr(
         f"Compute the total used_mib of {t} over its release node reports, applying corrections and ignoring "
-        "debug reports. Give total, max_node (the node with the largest corrected value), evidence (REFs of the "
-        "values you summed) and superseded (REF of the report that a correction replaced).",
+        "debug reports. Give total, evidence (REFs of the values you summed) and superseded (REF of the report "
+        "that a correction replaced).",
         f"Calcula el used_mib total de {t} sobre sus informes de nodo de release, aplicando las correcciones e "
-        "ignorando los informes de debug. Da total, max_node (el nodo con el mayor valor corregido), evidence (los "
-        "REF de los valores sumados) y superseded (el REF del informe que sustituye una corrección).")
-    expected = dict(total=str(sum(true)), max_node=nodes[true.index(max(true))],
-                    evidence=refs(*[r for i, r in enumerate(reports) if i != c], fix), superseded=reports[c])
-    return question, expected, dict(total="computed", max_node="fact", evidence="refs", superseded="refs"), {}
+        "ignorando los informes de debug. Da total, evidence (los REF de los valores sumados) y superseded (el REF "
+        "del informe que sustituye una corrección).")
+    expected = dict(total=str(sum(true)), evidence=refs(*[r for i, r in enumerate(reports) if i != c], fix),
+                    superseded=reports[c])
+    return question, expected, dict(total="computed", evidence="refs", superseded="refs"), {}
 
 
 def _conflict(b, gap):
@@ -1169,16 +1082,19 @@ OUTPUT_TOKENS = dict(chain=40, impact=50, aggregate=50, conflict=55, claims=55, 
 # used to change it. "burned" sets were scored by an earlier protocol or used by a reviewer and never
 # count as independent validation again (docs/longserve-ladder.md, "Seed sets"). All are disjoint
 # from the pilot, evaluation and certification seeds, which seeds() draws from 1,000,000-9,999,999,
-# except the reviewers' seeds (40,000,000-44,001,499 and 50,000,000-50,713,500), the seeds used to check
-# the aggregate tilt while designing it (80,000,000-80,099,999) and the ladder-8 adversarial solvers'
-# seeds (81,000,000-81,000,599), which are only recorded and never used to validate. Each family gets
-# every seed once, at depth 5, 50 or 95.
-INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(920_000, 920_600), burned_500k=(500_000, 500_300),
+# except the reviewers' seeds (40,000,000-44,001,499, 50,000,000-50,713,500 and 60,000,000-65,000,150),
+# the seeds used to check the ladder-8 aggregate tilt while designing it (80,000,000-80,099,999) and
+# the adversarial solvers' seeds (81,000,000-81,000,599 for ladder-8, 82,000,000-82,000,599 for
+# ladder-9), which are only recorded and never used to validate. Each family gets every seed once, at
+# depth 5, 50 or 95.
+INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(930_000, 930_600), burned_500k=(500_000, 500_300),
                        burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200),
                        burned_900k=(900_000, 900_600), burned_910k=(910_000, 910_600),
-                       burned_review6=(40_000_000, 44_001_500), burned_review7=(50_000_000, 50_713_501),
-                       burned_design8=(80_000_000, 80_100_000), adversarial8=(81_000_000, 81_000_600))
-FREEZE_STATUS = ("candidate: pending an independent review of ladder-8 and explicit operator approval; "
+                       burned_920k=(920_000, 920_600), burned_review6=(40_000_000, 44_001_500),
+                       burned_review7=(50_000_000, 50_713_501), burned_review8=(60_000_000, 65_000_151),
+                       burned_design8=(80_000_000, 80_100_000), burned_adversarial8=(81_000_000, 81_000_600),
+                       adversarial9=(82_000_000, 82_000_600))
+FREEZE_STATUS = ("candidate: pending an independent review of ladder-9 and explicit operator approval; "
                  "not executed")
 
 
@@ -1320,7 +1236,7 @@ def freeze_record(files):
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py",
                                 here / "integrity.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v6.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v7.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),
