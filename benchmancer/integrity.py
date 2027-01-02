@@ -118,7 +118,7 @@ def _bucket(x):
 
 FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
             "length", "negation", "co-occurrence", "magnitude", "id pattern", "record headers", "graph",
-            "traversal")
+            "traversal", "projection")
 FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
              "kvmax": "frequency", "kvdistinct": "frequency",
@@ -131,7 +131,7 @@ FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
              "mid": "magnitude", "idpat": "id pattern", "idtwin": "id pattern",
-             "hdr": "record headers", "graph": "graph", "trav": "traversal"}
+             "hdr": "record headers", "graph": "graph", "trav": "traversal", "proj": "projection"}
 _IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
 _WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
@@ -290,6 +290,7 @@ def features(case):
     f.update(_memo("hdr", case)[0])
     f.update(_memo("graph", case)[0])
     f.update(_memo("trav", case))
+    f.update(_memo("proj", case))
     return f
 
 
@@ -303,7 +304,7 @@ def _memo(kind, case, *args):
     if key not in _MEMO:
         fn = dict(features=features, rows=record_rows, candidates=candidates,
                   twins=lambda c: id_twins(c.records), hdr=header_structure, graph=graph_structure,
-                  readings=readings, readpred=_reading_predictions, trav=traversal_features,
+                  readings=readings, readpred=_reading_predictions, trav=traversal_features, proj=projection_features,
                   vranks=value_ranks)[kind]
         _MEMO[key] = (case, fn(case, *args))
     return _MEMO[key][1]
@@ -707,7 +708,10 @@ QUESTION = "question overlap"
 
 # Families that read the question: question overlap (its ids matched to the records) and
 # traversal (hops counted from the ids it names). A question-blind predictor drops both.
-QUESTION_ANCHORED = ("question overlap", "traversal")
+# Families that read the question and are exempt where they retrieve a copied value. Traversal and
+# projection also read the question's ids but are gated everywhere (review of ladder-9, B1), so
+# they are part of "all features".
+QUESTION_ANCHORED = ("question overlap",)
 
 
 def no_question(f):
@@ -1075,6 +1079,62 @@ def traversal_features(case):
                 for j, v in enumerate(sorted((len(out[x]) for x in hop1), reverse=True)[:2]):
                     f[f"{key}:{direction}1out:{j}"] = v
     return f
+
+
+def question_named(case):
+    """The ids the question names, in order, without its ticket."""
+    named = []
+    for x in _IDS.findall(case.question):
+        if not x.startswith("T-") and x not in named:
+            named.append(x)
+    return named
+
+
+def projection_features(case):
+    """Projection family (ladder-10; review of ladder-9, B1): one-dimensional projections of the
+    records that mention each id the question names (up to three), and of the records that mention
+    two of them. For each such set: how many records, how many of them hold each token (identifiers
+    reduced to their kind, numbers to <num>), and how many distinct other identifiers of each kind
+    they name, split into question ids and others. A reading that decides from one projection of
+    the asked entity's records (ladder-9 conflict_gap: the asked build's records name another
+    component, or name the component once) is a shortcut, so these rows are gated for every
+    family. Joint readings of one record (this record is production AND states queue_depth) are
+    the intended reasoning and are left out."""
+    f = Counter()
+    named = question_named(case)[:3]
+    if not named:
+        return f
+    qset = set(named)
+    ids = [{x for x in _IDS.findall(text) if not x.startswith("T-")} for text in case.records]
+    toks = [set(tokens(text)) for text in case.records]
+
+    def project(key, key_ids, members):
+        f[f"{key}:n"] = len(members)
+        for i in members:
+            for w in toks[i]:
+                f[f"{key}:tok:{w}"] += 1
+        others = set().union(*(ids[i] for i in members)) - set(key_ids)
+        f[f"{key}:coq"] = len(others & qset)
+        for x in others - qset:
+            f[f"{key}:co:{shape(x) or '<id>'}"] += 1
+
+    for qi, q in enumerate(named):
+        project(f"proj:q{qi}", (q,), [i for i, s in enumerate(ids) if q in s])
+    for qi in range(len(named)):
+        for qj in range(qi + 1, len(named)):
+            pair = (named[qi], named[qj])
+            project(f"proj:q{qi}q{qj}", pair, [i for i, s in enumerate(ids) if set(pair) <= s])
+    criterion = CRITERION_PROJECTIONS.get(re.sub(r"(_gap|_plain)$", "", case.group.split("+")[0]))
+    if criterion:
+        f = Counter({k: v for k, v in f.items() if not criterion.fullmatch(k)})
+    return f
+
+
+# Projections that are the question's own rule, per base family: {family: compiled pattern of
+# projection feature names}. A caller declares them (tests/test_ladder_shallow.py lists the
+# ladder's, each with a sanity row that scores it); they are left out of the features, so they
+# are never counted as a shortcut, and nothing else is.
+CRITERION_PROJECTIONS = {}
 
 
 def value_ranks(case):
@@ -1511,6 +1571,7 @@ def _gate(cases, test, question=False):
 
 
 _ABSENT = ("UNKNOWN", "NONE", "")
+RETRIEVED = ("fact", "names", "refs")
 
 
 def _field_predictors(tuning, key, max_labels=6, question=False):
@@ -1519,6 +1580,10 @@ def _field_predictors(tuning, key, max_labels=6, question=False):
     a stump that predicts an absent answer (UNKNOWN, NONE or an empty list)."""
     kind = tuning[0].kinds.get(key, "decision")
     ys = [c.expected[key] for c in tuning]
+    # Question overlap is exempt only where it retrieves a copied value or list (review of
+    # ladder-9, B1): decisions, labels, computed values and the absent-answer gate never read it.
+    retrieve = question and kind in RETRIEVED
+    question = False
     if kind == "decision" or (kind == "computed" and len(set(ys)) <= max_labels):
         def label_fit(fitter):
             def fit(cases):
@@ -1546,7 +1611,7 @@ def _field_predictors(tuning, key, max_labels=6, question=False):
             def fit(cases):
                 if not cases:
                     return None
-                return _list_predictor(cases, key, name, question)[0]
+                return _list_predictor(cases, key, name, retrieve)[0]
             return fit
         return [(f"per-record {n}", gated(list_fit(n))) for n in LIST_LEARNERS]
     if kind == "names":
@@ -1560,11 +1625,11 @@ def _field_predictors(tuning, key, max_labels=6, question=False):
                 m = re.search(rf"(?<![\w-]){prefix}-[0-9a-f]{{6}}(?![\w-])", text)
                 return m[0] if m else None
             rows = [(f, first_id(t) in set(c.expected[key].split(",")))
-                    for c in cases for (_, f), t in zip(_record_feats(c, question), c.records)]
+                    for c in cases for (_, f), t in zip(_record_feats(c, retrieve), c.records)]
             predict, _ = fit_logistic(rows, epochs=8)
 
             def fn(c):
-                picked = {first_id(t) for (_, f), t in zip(_record_feats(c, question), c.records) if predict(f)}
+                picked = {first_id(t) for (_, f), t in zip(_record_feats(c, retrieve), c.records) if predict(f)}
                 picked -= {None}
                 picked -= question_ids(c)
                 return ",".join(sorted(picked))
@@ -1578,7 +1643,7 @@ def _field_predictors(tuning, key, max_labels=6, question=False):
 
         def value_fit(fitter):
             def fit(cases):
-                train = [_strip_cands(x, question) for x in (_memo("candidates", c, key) for c in cases) if x]
+                train = [_strip_cands(x, retrieve) for x in (_memo("candidates", c, key) for c in cases) if x]
                 if not train:
                     return None
                 top, _ = fitter(train)
@@ -1586,7 +1651,7 @@ def _field_predictors(tuning, key, max_labels=6, question=False):
                     return None
 
                 def predict(c):
-                    cands = _strip_cands(_memo("candidates", c, key, like), question)
+                    cands = _strip_cands(_memo("candidates", c, key, like), retrieve)
                     return _choose(top(cands)) if cands else "UNKNOWN"
                 return predict
             return fit
@@ -1618,6 +1683,11 @@ def full_answer(tuning, reserved, assess, group=None, field_bases=None, question
             a[key] = str(predict(c))
     graded = [assess(c, a) for c, a in zip(reserved, answers)]
     base = min(field_bases.values()) if field_bases else 0.0
+    if question and field_bases:
+        # With question overlap the copied values are retrieved as intended, so the whole answer is
+        # bounded by its least predictable field that is not retrieved.
+        rest = [v for k, v in field_bases.items() if reserved[0].kinds.get(k) not in RETRIEVED]
+        base = min(rest) if rest else base
     detail = ", ".join(f"{k}: {v}" for k, v in chosen.items())
     n = len(reserved)
     tag = f"{QUESTION}: " if question else ""

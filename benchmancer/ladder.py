@@ -26,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-9"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v9.json")
-RUBRIC_ID = "ladder-rubric-9"
-RUBRIC_SHA256 = "745d4a138f65310a2709ccf97bc6bf02f9c1c0582a08bc3cb2f69105fe83bd8d"
+VERSION = "ladder-10"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v10.json")
+RUBRIC_ID = "ladder-rubric-10"
+RUBRIC_SHA256 = "9a223e1fb199f23bb06fa94c805760b298bbc14e056bc7b7cdb5930812f98ed1"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -263,7 +263,8 @@ def _impact(b, gap):
         records[n1] = f"{t} / component {n1} / runtime deps: {roots[k]}"
         records[n2] = (f"{t} / component {n2} / runtime deps: {n1} / "
                        f"{b.rng.choice(('dev-only', 'removed'))} deps: {other}")
-        records[n3] = f"{t} / component {n3} / runtime deps: {n2}"
+        # n3 states both fields, so that the counterfactual only swaps them (review of ladder-9, NIT).
+        records[n3] = f"{t} / component {n3} / runtime deps: {n2} / removed deps: none"
         parent, kind = b.rng.choice((n1, n2)), b.rng.choice(("runtime", "dev-only", "removed"))
         if kind == "runtime":
             deps[side] = parent
@@ -274,7 +275,7 @@ def _impact(b, gap):
     if b.cf:
         # Counterfactual: the asked component's record changes its answer and keeps its length.
         if asked == 0:
-            records[x] = records[x].replace("/ runtime deps:", "/ removed deps:")
+            records[x] = f"{t} / component {x} / runtime deps: none / removed deps: {deps[x]}"
             del deps[x]
         else:
             records[x] = records[x].replace(deps[x], trees[0][1])
@@ -362,7 +363,7 @@ def _conflict(b, gap):
     one with probability 1/3. Only the build named in the question separates them.
     """
     t = b.ticket
-    comp, comp2 = b.name("svc"), b.name("svc")
+    comp = b.name("svc")
     build, prev, decoy, old_build = b.name("build"), b.name("build"), b.name("build"), b.name("build")
     v_run, v_prev, v_doc, v_draft, v_other, v_sa, v_sb, v_sc = b.rng.sample(range(16, 513), 8)
     docs_ok = b.rng.random() < 1 / 3
@@ -375,40 +376,42 @@ def _conflict(b, gap):
     b.rng.shuffle(claims)
     reviewers = b.rng.sample(("reviewer", "on-call engineer", "release manager"), 2)
 
-    def source(build_, comp_, value, kind=None, env="production"):
+    def source(build_, env, key, value, kind=None):
         kind = kind or b.rng.choice(("dump", "config"))
-        text = (f"{t} / runtime dump / {env} {build_} / {comp_} effective queue_depth={value}" if kind == "dump"
-                else f"{t} / deployed config / {env} {build_} / {comp_} queue_depth={value}")
+        text = (f"{t} / runtime dump / {env} {build_} / {comp} effective {key}={value}" if kind == "dump"
+                else f"{t} / deployed config / {env} {build_} / {comp} {key}={value}")
         return kind, text
 
     # Counterfactual: the decisive record states the competing value.
     shown = v_prev if b.cf else v_run
-    # Three build roles with fixed cells (environment, component) and values:
-    #   r1: (production, comp) = shown, (staging, comp) = v_sa
-    #   r2: (production, comp) = v_prev, (staging, comp) = v_sb      (the designed competitor)
-    #   r3: (staging, comp) = v_sc, (production, comp2) = v_other
+    # Three build roles, each with one production and one staging record of the component, one
+    # stating queue_depth and the other queue_limit:
+    #   r1: (production, queue_depth) = shown, (staging, queue_limit) = v_sa
+    #   r2: (production, queue_depth) = v_prev, (staging, queue_limit) = v_sb   (the designed competitor)
+    #   r3: (production, queue_limit) = v_other, (staging, queue_depth) = v_sc
     # The base names the asked build r1, the previous production build r2 and a decoy build r3.
-    # _gap swaps the names of the asked build and the decoy, so the asked build has a staging
-    # record of comp and a production record of comp2, but no production record of comp. The two
-    # variants have the same records, values and kinds up to the build names: every header
-    # multiset, count and pair count is the same, no header repeats, and every build occurs twice.
-    # Only the build that the question names separates them (in ladder-7 the _gap stand-ins
-    # repeated a header and (production, previous build) occurred twice; review of ladder-7, B1, I1).
-    cells = (("production", "r1", comp, shown, ()),
-             ("staging", "r1", comp, v_sa, ("distractor",)),
-             ("production", "r2", comp, v_prev, ("competitor:value",)),
-             ("staging", "r2", comp, v_sb, ("distractor",)),
-             ("staging", "r3", comp, v_sc, ("distractor",)),
-             ("production", "r3", comp2, v_other, ("distractor",)))
+    # _gap swaps the names of the asked build and the decoy, so the asked build's queue_depth
+    # record is a staging one. The two variants have the same records, values and kinds up to the
+    # build names, and in both the asked build has one production and one staging record of the
+    # component, one queue_depth and one queue_limit record: every projection of its records on
+    # one of environment, component or key is the same, and only which key sits in production
+    # decides. (In ladder-9 the asked build's records named another component in _gap only, which
+    # decided without reading production or staging; review of ladder-9, B1.)
+    cells = (("r1", "production", "queue_depth", shown, ()),
+             ("r1", "staging", "queue_limit", v_sa, ("distractor",)),
+             ("r2", "production", "queue_depth", v_prev, ("competitor:value",)),
+             ("r2", "staging", "queue_limit", v_sb, ("distractor",)),
+             ("r3", "production", "queue_limit", v_other, ("distractor",)),
+             ("r3", "staging", "queue_depth", v_sc, ("distractor",)))
     base_names, gap_names = dict(r1=build, r2=prev, r3=decoy), dict(r1=decoy, r2=prev, r3=build)
     evidence = None
-    for env, role, comp_, value, tags in cells:
-        kind, text = source(base_names[role], comp_, value, env=env)
+    for role, env, key, value, tags in cells:
+        kind, text = source(base_names[role], env, key, value)
         if base_names[role] == gap_names[role]:
             b.add(text, *tags)
             continue
         ref = b.add(text, "gap", *tags)
-        b.add(source(gap_names[role], comp_, value, kind, env)[1], *(t_ for t_ in tags if t_ != "competitor:value"),
+        b.add(source(gap_names[role], env, key, value, kind)[1], *(t_ for t_ in tags if t_ != "competitor:value"),
               replaces=ref)
         if role == "r1" and env == "production":
             evidence = ref
@@ -1082,19 +1085,22 @@ OUTPUT_TOKENS = dict(chain=40, impact=50, aggregate=50, conflict=55, claims=55, 
 # used to change it. "burned" sets were scored by an earlier protocol or used by a reviewer and never
 # count as independent validation again (docs/longserve-ladder.md, "Seed sets"). All are disjoint
 # from the pilot, evaluation and certification seeds, which seeds() draws from 1,000,000-9,999,999,
-# except the reviewers' seeds (40,000,000-44,001,499, 50,000,000-50,713,500 and 60,000,000-65,000,150),
+# except the reviewers' seeds (40,000,000-44,001,499, 50,000,000-50,713,500, 60,000,000-65,000,150 and
+# 70,000,000-71,100,899),
 # the seeds used to check the ladder-8 aggregate tilt while designing it (80,000,000-80,099,999) and
 # the adversarial solvers' seeds (81,000,000-81,000,599 for ladder-8, 82,000,000-82,000,599 for
-# ladder-9), which are only recorded and never used to validate. Each family gets every seed once, at
-# depth 5, 50 or 95.
-INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(930_000, 930_600), burned_500k=(500_000, 500_300),
+# ladder-9, 83,000,000-83,000,599 for ladder-10), which are only recorded and never used to
+# validate. Each family gets every seed once, at depth 5, 50 or 95.
+INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(940_000, 940_600), burned_500k=(500_000, 500_300),
                        burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200),
                        burned_900k=(900_000, 900_600), burned_910k=(910_000, 910_600),
-                       burned_920k=(920_000, 920_600), burned_review6=(40_000_000, 44_001_500),
+                       burned_920k=(920_000, 920_600), burned_930k=(930_000, 930_600), burned_review6=(40_000_000, 44_001_500),
                        burned_review7=(50_000_000, 50_713_501), burned_review8=(60_000_000, 65_000_151),
+                       burned_review9=(70_000_000, 71_100_900),
                        burned_design8=(80_000_000, 80_100_000), burned_adversarial8=(81_000_000, 81_000_600),
-                       adversarial9=(82_000_000, 82_000_600))
-FREEZE_STATUS = ("candidate: pending an independent review of ladder-9 and explicit operator approval; "
+                       burned_adversarial9=(82_000_000, 82_000_600),
+                       adversarial10=(83_000_000, 83_000_600))
+FREEZE_STATUS = ("candidate: pending an independent review of ladder-10 and explicit operator approval; "
                  "not executed")
 
 
@@ -1236,7 +1242,7 @@ def freeze_record(files):
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py",
                                 here / "integrity.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v7.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v8.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),

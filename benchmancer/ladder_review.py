@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v7.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v8.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v7.json")
-SPEC_ID = "ladder-review-7"
-SPEC_SHA256 = "4e5c5fbfa1284834dac0385a449281e0b026609ebbf82b447edfc7958389a041"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v8.json")
+SPEC_ID = "ladder-review-8"
+SPEC_SHA256 = "2b0d309948abfcbb6f909fef086a7efd763e78c2828c5aad8e4f3a932ba804da"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -112,13 +112,23 @@ def lineage(name):
         # the token's digits removed: QwenLong -> qwen, DeepSeekR1DistillQwen -> deepseek and qwen,
         # OpenLLaMA, Hermes3Llama -> llama (reviews of ladder-7 and ladder-8, M1).
         letters = re.sub(r"[^a-z]", "", tok)
-        for name in (*known, *judge["family_aliases"]):
-            if len(name) >= 4 and name in letters and letters != name:
-                found.add(family(name))
+        for fam in (*known, *judge["family_aliases"]):
+            if len(fam) >= 4 and fam in letters and letters != fam:
+                found.add(family(fam))
         for j in ((i + 1,) if tok in markers["after"] else ()) + ((i - 1,) if tok in markers["before"] else ()):
             if 0 <= j < len(tokens) and len(stems[j]) >= 3 and tokens[j] not in marks:
                 found.add(family(stems[j]))
+    # Camel-case parts of the id as written: TinyPhi -> tiny, phi; MiniGPT4 -> mini, gpt; ChatGLM3 ->
+    # chat, glm. A family or alias shorter than four letters counts only as a whole token or part,
+    # never inside one (review of ladder-9, M2).
+    for part in _CAMEL.findall(str(name)):
+        part = part.lower()
+        if len(part) >= 2 and (part in known or part in judge["family_aliases"]):
+            found.add(family(part))
     return found - {""}
+
+
+_CAMEL = re.compile(r"[A-Z]+(?=[A-Z][a-z])|[A-Z]?[a-z]+|[A-Z]+")
 
 
 def _same_model(a, b):

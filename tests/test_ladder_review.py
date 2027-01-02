@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v7.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v8.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -160,6 +160,25 @@ class JudgeTests(unittest.TestCase):
         self.assertEqual(record["independent_of"], EVALUATED)
         with self.assertRaises(ValueError):
             R.judge_record("x", reply((2, 2, 1, 1)), dict(JUDGE, model_family="evalfamily"), EVALUATED)
+
+    def test_lineage_maps_same_vendor_aliases_and_short_families_as_tokens(self):
+        # Review of ladder-9, M2: same-vendor names through family_aliases, and families shorter
+        # than four letters as whole tokens or camel-case parts.
+        for name, families in (("GLM-4-9B-Chat", {"glm"}), ("ChatGLM3-6B", {"glm"}), ("TinyPhi", {"phi"}),
+                               ("MiniGPT4", {"openai"}), ("CodeGeeX4-ALL-9B", {"glm"}), ("Yi-1.5-34B", {"yi"})):
+            self.assertLessEqual(families, R.lineage(name), name)
+        for judge, evaluated in (("GLM-4-9B-Chat", "ChatGLM3-6B"), ("ChatGLM3-6B", "glm-4-9b"),
+                                 ("TinyPhi", "Phi-3-mini"), ("MiniGPT4", "gpt-4o")):
+            self.assertIn("judge model family matches an evaluated model",
+                          R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
+                                           [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
+        # Short families never match inside a word; known false positives of the four-letter rule
+        # fail safe (documented in the spec's independence_limitation).
+        for name in ("philosopher-7b", "Philosopher-7B", "yielding-3b", "Glmx", "egpt-2"):
+            self.assertEqual(R.lineage(name) & {"phi", "yi", "glm", "openai"}, set(), name)
+        self.assertIn("llama", R.lineage("ollama-7b"))
+        self.assertIn("qwen", R.lineage("Marcoroni-7B"))
+        self.assertIn("ollama", R.spec()["judge"]["independence_limitation"])
 
     def test_records_are_provisional_and_banded(self):
         r = R.judge_record("x", reply((2, 2, 1, 1)), JUDGE, EVALUATED)

@@ -72,7 +72,7 @@
   Fabricated non-numeric citations count in the citation total and lower precision.
   Citations are normalised (`123.`, `[123, 456]`, `REF-123`, `REF 123`, `REF123`), only ASCII
   digits make a REF (`²` is fabricated, not a crash), and recall is 1 when no citation is expected.
-  Explanations use the pinned rubric `ladder-rubric-9` (items unchanged since v6), which scores 0 unless the decision,
+  Explanations use the pinned rubric `ladder-rubric-10` (items unchanged since v6; since v10 it also declares the integrity gates), which scores 0 unless the decision,
   the facts and at least one supporting citation are correct. Its item A6 requires 12 words
   of prose, excluding REFs, labels and generated identifiers. It measures the presence of
   prose, not its quality. `auto` is never reported without
@@ -87,17 +87,20 @@
   length, lexical n-grams, negation, source types, record counts, question overlap,
   identifier patterns and pattern twins, since `ladder-8` record-header multisets,
   graph shape and a grammar of naive aggregation readings, and since `ladder-9` k-hop and
-  degree traversal from the question's ids and per-node value ranks), learned
+  degree traversal from the question's ids and per-node value ranks, and since `ladder-10`
+  one-dimensional projections of the records that name the question's ids), learned
   baselines (stump over every threshold, OR-lexicon, logistic regression, boosted stumps,
   k-nearest neighbours, logistic and boosted candidate rankers), exact REF-list predictors,
   full-answer predictors, Wilson intervals and record and rendered-text diffs.
   `tests/test_ladder_shallow.py` applies it to every family, pools `_gap` with its
   positive cases, checks true-vs-competitor symmetry pooled and per depth and `_gap`-vs-positive
   symmetry on every count feature, and keeps every shortcut from the
-  `ladder-2` to `ladder-8` reviews as a regression rule; those rules also run without the
-  learners in the default suite and CI. Rules are fitted on
-  tuning seeds (gate base + 0.08) and scored once on the new reserved seeds 930,000–930,599
-  (gate base + 0.15); no gated row exceeds base + 0.15 or even the tuning margin (largest +0.03 of 485 gated rows), no symmetry flag, and the input hashes match before and after the run ([report](docs/longserve-ladder-integrity.md)). The
+  `ladder-2` to `ladder-9` reviews as a regression rule; those rules also run without the
+  learners in the default suite and CI. Traversal and projection rows are gated for every
+  family, and question-overlap rows only on copied values. Rules are fitted on
+  tuning seeds (gate base + 0.08, every seed at every depth, declared in the rubric) and scored
+  once on the new reserved seeds 940,000–940,599 (gate base + 0.15); no gated row exceeds base + 0.15 or even the tuning margin (largest +0.04 of 590 gated rows), the rules of the review of `ladder-9` score 0.50 (base 0.50), no symmetry flag, and the input hashes match before and after the run
+  ([report](docs/longserve-ladder-integrity.md)). The
   adversarial solvers of each pass are kept in `tests/test_ladder_adversarial.py`. Every
   burned seed set (the earlier reserved sets and the reviewers' seeds) is recorded and never reused. Passing is not proof that no shortcut exists. Earlier findings, now fixed:
   - `ladder-3`: the "was already failing" hypothesis and the `FAILED` status decided
@@ -145,11 +148,24 @@
     value-rank families, comparisons between corrections and median and k-th selections to the
     reading grammar, substring lineage, a fast default run of every review rule, the
     adversarial solvers and input hashes before and after the reserved run.
+  - `ladder-9` (rejected by independent review): in `conflict_gap` the asked build's records
+    named another component, and the component only once, so two rules decided `_gap` at 1.000
+    without reading production or staging (a full answer built on one was correct and grounded
+    in 0.75); the traversal exemption outside `impact` had hidden it. Also a one-sided
+    re-score of tuning rows, lineage that missed same-vendor and short-family names (`ChatGLM3`,
+    `TinyPhi`, `MiniGPT4`), and an adversarial test gated at + 0.15 that turned solver
+    exceptions into empty answers. `ladder-10` gives every build one production and one staging
+    record of the component, one `queue_depth` and one `queue_limit` record, so only which key
+    sits in production decides; gates traversal everywhere and question overlap only on copied
+    values; adds the projection family, the reviewer's rules and projections as regression
+    rules, conflict solvers that ignore production and staging, a tuning gate at every depth
+    declared in the rubric, alias and camel-case lineage, and the base form of the `impact`
+    counterfactual record.
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate
   blocks, and an 8K wave that fails to prepare is skipped, not a stop.
 - Adds the hybrid explanation evaluation ([docs](docs/longserve-ladder-evaluation.md),
-  `ladder_review.py`, `ladder-review-v7.json`, `ladder-judge-prompt-v1.txt`). Deterministic
+  `ladder_review.py`, `ladder-review-v8.json`, `ladder-judge-prompt-v1.txt`). Deterministic
   fields are final. An independent judge, pinned by model, version, prompt SHA-256, rubric
   and temperature 0, gives provisional scores only. A blinded, seeded, stratified human
   sample (family × outcome × judge band) gives the definitive scores, with Krippendorff's α,
@@ -160,7 +176,9 @@
     deepseek and qwen), and versioned names count by stem (`Qwen2.5-Llama3-Merge` is qwen
     and llama). Known family names of four letters or more also match anywhere inside a
     token, across digits (`QwenLong-L1-32B` is qwen, `Hermes3Llama-8B` is llama,
-    `DeepSeekR1DistillQwen-32B` is deepseek and qwen). Every evaluated model needs a declared family.
+    `DeepSeekR1DistillQwen-32B` is deepseek and qwen). Same-vendor names map through aliases
+    (`ChatGLM3` is glm), and shorter families match whole camel-case parts (`TinyPhi` is phi,
+    `MiniGPT4` is openai); such matches fail safe. Every evaluated model needs a declared family.
   - Raters see records in REF order, so the depth is hidden.
   - Undefined agreement is reported as not estimable.
   - Human effort is estimated at 4.35 h per rater per configuration, and at most 11.6 h
@@ -171,12 +189,12 @@
 - Keeps 10 seeds per cell as an exploratory campaign. A certification subset is
   specified, not frozen: 30 disjoint seeds per cell, a Wilson lower bound ≥ 0.70 on both
   `correct` and `grounded`, and no leak anywhere in the run.
-- Versioned as `ladder-9`, outside `long*.py`. `ladder-1` to `ladder-8` were revised after
+- Versioned as `ladder-10`, outside `long*.py`. `ladder-1` to `ladder-9` were revised after
   independent reviews, before any collection. Earlier rubrics, snapshots and review
-  specs stay unchanged. The rejected `ladder-5` to `ladder-8` plans are kept in
+  specs stay unchanged. The rejected `ladder-5` to `ladder-9` plans are kept in
   `examples/ls03/rejected/` with unchanged plan bytes and a `rejected` status. The explanation field `gated` is now `zeroed`. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a pilot and evaluation plan in [examples/ls03](examples/ls03),
-  frozen as a **candidate** pending an independent review of `ladder-9`. The
+  frozen as a **candidate** pending an independent review of `ladder-10`. The
   [physical campaign](docs/longserve-ladder-campaign.md) awaits that review and operator approval.
   No collection has been run.
 

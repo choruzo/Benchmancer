@@ -9,11 +9,13 @@ and depth-limited graph readers, majorities and counts. Answers are graded by la
 
 Each family's base is the smallest base rate among its critical fields (the most frequent label
 of a decision, 0.5 for a copied or computed value with a designed competitor), as for the full
-answers of tests/test_ladder_shallow.py. A solver over base + 0.15 is a generator bug until
-explained.
+answers of tests/test_ladder_shallow.py. The test gates every solver at base + 0.08 on the tuning
+seeds at every depth, and fails if a solver raises (review of ladder-9, M3). conflict+_gap pools
+conflict with its _gap control and adds question-aware solvers that ignore production and staging
+(review of ladder-9, B1).
 
-    python3 -m tests.test_ladder_adversarial                 # adversarial9 seeds, table
-    python3 -m tests.test_ladder_adversarial --seeds tuning  # tuning seeds
+    python3 -m tests.test_ladder_adversarial                 # adversarial10 seeds, table
+    python3 -m tests.test_ladder_adversarial --seeds tuning --every-depth
 """
 
 import json
@@ -25,7 +27,7 @@ from collections import Counter, defaultdict
 from benchmancer import ladder as L
 
 DEPTHS = (5, 50, 95)
-LIMIT = 0.15
+LIMIT = 0.08
 DEBUG = False
 ID = r"[a-z]+-[0-9a-f]{6}"
 
@@ -274,6 +276,65 @@ def conflict_confirmed_by_a_report(w):
     return _conflict_answer(hit[0] if hit else None, w)
 
 
+# Review of ladder-9, B1: question-aware solvers for conflict and conflict_gap pooled that read the
+# asked build's records but ignore production and staging (or read them in one dimension only).
+
+def _asked(w):
+    """(component, [(REF, text)] of the asked build's records), from the question."""
+    comp = re.search(r"svc-[0-9a-f]{6}", w.question)[0]
+    build = re.search(r"build-[0-9a-f]{6}", w.question)[0]
+    recs, rs = parse(w)
+    return comp, [(r, t) for t, r in zip(recs, rs) if build in t and "/ written for" not in t]
+
+
+def _value(text):
+    return int(re.search(r"=(\d+)", text)[1])
+
+
+def _answer_from(w, picked):
+    """Answer with the value of one asked-build record (REF, text), or INSUFFICIENT for None."""
+    if picked is None:
+        return _conflict_answer(None, w)
+    _, manual, reports = _conflict(w)
+    value = _value(picked[1])
+    judged = [manual] + reports
+    return dict(value=str(value), decision="DOCS_OK" if manual[1] == value else "UPDATE_DOCS", evidence=picked[0],
+                accepted=refs(*(r for r, v in judged if v == value)), rejected=refs(*(r for r, v in judged if v != value)))
+
+
+def conflict_other_component(w):
+    comp, recs = _asked(w)
+    if any(set(re.findall(r"svc-[0-9a-f]{6}", t)) - {comp} for _, t in recs):
+        return _answer_from(w, None)
+    return _answer_from(w, next((x for x in recs if "queue_depth=" in x[1]), recs[0] if recs else None))
+
+
+def conflict_one_record_of_component(w):
+    comp, recs = _asked(w)
+    mine = [x for x in recs if comp in x[1]]
+    return _answer_from(w, None if len(mine) == 1 else (mine[0] if mine else None))
+
+
+def conflict_queue_depth_any_environment(w):
+    _, recs = _asked(w)
+    return _answer_from(w, next((x for x in recs if "queue_depth=" in x[1]), None))
+
+
+def conflict_production_any_key(w):
+    _, recs = _asked(w)
+    return _answer_from(w, next((x for x in recs if "/ production build-" in x[1]), None))
+
+
+def conflict_first_record(w):
+    _, recs = _asked(w)
+    return _answer_from(w, recs[0] if recs else None)
+
+
+def conflict_dump_over_config(w):
+    _, recs = _asked(w)
+    return _answer_from(w, next((x for x in recs if "runtime dump" in x[1]), recs[0] if recs else None))
+
+
 # --- claims --------------------------------------------------------------------------------
 
 def _claims(w):
@@ -458,6 +519,16 @@ SOLVERS = {
                  ("median production value", conflict_median_production),
                  ("largest production value", conflict_largest_production),
                  ("first production value that a report confirms", conflict_confirmed_by_a_report)],
+    "conflict+_gap": [
+        ("question-aware: INSUFFICIENT iff the asked build's records name another component (review of ladder-9, B1)",
+         conflict_other_component),
+        ("question-aware: INSUFFICIENT iff the asked build has one record of the component (review of ladder-9, B1)",
+         conflict_one_record_of_component),
+        ("question-aware: the asked build's queue_depth record, any environment", conflict_queue_depth_any_environment),
+        ("question-aware: the asked build's production record, any key", conflict_production_any_key),
+        ("question-aware: the asked build's first record in prompt order", conflict_first_record),
+        ("question-aware: the asked build's runtime dump, else its first record", conflict_dump_over_config),
+        ("majority value of the reports", conflict_report_majority)],
     "claims": [("value equality, any build", claims_any_build),
                ("claim equals the median measurement of its metric", claims_median),
                ("label by the number of measurements of the metric", claims_count)],
@@ -481,6 +552,14 @@ def seeds(which):
     return range(lo, hi)
 
 
+def worlds_of(family, which, every_depth):
+    """Worlds of a family (conflict+_gap: conflict and conflict_gap pooled), one depth per seed or
+    every seed at every depth."""
+    names = [family.split("+")[0], family.split("+")[0] + "_gap"] if "+" in family else [family]
+    return [L.world(L.Task(f, s, d)) for f in names for s in seeds(which)
+            for d in (DEPTHS if every_depth else (DEPTHS[s % 3],))]
+
+
 def base_rate(worlds):
     """Smallest base rate among the critical fields (see the module docstring)."""
     out = []
@@ -492,41 +571,48 @@ def base_rate(worlds):
     return min(out)
 
 
-def run(which="adversarial9"):
-    """[(family, solver, correct, correct and grounded, base, n)]."""
+def run(which="adversarial10", every_depth=False):
+    """[(family, solver, correct, correct and grounded, base, n, errors)]. A solver that raises is
+    reported (errors) and graded as an empty answer; the test fails on any error (review of
+    ladder-9, M3)."""
     rows = []
     for family, solvers in SOLVERS.items():
-        worlds = [L.world(L.Task(family, s, DEPTHS[s % 3])) for s in seeds(which)]
+        worlds = worlds_of(family, which, every_depth)
         base = base_rate(worlds)
         for name, fn in solvers:
-            c = g = 0
+            c = g = errors = 0
             for w in worlds:
                 try:
                     answer = fn(w)
-                except (ValueError, IndexError, StopIteration, TypeError, KeyError):
+                except Exception:
                     if DEBUG:
                         raise
+                    errors += 1
                     answer = {}
                 r = L.assess(json.dumps(answer), w)
                 c += r["correct"]
                 g += r["correct"] and r["grounded"]
-            rows.append((family, name, c / len(worlds), g / len(worlds), base, len(worlds)))
+            rows.append((family, name, c / len(worlds), g / len(worlds), base, len(worlds), errors))
     return rows
 
 
 class AdversarialTests(unittest.TestCase):
-    """At least three shallow solvers per family, none over base + 0.15 on the tuning seeds."""
+    """At least three shallow solvers per family, none over base + 0.08 on the tuning seeds at every
+    depth (the tuning gate, review of ladder-9, M3), and none raising."""
 
     def test_no_adversarial_solver_beats_the_base_rate(self):
-        rows = run("tuning")
+        rows = run("tuning", every_depth=True)
         self.assertTrue(all(sum(r[0] == f for r in rows) >= 3 for f in L.BASES))
-        over = [(f, n, round(c, 3), round(b, 3)) for f, n, c, _, b, _ in rows if c > b + LIMIT]
+        self.assertTrue(sum(r[0] == "conflict+_gap" for r in rows) >= 3)
+        errors = [(f, n, e) for f, n, _, _, _, _, e in rows if e]
+        self.assertEqual(errors, [])
+        over = [(f, n, round(c, 3), round(b, 3)) for f, n, c, _, b, _, _ in rows if c > b + LIMIT]
         self.assertEqual(over, [])
 
 
 if __name__ == "__main__":
-    which = sys.argv[sys.argv.index("--seeds") + 1] if "--seeds" in sys.argv else "adversarial9"
-    print(f"| Family | Solver | Correct | Correct and grounded | Base | n |  ({L.VERSION}, seeds {which})")
-    print("|---|---|---|---|---|---|")
-    for f, n, c, g, b, k in run(which):
-        print(f"| `{f}` | {n} | {c:.3f} | {g:.3f} | {b:.2f} | {k} |")
+    which = sys.argv[sys.argv.index("--seeds") + 1] if "--seeds" in sys.argv else "adversarial10"
+    print(f"| Family | Solver | Correct | Correct and grounded | Base | n | Errors |  ({L.VERSION}, seeds {which})")
+    print("|---|---|---|---|---|---|---|")
+    for f, n, c, g, b, k, e in run(which, every_depth="--every-depth" in sys.argv):
+        print(f"| `{f}` | {n} | {c:.3f} | {g:.3f} | {b:.2f} | {k} | {e} |")

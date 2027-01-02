@@ -70,6 +70,11 @@ def seeds(which):
 
 @lru_cache(maxsize=None)
 def cases(family, which):
+    """One depth per seed, except the tuning halves: the tuning gate scores every row at every
+    depth (declared in the rubric's integrity_gates before the ladder-10 tuning run; review of
+    ladder-9, M1), so no row is re-scored after the fact."""
+    if which in ("tuning-fit", "tuning-score"):
+        return cases_every_depth(family, which)
     return tuple(case(L.world(L.Task(family, s, DEPTHS[s % 3]))) for s in seeds(which))
 
 
@@ -627,6 +632,17 @@ def _claim_base(cs):
     return labels.most_common(1)[0][1] / sum(labels.values())
 
 
+@rule("claims", "per claim", "sanity (criterion projection, ladder-10): UNSUPPORTED iff the summary's build has no "
+      "measurement of the metric, scored as UNSUPPORTED vs the other labels", lambda cs: 1.0)
+def _(c):
+    build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
+    hits = 0
+    for i, (metric, _) in enumerate(_claims(c)):
+        missing = not find(c, rf"/ measurement / {build} / {metric}=")
+        hits += missing == (c.expected[f"C{i + 1}"] == "UNSUPPORTED")
+    return hits / len(_claims(c))
+
+
 @rule("claims", "per claim", "label by how many measurements state the claimed value, build ignored",
       _claim_base)
 def _(c):
@@ -1122,6 +1138,8 @@ def gap_rules(family, fit, score):
                          "the fewest records, uniform among ties, UNKNOWN if it names another component (review of "
                          "ladder-7, I1; restated in ladder-9)", sum(_fewest_score(c) for c in score) / len(score),
                          max(0.5, base_v), 0.0, len(score)))
+    if family == "conflict":
+        out += _conflict_projection_rows(score, label, base, is_gap)
     if family == "consolidate":
         def unresolved(c):
             build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
@@ -1130,6 +1148,89 @@ def gap_rules(family, fit, score):
         s = sum(unresolved(c) == y for c, y in zip(score, label))
         out.append(I.Row("consolidate+_gap", "decision", "sanity (intended reasoning): no raw log of this build",
                          s / len(label), 1.0, 0.5, len(label)))
+        startup = [any(re.search(r"build-[0-9a-f]{6}", c.question)[0] in x and "area=startup" in x for x in c.records)
+                   for c in score]
+        s = sum(a == g for a, g in zip(startup, is_gap))
+        out.append(I.Row("consolidate+_gap", "control vs positive", "review rule: sanity (criterion projection, "
+                         "ladder-10): _gap iff the asked build's raw log has area=startup", s / len(score), 1.0, 0.5,
+                         len(score)))
+    return out
+
+
+def _asked_build_records(c):
+    """(component the question names, records of the build it names) for conflict."""
+    comp = re.search(r"svc-[0-9a-f]{6}", c.question)[0]
+    build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
+    return comp, [x for x in c.records if build in x and "/ written for" not in x]
+
+
+def _names_other_component(c):
+    comp, recs = _asked_build_records(c)
+    return any(set(re.findall(r"svc-[0-9a-f]{6}", x)) - {comp} for x in recs)
+
+
+def _one_record_of_component(c):
+    comp, recs = _asked_build_records(c)
+    return sum(comp in x for x in recs) == 1
+
+
+def _ladder9_shortcut_answer(c):
+    """The review of ladder-9's full answer: INSUFFICIENT iff the asked build's records name another
+    component, else the value of the asked build's production record, whatever it states, checked
+    against the manual and the reports; production and staging are read only to pick that record."""
+    if _names_other_component(c):
+        return dict(value="UNKNOWN", decision="INSUFFICIENT", evidence="", accepted="", rejected="")
+    comp, recs = _asked_build_records(c)
+    prod = [x for x in recs if "/ production build-" in x] or recs
+    value = re.search(r"=(\d+)", prod[0])[1]
+    ref = c.refs[c.records.index(prod[0])]
+    doc = next((r, re.search(r"=(\d+)", x)[1]) for r, x in zip(c.refs, c.records) if "operations manual" in x)
+    reports = [(r, re.search(r"=(\d+)", x)[1]) for r, x in zip(c.refs, c.records) if " report / production " in x]
+    judged = [doc, *reports]
+    return dict(value=value, decision="DOCS_OK" if doc[1] == value else "UPDATE_DOCS", evidence=ref,
+                accepted=",".join(r for r, v in judged if v == value),
+                rejected=",".join(r for r, v in judged if v != value))
+
+
+# Review of ladder-9, B1: projections of the asked build's own records. Each reads one dimension
+# (components, environments, keys, record types or order) and never which key sits in production.
+CONFLICT_PROJECTIONS = (
+    ("the asked build's records name another component (review of ladder-9, B1)", _names_other_component),
+    ("the asked build has only one record of the component (review of ladder-9, B1)", _one_record_of_component),
+    ("the asked build has fewer than two records", lambda c: len(_asked_build_records(c)[1]) < 2),
+    ("the asked build has no production record", lambda c: not any("/ production build-" in x
+                                                                   for x in _asked_build_records(c)[1])),
+    ("the asked build has no queue_depth record", lambda c: not any("queue_depth=" in x
+                                                                   for x in _asked_build_records(c)[1])),
+    ("the asked build's first record in prompt order is a staging one",
+     lambda c: "/ staging build-" in _asked_build_records(c)[1][0]),
+    ("the asked build's first record in prompt order states queue_limit",
+     lambda c: "queue_limit=" in _asked_build_records(c)[1][0]),
+    ("the asked build's records are of one source type",
+     lambda c: len({I.source_type(x) for x in _asked_build_records(c)[1]}) == 1),
+    ("the asked build's dump states queue_limit",
+     lambda c: any("runtime dump" in x and "queue_limit=" in x for x in _asked_build_records(c)[1])),
+)
+
+
+def _conflict_projection_rows(score, label, base, is_gap):
+    out = []
+    for name, fn in CONFLICT_PROJECTIONS:
+        s = sum(bool(fn(c)) == y for c, y in zip(score, label))
+        out.append(I.Row("conflict+_gap", "decision", f"review rule: INSUFFICIENT iff {name}",
+                         max(s, len(label) - s) / len(label), base, 0.5, len(label)))
+        s = sum(bool(fn(c)) == g for c, g in zip(score, is_gap))
+        out.append(I.Row("conflict+_gap", "control vs positive", f"review rule: _gap iff {name}",
+                         max(s, len(score) - s) / len(score), 0.5, 0.5, len(score)))
+    graded = [_assess(c, _ladder9_shortcut_answer(c)) for c in score]
+    for tag, ok in (("correct", [a for a, _ in graded]), ("correct and grounded", [a and g for a, g in graded])):
+        out.append(I.Row("conflict+_gap", "full answer", f"review rule: {tag}, INSUFFICIENT iff the asked build's "
+                         "records name another component, else its production record's value (review of ladder-9, "
+                         "B1)", sum(ok) / len(score), 0.5, None, len(score)))
+    s = sum((not any("/ production build-" in x and "queue_depth=" in x for x in _asked_build_records(c)[1])) == y
+            for c, y in zip(score, label))
+    out.append(I.Row("conflict+_gap", "decision", "review rule: sanity (intended reasoning): INSUFFICIENT iff the "
+                     "asked build has no production queue_depth record", s / len(label), 1.0, 0.5, len(label)))
     return out
 
 
@@ -1316,20 +1417,14 @@ class ShallowBatteryTests(unittest.TestCase):
             self.assertTrue(any(r.group == f"{base}+_gap" and r.field == "control vs positive" for r in self.rows))
 
     def test_no_rule_beats_the_base_rate(self):
-        # A row over the margin is re-scored at every depth (confirm); it fails only if it is
-        # still over, or cannot be re-scored.
-        over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail,
-                 None if again is None else round(again.score, 3))
-                for r, again in confirm([r for r in self.rows if gated(r, TUNING_LIMIT)])
-                if again is None or gated(again, TUNING_LIMIT)]
+        over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail)
+                for r in self.rows if gated(r, TUNING_LIMIT)]
         self.assertEqual(over, [])
 
     def test_gap_controls_are_not_separable_from_positive_cases(self):
-        # Question-overlap rows are reported, not gated (see gated()): in conflict_gap the build
-        # the question names has no production record of the component, and reading that is the
-        # intended retrieval (about 0.68 since ladder-8, where _gap swaps which build is asked).
+        # Every control-vs-positive row is gated, with question overlap too (review of ladder-9, B1).
         for r in self.rows:
-            if r.field == "control vs positive" and not r.rule.startswith(I.QUESTION):
+            if r.field == "control vs positive":
                 self.assertLessEqual(r.score, 0.5 + TUNING_LIMIT, (r.group, r.rule, r.detail))
         bad = [x for base in L.GAPPED for x in gap_symmetry(base, "tuning") if asymmetric(x)]
         self.assertEqual(bad, [])
@@ -1400,6 +1495,27 @@ class FastRuleTests(unittest.TestCase):
                        "degree reader: FAILS iff a direct dependent of the sibling", "sibling's runtime tree size",
                        "build with the fewest records"):
             self.assertIn(needle, rules)
+
+
+    def test_the_rules_of_the_review_of_ladder_9_are_present_and_at_base(self):
+        rows = [r for r in self.rows if r.group == "conflict+_gap" and "review of ladder-9, B1" in r.rule]
+        self.assertGreaterEqual(len(rows), 6)
+        for r in rows:
+            self.assertLessEqual(r.score, r.base + TUNING_LIMIT, r.rule)
+        sanity = [r for r in self.rows if r.group == "conflict+_gap" and "no production queue_depth record" in r.rule]
+        self.assertEqual([r.score for r in sanity], [1.0])
+
+    def test_projections_of_the_asked_build_match_between_gap_and_positive(self):
+        # Review of ladder-9, B1: the asked build's records name the component twice and no other
+        # component, with one production and one staging record and one queue_depth and one
+        # queue_limit record, in both variants.
+        for seed in range(30):
+            for family in ("conflict", "conflict_gap"):
+                c = case(L.world(L.Task(family, seed, DEPTHS[seed % 3])))
+                f = I.projection_features(c)
+                self.assertEqual((f["proj:q1:n"], f["proj:q0q1:n"], f["proj:q1:tok:production"],
+                                  f["proj:q1:tok:staging"], f["proj:q1:tok:queue_depth"], f["proj:q1:tok:queue_limit"],
+                                  f["proj:q1:coq"], f["proj:q1:co:<svc>"]), (2, 2, 1, 1, 1, 1, 1, 0), (family, seed))
 
 
 class SeedTests(unittest.TestCase):
@@ -1520,8 +1636,12 @@ class StructuralFamilyTests(unittest.TestCase):
                           f["trav:runtime deps:q0:down1in:0"]), (1, 3, 2))
         self.assertEqual((f["trav:runtime deps:q1:up1"], f["trav:runtime deps:q1:up2"]), (1, 2))
         self.assertEqual(I.family_of("trav:*:q0:in"), "traversal")
-        self.assertNotIn("trav:*:q0:in", I.no_question(I.features(g)))
-        self.assertIn("trav:*:q0:in", I.features(g))
+        # Traversal and projection are gated everywhere since ladder-10 (review of ladder-9, B1),
+        # so they stay in the question-blind feature set of the learners.
+        self.assertIn("trav:*:q0:in", I.no_question(I.features(g)))
+        self.assertIn("proj:q0:n", I.no_question(I.features(g)))
+        self.assertEqual(I.family_of("proj:q0:n"), "projection")
+        self.assertNotIn("qrec", I.no_question(I.features(g)))
 
     def test_node_candidates_carry_value_ranks(self):
         agg = I.Case(records=("T-AAAAAAAA / release node report / node-aaaaaa / used_mib=300",
@@ -1557,7 +1677,8 @@ class ReferenceSolverTests(unittest.TestCase):
 
 class CounterfactualTests(unittest.TestCase):
     """Paired worlds that differ only in the decisive record: same draws, REFs, positions and
-    question; one record and one of its " / " fields change, and so does the expected answer."""
+    question; one record and one of its " / " fields change (two adjacent fields in impact), and so
+    does the expected answer."""
 
     def test_pairs_change_only_the_decisive_field_and_the_answer(self):
         from tests.test_ladder import solve
@@ -1571,7 +1692,10 @@ class CounterfactualTests(unittest.TestCase):
                     self.assertEqual([(p, r) for p, r, _ in a.records], [(p, r) for p, r, _ in b.records])
                     diff = I.pair_diff(case(a), case(b))
                     self.assertEqual(len(diff), 1, (task, diff))
-                    self.assertEqual(len(diff[0][1]), 1, (task, diff))
+                    # impact states both dependency fields, and its counterfactual moves the
+                    # dependency from runtime to removed: two adjacent fields swap their values
+                    # (review of ladder-9, NIT). Every other family changes one field.
+                    self.assertIn(len(diff[0][1]), (1, 2) if base == "impact" else (1,), (task, diff))
                     decided = [k for k, kind in a.kinds.items() if kind in ("decision", "fact", "computed", "names")]
                     self.assertNotEqual([a.expected[k] for k in decided], [b.expected[k] for k in decided], task)
                     answer = solve(task, counterfactual=True)
@@ -1624,54 +1748,45 @@ JUSTIFICATION = ("evidence", "accepted", "rejected")
 def gated(r, margin=I.LIMIT):
     """Rows that invalidate a main task when over base + margin: critical fields (decisions,
     copied or computed values, labels), full answers and control-vs-positive splits of base
-    families and of _gap pooled with them. Reported, not gated: _plain (it removes the decoys by
-    design, so shallow rules are expected to solve it), sanity rows (the intended reasoning),
-    question-overlap rows (matching the question's ids to records is the intended retrieval of
-    every family), fields that are no longer asked (kept as regression rows) and the REF lists evidence, accepted and rejected (justification; covered by
-    the grounded full answer)."""
+    families and of _gap pooled with them, for every rule family (traversal and projection
+    included). Reported, not gated: _plain (it removes the decoys by design, so shallow rules are
+    expected to solve it), sanity rows (the intended reasoning), question-overlap rows of a copied
+    value (retrieving the records the question names is the intended retrieval; decisions, labels,
+    full answers and control vs positive are gated with question overlap too, review of ladder-9,
+    B1), fields that are no longer asked (kept as regression rows) and the REF lists evidence,
+    accepted and rejected (justification; covered by the grounded full answer)."""
     if r.group.endswith("_plain") or r.field in JUSTIFICATION or r.field.endswith("(not asked)"):
         return False
-    if r.rule.startswith(("review rule: sanity", I.QUESTION)) or ": sanity" in r.rule:
+    if r.rule.startswith("review rule: sanity") or ": sanity" in r.rule:
         return False
-    if r.rule.startswith("traversal") and r.group.split("+")[0] not in TRAVERSAL_GATED:
+    if r.rule.startswith(I.QUESTION) and field_kind(r.group, r.field) in I.RETRIEVED:
         return False
     return r.over_by(margin)
 
 
-# The traversal family counts hops from the ids the question names. In impact the answer is a
-# three-hop path, so one or two hops are a shallow reading and its rows are gated. Elsewhere the
-# question's ids name the records to retrieve (conflict_gap: the asked build's records name
-# another component), so hops from them are the intended retrieval, reported like question overlap.
-TRAVERSAL_GATED = ("impact",)
+# Criterion projections (ladder-10): one-dimensional projections of the asked entity's records
+# that are the rule the question states, not a proxy for it. The audit of the review of ladder-9
+# (B1) found two, and no design within ten records removes them without changing the rule:
+#   claims: the question defines UNSUPPORTED as "no measurement of <build>", so whether the
+#     summary's build has a measurement of a metric tells UNSUPPORTED from the other labels
+#     (about 0.62 per claim against a base of about 0.38: UNSUPPORTED is exact and SUPPORTED vs
+#     CONTRADICTED a coin flip); telling those two apart needs the value;
+#   consolidate (+_gap): the question says the raw log with area=performance outranks the
+#     reports and area=startup is informational; the asked build has one raw log, so its area is
+#     that rule applied to the one record the question points to.
+# They are left out of the projection features (integrity.CRITERION_PROJECTIONS) and scored by
+# the sanity rows "criterion projection" instead. Every other projection is gated.
+I.CRITERION_PROJECTIONS.update(
+    claims=re.compile(r"proj:q\d+:tok:(?:" + "|".join(m for m, _, _ in L.METRICS) + ")"),
+    consolidate=re.compile(r"proj:q\d+:tok:(?:performance|startup)"))
 
 
-def confirm(rows, fit="tuning-fit", score="tuning-score"):
-    """Rows over the tuning margin, re-scored on the same fit and score seeds at every depth (three
-    times the cases). A development check only: it never applies to the reserved run."""
-    out = []
-    groups = {r.group for r in rows}
-    redo = []
-    for g in groups:
-        if "+" in g:
-            base = g.split("+")[0]
-            a = list(cases_every_depth(base, fit)) + list(cases_every_depth(base + "_gap", fit))
-            b = list(cases_every_depth(base, score)) + list(cases_every_depth(base + "_gap", score))
-            for x in a + b:
-                x.group = g
-            try:
-                redo += I.audit(a, b, label_keys=["decision"]) + I.classify(a, b, lambda c: W(c).task.control == "gap", g)
-                redo += gap_rules(base, a, b)
-            finally:
-                for x in a + b:
-                    x.group = W(x).task.family
-        else:
-            a, b = list(cases_every_depth(g, fit)), list(cases_every_depth(g, score))
-            redo += I.audit(a, b) + family_rules(g, a, b)
-    index = {(r.group, r.field, r.rule): r for r in redo}
-    for r in rows:
-        again = index.get((r.group, r.field, r.rule))
-        out.append((r, again))
-    return out
+@lru_cache(maxsize=None)
+def field_kind(group, field):
+    """The answer kind of a field (fact, names, refs, decision, computed), or None for rows that
+    are not a field of the answer (full answer, control vs positive)."""
+    family = group.split("+")[0]
+    return case(L.world(L.Task(family, 0, 50))).kinds.get(field) if family in L.FAMILIES else None
 
 
 SEED_SETS = (
@@ -1691,16 +1806,21 @@ SEED_SETS = (
     ("burned_920k", "920000-920599", "ladder-8 reserved set, scored once", "burned"),
     ("burned_review8", "60000000-65000150", "ladder-8 independent review (reviewer's analysis seeds)",
      "burned; never used"),
-    ("adversarial9", "82000000-82000599", "ladder-9 adversarial solvers (tests/test_ladder_adversarial.py)",
+    ("burned_adversarial9", "82000000-82000599", "ladder-9 adversarial solvers (tests/test_ladder_adversarial.py)",
+     "burned; reported in the ladder-9 PR, never tuned on"),
+    ("burned_930k", "930000-930599", "ladder-9 reserved set, scored once", "burned"),
+    ("burned_review9", "70000000-71100899", "ladder-9 independent review (reviewer's analysis seeds)",
+     "burned; never used"),
+    ("adversarial10", "83000000-83000599", "ladder-10 adversarial solvers (tests/test_ladder_adversarial.py)",
      "reported in the PR; never tuned on"),
-    ("reserved", "930000-930599", "ladder-9 reserved set, scored once for this report", "validation of ladder-9"),
+    ("reserved", "940000-940599", "ladder-10 reserved set, scored once for this report", "validation of ladder-10"),
 )
 
 
 # Review of ladder-8, M3: the inputs of a run are hashed before and after it, and the report
 # records both (a run aborts if they differ).
 INPUTS = ("benchmancer/ladder.py", "benchmancer/integrity.py", "benchmancer/ladder_review.py",
-          f"benchmancer/{L.RUBRIC_PATH.name}", "benchmancer/ladder-review-v7.json", "tests/test_ladder_shallow.py",
+          f"benchmancer/{L.RUBRIC_PATH.name}", "benchmancer/ladder-review-v8.json", "tests/test_ladder_shallow.py",
           "examples/ls03/ls03-freeze.json")
 
 
@@ -1720,12 +1840,16 @@ def report(rows, sym, gsym, fit, score, hashes=None):
              "Wilson interval, base is the base rate of the field (most frequent label, or 0.5 for a copied "
              "value with a designed competitor, see docs/longserve-ladder.md), chance is one over the number "
              "of labels or candidates (n/a for exact REF lists, full answers and readings, which have none). "
-             "The structural families (record headers, graph, aggregation readings; ladder-8) are described in "
-             "docs/longserve-ladder.md. The gate is base + 0.15 on this set (base + 0.08 on the tuning seeds "
-             "during development); passing it is not proof that no shortcut exists.", "",
+             "The structural families (record headers, graph, aggregation readings; ladder-8), traversal and "
+             "value ranks (ladder-9) and projections (ladder-10) are described in docs/longserve-ladder.md. The "
+             "gate is base + 0.15 on this set (base + 0.08 on the tuning seeds, every seed at every depth, as "
+             "declared in the rubric's integrity_gates); passing it is not proof that no shortcut exists.", "",
              "Rows of `_plain` groups are reported and not gated: `_plain` removes the decoys by design. "
              "Rows of base families and of `<family>+_gap` (the control pooled with its positive cases) are "
-             "gated. `sanity` rows measure the intended reasoning.", "",
+             "gated, for every rule family, traversal and projection included. Question-overlap rows are "
+             "exempt only on copied values (value retrieval); their decisions, labels, full answers and "
+             "control vs positive are gated. The two criterion projections (claims, consolidate) are left "
+             "out of the features and scored by sanity rows. `sanity` rows measure the intended reasoning.", "",
              f"Review rules ported from earlier reviews: {len(named)} distinct (family, rule) pairs.", ""]
     if hashes:
         before, after = hashes
@@ -1750,7 +1874,49 @@ def report(rows, sym, gsym, fit, score, hashes=None):
     return "\n".join(lines)
 
 
+def projection_audit(which="tuning-score"):
+    """Audit of the review of ladder-9, B1: the best single-threshold stump over the traversal and
+    projection features (post hoc, on the scored cases themselves), for every decision field of
+    every base family and for control vs positive of every _gap pooled with its positive cases.
+    [(group, field, best accuracy, base, feature, threshold)]."""
+    def best(rows):
+        n = len(rows)
+        top = (max(Counter(y for _, y in rows).values()) / n, None, None)
+        for k in sorted({k for f, _ in rows for k in f}):
+            for th in sorted({f.get(k, 0) for f, _ in rows})[1:]:
+                lo = Counter(y for f, y in rows if f.get(k, 0) < th)
+                hi = Counter(y for f, y in rows if f.get(k, 0) >= th)
+                acc = (max(lo.values(), default=0) + max(hi.values(), default=0)) / n
+                if acc > top[0]:
+                    top = (acc, k, th)
+        return top
+
+    def feats(cs):
+        return [{k: v for k, v in I.features(c).items() if k.startswith(("proj:", "trav:"))} for c in cs]
+
+    out = []
+    for family in L.BASES:
+        cs = list(cases_every_depth(family, which))
+        fs = feats(cs)
+        for key, kind in cs[0].kinds.items():
+            if kind == "decision":
+                rows = [(f, c.expected[key]) for f, c in zip(fs, cs)]
+                acc, k, th = best(rows)
+                out.append((family, key, acc, max(Counter(y for _, y in rows).values()) / len(rows), k, th))
+        if family in L.GAPPED:
+            rows = [(f, False) for f in fs] + [(f, True) for f in feats(cases_every_depth(family + "_gap", which))]
+            acc, k, th = best(rows)
+            out.append((f"{family}+_gap", "control vs positive", acc, 0.5, k, th))
+    return out
+
+
 if __name__ == "__main__":
+    if "--audit" in sys.argv:
+        print("| Group | Field | Best stump | Base | Feature | Threshold |")
+        print("|---|---|---|---|---|---|")
+        for g, k, acc, base, feat, th in projection_audit():
+            print(f"| `{g}` | {k} | {acc:.3f} | {base:.3f} | {feat} | {th} |")
+        sys.exit(0)
     fit, score = ("tuning-fit", "tuning-score") if "--tuning" in sys.argv else ("tuning", "reserved")
     which = "tuning" if "--tuning" in sys.argv else score
     before = input_hashes()
@@ -1764,9 +1930,6 @@ if __name__ == "__main__":
                          key=lambda r: (r.score - r.base), reverse=True)[:40]))
     print(I.table([r for r in rows if r.field == "full answer"]))
     print("over the gate:", [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in over])
-    if "--tuning" in sys.argv and over:
-        print("re-scored at every depth:", [(r.group, r.field, r.rule, round(r.score, 3), None if a is None else
-                                             round(a.score, 3), a is None or gated(a, margin)) for r, a in confirm(over)])
     print("asymmetric:", [x for x in sym if not x[0].endswith("_plain") and asymmetric(x[1:])])
     print("gap asymmetric:", [x for x in gsym if asymmetric(x)])
     print("worst symmetry:", sorted([x for x in sym if not x[0].endswith("_plain")],

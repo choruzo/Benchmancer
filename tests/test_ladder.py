@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v9-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v10-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 

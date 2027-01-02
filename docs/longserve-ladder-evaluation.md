@@ -1,9 +1,9 @@
 # LS-03 explanation evaluation and certification
 
-[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v7.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
+[LS-03 ladder](longserve-ladder.md) · [Campaign](longserve-ladder-campaign.md) · [Review spec](../benchmancer/ladder-review-v8.json) · [Judge prompt](../benchmancer/ladder-judge-prompt-v1.txt) · [Code](../benchmancer/ladder_review.py)
 
 This is the operator's decision for how LS-03 explanations are evaluated. It is
-preregistered in `ladder-review-v7.json` (`ladder-review-7`, for protocol `ladder-9`), whose SHA-256 is pinned in
+preregistered in `ladder-review-v8.json` (`ladder-review-8`, for protocol `ladder-10`), whose SHA-256 is pinned in
 `ladder_review.SPEC_SHA256` and in the [freeze record](../examples/ls03/ls03-freeze.json),
 together with the judge prompt. Nothing here has run. Running the judge is inference and
 needs its own approval.
@@ -51,8 +51,8 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
   question, the reference answer, the answer and the explanation. It returns H1–H4, an
   `ambiguous` flag and a short rationale. `ladder_review.judge_prompt` renders it offline.
 - Before any judge run, the operator pins `model_id`, `model_version` (a weights digest
-  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-9` with its
-  SHA-256, temperature 0 and `ladder-review-7` are fixed by the spec. `judge_problems`
+  or an API snapshot) and `model_family`. The prompt SHA-256, `ladder-rubric-10` with its
+  SHA-256, temperature 0 and `ladder-review-8` are fixed by the spec. `judge_problems`
   rejects a configuration with a missing or different value.
 - The judge must not be an evaluated model, and the list of evaluated models is required.
   An empty list is rejected, and so is any entry without both `model_id` and `model_family`
@@ -85,7 +85,16 @@ decision and facts. Reports therefore show `correct`, `grounded` and leaks side 
     `ladder-8`, M1): `OpenLLaMA-7B`, `MetaLlama3-8B` and `Hermes3Llama-8B` count as `llama`,
     `NousHermes2Mixtral` as `mistral`, `Llama3Qwen-merge` as `llama` and `qwen`,
     `DeepSeekR1DistillQwen-32B` as `deepseek` and `qwen`, and `SkyT1Qwen` as `qwen`. Shorter
-    names match only whole stems, so `philosopher-7b` is not `phi`.
+    names match only whole stems, so `philosopher-7b` is not `phi`. Since `ladder-review-8`
+    (review of `ladder-9`, M2) same-vendor names are mapped by `family_aliases` (`chatglm`,
+    `visualglm`, `codegeex` and `cogvlm` are `glm`, so `GLM-4-9B-Chat` and `ChatGLM3-6B` are
+    both `glm`; `tinyphi` is `phi`, `minigpt` is `openai`, `yicoder` is `yi`), and the id's
+    camel-case parts count as tokens, so a family shorter than four letters (`glm`, `mpt`,
+    `phi`, `yi`, `gpt`) matches a whole part: `TinyPhi` is `phi`, `MiniGPT4` is `openai`.
+    Matching fails safe: a name that merely contains a family of four or more letters is taken
+    as that family and rejects the judge (`ollama` is `llama`, `Marcoroni` is `qwen` through
+    `marco`, and `MiniGPT4` is `openai` although MiniGPT-4 is built on Vicuna); the operator
+    then picks another judge.
   - **Limitation:** lineage is only as good as the declared families, the alias table and the
     known family list. A fine-tune, distillation or merge published under an unrelated name,
     with no known family in its id, passes unless the operator declares its base family. The
@@ -122,7 +131,7 @@ discrepant ones, up to 2 per stratum are drawn. A stratum's floor is therefore
 `max(min(size, 3), discrepant drawn + ambiguous drawn)`.
 
 **Determinism:** within each stratum, items are sorted by `response_id` and shuffled with
-`random.Random("ladder-review-7/sample/<stratum>")`. The sample does not depend on input
+`random.Random("ladder-review-8/sample/<stratum>")`. The sample does not depend on input
 order. Tests check that a shuffled input gives the same sample and packets, that every
 stratum gets at least `min(size, 3)` items and an overlap item, and that correct,
 incorrect, ambiguous and discrepant cases are present.
@@ -223,7 +232,7 @@ freeze record and its own window.
 - **Cells:** the 19 variants at 32K, depth 50, `en`: 570 waves, about 1.57 h (2.35 h
   pessimistic) with the LS-03 estimate.
 - **Seeds:** at least 30 distinct seeds per cell, from `<protocol>/certification`
-  (`ladder-9/certification` today). A test checks that they are disjoint from the pilot
+  (`ladder-10/certification` today). A test checks that they are disjoint from the pilot
   and evaluation seeds and absent from the freeze record.
 - **Intervals:**
   - Wilson 95% interval per cell for `correct`, `grounded` and, in `_gap`, correct abstention.
