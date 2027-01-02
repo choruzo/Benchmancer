@@ -18,7 +18,7 @@ from benchmancer import longcases as lc
 from tests.test_longcases import Codec, fixtures
 
 ROOT = Path(__file__).resolve().parents[1]
-FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v5-snapshot.json"
+FIXTURE = Path(__file__).with_name("fixtures") / "ladder-v6-snapshot.json"
 SEEDS = range(60)
 DEPTHS = (5, 50, 95)
 
@@ -112,31 +112,35 @@ def solve(task, counterfactual=False):
         logs = {m[1]: (r, m[2]) for r, m in find(rows, rf"^{t} / CI log / build (r\d+) / (.*)$")}
         old, new = sorted(logs, key=lambda b: int(b[1:]))
         state = {b: re.search(rf"{test}: (.*?)(?: / test-|$)", logs[b][1])[1] for b in logs}
-        passed_before = bool(re.match(r"(PASSED|ok \(|passed in )", state[old]))
+        passed_before = bool(re.match(r"(PASSED \(|ok \(|passed: )", state[old]))
         hyps = find(rows, rf"^{t} / [\w ]+ hypothesis / (.*)$")
         evidence = [logs[old][0], logs[new][0]]
-        (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return value\.lower\(\)")
-        # One hypothesis blames the header commit, the other says the test already failed.
-        blames = [r for r, m in hyps if cm[1] in m[1]]
+        want, got = re.fullmatch(r"(?:FAILED \(|ERROR \(|broken: )expected '(.*)', got '(.*?)'\)?", state[new]).groups()
+        # The symptom names the change: lowercased values or dashes replaced.
+        assert got in (want.lower(), want.replace("-", "_")) and got != want
+        change = r"value\.lower\(\)" if got == want.lower() else r"value\.replace\("
+        (diff, cm), = find(rows, rf"^{t} / commit (\w+) in {old}\.\.{new} / [\s\S]*\n\+ return {change}")
+        # One hypothesis says the test already failed, the other blames a commit (either header
+        # change); a blame holds only for a regression and only if it names the culprit.
+        (pre, _), = [(r, m) for r, m in hyps if re.search(r"already fail|predates", m[1])]
+        (blame, bm), = [(r, m) for r, m in hyps if r != pre]
         if not passed_before:
-            bad = blames
-            good = [r for r, _ in hyps if r not in bad]
+            good, bad = [pre], [blame]
             return dict(decision="PREEXISTING", commit="NONE", evidence=refs(*evidence), accepted=refs(*good),
                         rejected=refs(*bad),
                         explanation=f"{test} already failed in {old} (REF {logs[old][0]}) before any commit of the "
                                     f"range, as it does in {new} (REF {logs[new][0]}), so REF {good[0]} holds and "
                                     f"REF {bad[0]} is contradicted. Check: rerun {test} on {old}.")
-        want, got = re.fullmatch(r"(?:FAILED \(|ERROR \(|broken: )expected '(.*)', got '(.*?)'\)?", state[new]).groups()
-        assert got == want.lower()
-        (doc, _), = find(rows, r"^docs / headers manual / .*preserve the case")
-        good = blames
+        (doc, _), = find(rows, r"^docs / headers manual / header values must keep their case")
+        good = [blame] if re.search(rf"\b{cm[1]}\b", bm[1]) else []
         bad = [r for r, _ in hyps if r not in good]
         return dict(decision="REGRESSION", commit=cm[1], evidence=refs(*evidence, diff, doc), accepted=refs(*good),
                     rejected=refs(*bad),
-                    explanation=f"Commit {cm[1]} (REF {diff}) lowercases header values, which the manual forbids "
-                                f"(REF {doc}). {test} passed in {old} (REF {logs[old][0]}) and fails with a case "
-                                f"mismatch in {new} (REF {logs[new][0]}). REF {good[0]} matches this; REF {bad[0]} "
-                                f"blames a change that cannot alter case. Check: revert {cm[1]} and rerun {test}.")
+                    explanation=f"Commit {cm[1]} (REF {diff}) changes header values, which the manual forbids "
+                                f"(REF {doc}). {test} passed in {old} (REF {logs[old][0]}) and fails with that "
+                                f"change in {new} (REF {logs[new][0]}). "
+                                + (f"REF {good[0]} matches this; " if good else "No hypothesis names this commit; ")
+                                + f"REF {', REF '.join(bad)} do not hold. Check: revert {cm[1]} and rerun {test}.")
     if base == "consolidate":
         build = re.search(r"build-[0-9a-f]{6}", question)[0]
         reports = find(rows, rf"^{t} / ([\w ]+) specialist report / {build} / (?:p95_ms=(\d+) / )?verdict=(PASS|FAIL)$")
@@ -168,7 +172,7 @@ def solve(task, counterfactual=False):
         (news, nm), = find(rows, rf"^{t} / session turn 3 / infrastructure specialist / (.*)$")
         # A reader of the paired wordings: the negation decides, not the vocabulary.
         leaves = re.search(r"is decommissioned today|was not postponed|was not kept in service|"
-                           r"was removed from the cluster|did not get a reprieve|went ahead", nm[1])
+                           r"was removed from the cluster|did not get a reprieve|did go ahead", nm[1])
         stays = re.search(r"is not decommissioned today|was postponed|was kept in service|"
                           r"was not removed from the cluster|did get a reprieve|did not go ahead", nm[1])
         assert dm[3] in nm[1] and bool(leaves) != bool(stays)
@@ -580,11 +584,12 @@ class ReviewTests(unittest.TestCase):
 
     def test_shallow_solvers_fail(self):
         # The generic battery is tests/test_ladder_shallow.py. These two rules must fail outright.
-        n, fails = 120, Counter()
+        n, fails, both_false = 120, Counter(), 0
         for seed in range(n):
             w = L.world(L.Task("regression", seed, 50))
             hyps = [r for r, t in parse(w.records) if " hypothesis / " in t]
             fails["always_reject_hypotheses"] += refs(*hyps) != w.expected["rejected"]
+            both_false += not w.expected["accepted"]
             for family in ("impact", "impact_plain"):
                 w = L.world(L.Task(family, seed, 50))
                 t = w.prefix.split("\n")[0]
@@ -594,7 +599,10 @@ class ReviewTests(unittest.TestCase):
                     rf"{t} / component (\S+) / runtime deps: ([^/]+?)(?: / .*)?$", text)]
                     if m and m[2] != "none" and m[1] != target and not re.search(r"/ (dev-only|removed) deps", text)]
                 fails["impact_no_traversal"] += ",".join(sorted(hit)) != w.expected["affected"]
-        self.assertEqual(fails["always_reject_hypotheses"], n)
+        # ladder-6: a blame hypothesis may name the wrong commit, so both hypotheses are false in
+        # some regressions. Rejecting everything is right exactly there, and nowhere else.
+        self.assertEqual(fails["always_reject_hypotheses"], n - both_false)
+        self.assertLess(both_false, n * 0.35)
         self.assertEqual(fails["impact_no_traversal"], 2 * n)
 
     def test_none_in_a_ref_list_is_format_not_unsupported(self):

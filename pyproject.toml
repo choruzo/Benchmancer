@@ -15,4 +15,4 @@ license-files = ["THIRD_PARTY_NOTICES.md"]
 packages = ["benchmancer"]
 
 [tool.setuptools.package-data]
-benchmancer = ["projects.json", "Dockerfile", "dashboard.html", "calibration.json", "ladder-rubric-v2.json", "ladder-rubric-v3.json", "ladder-review-v1.json", "ladder-review-v2.json", "ladder-rubric-v4.json", "ladder-rubric-v5.json", "ladder-review-v3.json", "ladder-judge-prompt-v1.txt"]
+benchmancer = ["projects.json", "Dockerfile", "dashboard.html", "calibration.json", "ladder-rubric-v2.json", "ladder-rubric-v3.json", "ladder-review-v1.json", "ladder-review-v2.json", "ladder-rubric-v4.json", "ladder-rubric-v5.json", "ladder-rubric-v6.json", "ladder-review-v3.json", "ladder-review-v4.json", "ladder-judge-prompt-v1.txt"]

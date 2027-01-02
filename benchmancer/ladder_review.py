@@ -1,7 +1,7 @@
 """LS-03 hybrid explanation review: provisional judge records, a blinded stratified human
 sample and agreement statistics. Offline only: nothing here calls a model or a server.
 
-See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v3.json, whose
+See docs/longserve-ladder-evaluation.md. The rules live in ladder-review-v4.json, whose
 SHA-256 is pinned below and in the LS-03 freeze record.
 """
 
@@ -16,9 +16,9 @@ from pathlib import Path
 
 from benchmancer import ladder as L
 
-SPEC_PATH = Path(__file__).with_name("ladder-review-v3.json")
-SPEC_ID = "ladder-review-3"
-SPEC_SHA256 = "fad116aab407d7777226b1e401f09696dcc794618b3c4a9d377a60b2bf769877"
+SPEC_PATH = Path(__file__).with_name("ladder-review-v4.json")
+SPEC_ID = "ladder-review-4"
+SPEC_SHA256 = "8b20222840ba89d0a3a03ce7f8aa0f46438b276e5ed3b1a20cce6286201499f9"
 BANDS = ("low", "mid", "high", "none")
 OUTCOMES = ("correct", "incorrect")
 EXPLAINED_FAMILIES = tuple(f for f in L.FAMILIES if L.Task(f, 1, 50).base in L.EXPLAINED)
@@ -92,6 +92,25 @@ def family(name):
     return stem
 
 
+def lineage(name):
+    """Every family a model id or family name descends from: its stem (see family), each
+    known family named after or before a lineage marker (``deepseek-r1-distill-qwen-32b`` ->
+    deepseek and qwen) and each other alphabetic token of the id that is a known family."""
+    judge = spec()["judge"]
+    known, markers = set(judge["known_families"]), judge["lineage_markers"]
+    tokens = normalise_model(name).split("-")
+    found = {family(name)}
+    for i, tok in enumerate(tokens):
+        if not tok.isalpha():
+            continue
+        if family(tok) in known or tok in known or tok in judge["family_aliases"]:
+            found.add(family(tok))
+        for j in ((i + 1,) if tok in markers["after"] else ()) + ((i - 1,) if tok in markers["before"] else ()):
+            if 0 <= j < len(tokens) and tokens[j].isalpha() and tokens[j] not in (*markers["after"], *markers["before"]):
+                found.add(family(tokens[j]))
+    return found - {""}
+
+
 def _same_model(a, b):
     ta, tb = normalise_model(a).split("-"), normalise_model(b).split("-")
     n = min(len(ta), len(tb))
@@ -111,12 +130,12 @@ def judge_problems(config, evaluated):
                     temperature=s["judge"]["temperature"], review=SPEC_ID)
     problems += [f"{k} must be {v!r}" for k, v in expected.items() if k in config and config[k] != v]
     mine_id, mine_family = config.get("model_id") or "", config.get("model_family") or ""
-    judge_stems = {family(x) for x in (mine_id, mine_family) if x} - {""}
+    judge_stems = set().union(*(lineage(x) for x in (mine_id, mine_family) if x))
     for model in evaluated or ():
         theirs_id, theirs_family = model.get("model_id") or "", model.get("model_family") or ""
         if mine_id and theirs_id and _same_model(mine_id, theirs_id):
             problems.append("judge model_id matches an evaluated model")
-        if judge_stems & ({family(x) for x in (theirs_id, theirs_family) if x} - {""}):
+        if judge_stems & set().union(*(lineage(x) for x in (theirs_id, theirs_family) if x)):
             problems.append("judge model family matches an evaluated model")
     return sorted(set(problems))
 

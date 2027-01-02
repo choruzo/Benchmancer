@@ -7,17 +7,26 @@ Interface (standard library only):
 
 - ``features(case)``: surface features a reader gets without reasoning, grouped into rule
   families (``FAMILY_OF``): lexical n-grams (ids and numbers reduced to their shape, numbers
-  also raw), record counts, source-type presence, position/order, length, negation scope,
-  cross-record co-occurrence and magnitude/rank.
-- ``candidates(case, key)``: for a copied answer (an id, a number or one REF), every token or
-  record of the same shape, each with surface features of the same rule families.
-- label learners, fitted on tuning cases and scored on reserved ones: ``stump`` (one feature,
-  one threshold), ``lexicon`` (OR of up to three features) and ``logistic`` (softmax
-  regression); value learners: ``rank_rule`` (argmax or argmin of one candidate feature, or a
-  uniform pick within one source type) and ``ranker`` (logistic regression over candidates).
-- ``audit(tuning, reserved, ...)``: every rule family and learner per answer field, as rows
-  with the reserved score, its 95% Wilson interval, the base rate and the chance level.
-- ``pair_diff(a, b)``: the records and " / "-separated fields that a counterfactual pair changes.
+  also raw), frequency (how often each token, " / " field and key=word value occurs), question
+  overlap (tokens of records that name an id of the question), record counts, source-type
+  presence, position/order (including the record a reader can single out by position,
+  ``positional``), length, negation scope, cross-record co-occurrence and magnitude/rank.
+- ``candidates(case, key, like=None)``: for a copied answer (an id, a number or one REF), every
+  token or record of the same shape, with surface features of the same rule families;
+  ``record_rows(case)`` gives the same per record, for REF lists.
+- label learners ``fit_stump`` (one feature, every threshold), ``fit_lexicon`` (OR of up to
+  three features), ``fit_logistic`` (softmax regression), ``fit_boost`` (AdaBoost over stumps)
+  and ``fit_knn`` (cosine k-nearest neighbours); value learners ``fit_rank_rule`` (argmax,
+  argmin or a uniform pick within one feature), ``fit_ranker`` (logistic) and
+  ``fit_boost_ranker``. Each returns a predictor and a description; ``stump``, ``lexicon``,
+  ``logistic``, ``rank_rule`` and ``ranker`` score it directly.
+- ``audit(tuning, reserved, ...)``: every rule family and learner per answer field (labels,
+  copied values and exact REF lists), as :class:`Row` with the reserved score, its 95% Wilson
+  interval, the base rate and the chance level. ``classify`` does a binary split (a control
+  vs its positive cases). ``full_answer`` assembles whole answers from the best predictor of
+  each field and grades them with a caller-supplied ``assess``.
+- ``pair_diff(a, b)`` and ``text_diff(a, b)``: what a counterfactual pair changes, in the
+  records and in the rendered prompt.
 
 Passing does not prove that no shortcut exists, and the limit (base rate + 15 points) is a
 control, not a test of significance. A rule over the limit is a generator bug until explained.
@@ -106,24 +115,62 @@ def _bucket(x):
 
 # --- case features ---------------------------------------------------------------------------
 
-FAMILIES = ("lexical", "record counts", "source types", "position/order", "length", "negation",
-            "co-occurrence", "magnitude")
-FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical", "n": "record counts",
-             "t": "record counts", "has": "source types", "at": "position/order", "first": "position/order",
-             "last": "position/order", "centre": "position/order", "words": "length", "wtype": "length",
+FAMILIES = ("lexical", "frequency", "question overlap", "record counts", "source types", "position/order",
+            "length", "negation", "co-occurrence", "magnitude")
+FAMILY_OF = {"u": "lexical", "b": "lexical", "q": "lexical", "raw": "lexical",
+             "c": "frequency", "seg": "frequency", "kvs": "frequency", "idf": "frequency", "qidf": "frequency",
+             "kvmax": "frequency", "kvdistinct": "frequency",
+             "qrec": "question overlap", "Q": "question overlap", "NQ": "question overlap",
+             "qpair": "question overlap",
+             "n": "record counts", "t": "record counts", "has": "source types",
+             "at": "position/order", "first": "position/order", "last": "position/order",
+             "centre": "position/order", "P": "position/order", "F": "position/order", "L": "position/order",
+             "words": "length", "wtype": "length", "fields": "length", "lines": "length",
              "neg": "negation", "negs": "negation", "share": "co-occurrence", "maxfreq": "co-occurrence",
              "agree": "co-occurrence", "distinct": "co-occurrence", "max": "magnitude", "min": "magnitude",
              "mid": "magnitude"}
+_IDS = re.compile(r"(?<![\w-])(?:[a-z]+-[0-9a-f]{6}|T-[0-9A-F]{8}|[0-9a-f]{7}|D-\d{4}|r\d{2,4})(?![\w-])")
+_WORD_VALUE = re.compile(r"\b([A-Za-z_]+)=([A-Za-z_][A-Za-z_-]*)\b")
 
 
 def family_of(name):
     return FAMILY_OF[name.split(":", 1)[0]]
 
 
+def positional(case):
+    """Index of the record a reader can single out by position alone: the first one if it sits
+    near the start, the last one if it sits near the end, else the one nearest the middle."""
+    if not case.positions:
+        return None
+    ps = case.positions
+    if ps[0] < 8:
+        return 0
+    if ps[-1] > 92:
+        return len(ps) - 1
+    return min(range(len(ps)), key=lambda i: (abs(ps[i] - 50), i))
+
+
+def question_ids(case):
+    return set(_IDS.findall(case.question))
+
+
+def _plain_values(text, qids):
+    """values(text) without identifiers of a kind the question names (every build when the
+    question names a build): matching those is the question's retrieval, not co-occurrence."""
+    kinds = {shape(x) for x in qids} - {None}
+    return {v for v in values(text) if shape(v) not in kinds}
+
+
 def features(case):
-    """Counter of surface features. Values are counts; a missing feature is 0."""
+    """Counter of surface features. Values are counts; a missing feature is 0.
+
+    Presence features (u, b, has, ...) say whether something occurs; frequency features (c, seg,
+    kvs, idf) count how often a token, a " / " field or a key=word value occurs, so a control that
+    repeats one word more often than its positive case is separable by them."""
     f = Counter()
     types = [source_type(t) for t in case.records]
+    qids = question_ids(case)
+    pi = positional(case)
     f["n"] = len(case.records)
     for i, (text, typ) in enumerate(zip(case.records, types)):
         toks = tokens(text)
@@ -131,13 +178,31 @@ def features(case):
         f[f"has:{typ}"] = 1
         f[f"at:{i}:{typ}"] = 1
         f[f"wtype:{typ}"] = max(f[f"wtype:{typ}"], _bucket(len(toks)))
+        f[f"fields:{typ}:{len(text.split(chr(10), 1)[0].split(' / '))}"] += 1
+        f[f"lines:{typ}"] += text.count("\n") + 1
         f["words"] += len(toks)
+        for a in toks:
+            f[f"c:{a}"] += 1
+        for seg in text.split("\n", 1)[0].split(" / "):
+            f["seg:" + " ".join(tokens(seg))] += 1
+        for k, v in _WORD_VALUE.findall(text):
+            f[f"kvs:{k}={v}"] += 1
         for a in set(toks):
             f[f"u:{a}"] = 1
         for a, b in set(zip(toks, toks[1:])):
             f[f"b:{a} {b}"] = 1
         for num in set(re.findall(r"(?<![\w-])\d+(?![\w-])", text)):
             f[f"raw:{num}"] = 1
+        mentions_question = bool(set(_IDS.findall(text)) & qids)
+        f["qrec"] += mentions_question
+        for a in set(toks):
+            f[f"{'Q' if mentions_question else 'NQ'}:{a}"] += 1
+            if i == pi:
+                f[f"P:{a}"] = 1
+            if i == 0:
+                f[f"F:{a}"] = 1
+            if i == len(types) - 1:
+                f[f"L:{a}"] = 1
         clauses = _CLAUSE.split(text.split(" / ")[-1])
         for j, clause in enumerate(clauses):
             if _NEGATION.search(clause):
@@ -153,14 +218,27 @@ def features(case):
         f[f"centre:{types[mid]}"] = 1
     for a in set(tokens(case.question)):
         f[f"q:{a}"] = 1
-    # Co-occurrence: record types that share a value, and how often one value repeats.
-    vals = [values(t) for t in case.records]
+    # How often identifiers repeat: the sorted mention profile and the question's ids.
+    idfreq = Counter(x for t in case.records for x in set(_IDS.findall(t)))
+    for j, v in enumerate(sorted(idfreq.values(), reverse=True)[:12]):
+        f[f"idf:{j}"] = v
+    f["qidf"] = sum(idfreq.get(x, 0) for x in qids)
+    kv = Counter(m for t in case.records for m in re.findall(r"[a-z_]+=\d+", t))
+    f["kvmax"], f["kvdistinct"] = max(kv.values(), default=0), len(kv)
+    # Co-occurrence: record types that share a value, and how often one value repeats. Values
+    # that the question names (its build, component, ticket...) are left out: records that share
+    # them are what the question asks to read, so they count as question overlap (qpair).
+    allvals = [values(t) for t in case.records]
+    vals = [_plain_values(t, qids) for t in case.records]
     freq = Counter(v for vs in vals for v in vs)
     f["maxfreq"] = max(freq.values(), default=0)
     for i in range(len(vals)):
         for j in range(i + 1, len(vals)):
+            pair = " | ".join(sorted((types[i], types[j])))
             if vals[i] & vals[j]:
-                f["share:" + " | ".join(sorted((types[i], types[j])))] += 1
+                f["share:" + pair] += 1
+            if allvals[i] & allvals[j] & qids:
+                f["qpair:" + pair] += 1
     # Magnitude and agreement per key=value field.
     by_key = defaultdict(list)
     for text, typ in zip(case.records, types):
@@ -178,39 +256,68 @@ def features(case):
     return f
 
 
+_MEMO = {}
+
+
+def _memo(kind, case, *args):
+    """Per-case cache of features, record rows and candidates (keyed by object identity; the
+    case is kept alive with its entry so that the key is never reused)."""
+    key = (kind, id(case), *args)
+    if key not in _MEMO:
+        fn = dict(features=features, rows=record_rows, candidates=candidates)[kind]
+        _MEMO[key] = (case, fn(case, *args))
+    return _MEMO[key][1]
+
+
+def clear_cache():
+    _MEMO.clear()
+
+
 # --- label learners --------------------------------------------------------------------------
+# Each fit_* returns (predict, description); predict maps a feature Counter to a label.
 
 def _majority(labels):
     return Counter(labels).most_common(1)[0][0]
 
 
-def stump(train, test, allowed=None):
-    """Best single threshold rule x[f] >= th on the tuning cases. Returns (score, description)."""
+def _score(predict, test):
+    return sum(predict(x) == y for x, y in test) / len(test)
+
+
+def fit_stump(train, allowed=None):
+    """Best single threshold rule x[f] >= th on the tuning cases, over every threshold."""
     labels = [y for _, y in train]
-    default = _majority(labels)
-    names = {k for x, _ in train for k in x if allowed is None or allowed(k)}
-    best = (sum(y == default for y in labels) / len(labels), None, 0, default, default)
-    for name in sorted(names):
+    n, total, default = len(train), Counter(labels), _majority(labels)
+    best = (total[default] / n, None, 0, default, default)
+    for name in sorted({k for x, _ in train for k in x if allowed is None or allowed(k)}):
         column = sorted(((x.get(name, 0), y) for x, y in train), key=lambda p: p[0])
-        thresholds = sorted({v for v, _ in column})[1:]
-        for th in thresholds[:16]:
-            hi = Counter(y for v, y in column if v >= th)
-            lo = Counter(y for v, y in column if v < th)
-            a, b = hi.most_common(1)[0], (lo.most_common(1)[0] if lo else (default, 0))
-            acc = (a[1] + b[1]) / len(column)
-            if acc > best[0] + 1e-12:
-                best = (acc, name, th, a[0], b[0])
+        below, i = Counter(), 0
+        while i < n:
+            v = column[i][0]
+            if i:
+                above = total - below
+                a, b = above.most_common(1)[0], below.most_common(1)[0]
+                if (a[1] + b[1]) / n > best[0] + 1e-12:
+                    best = ((a[1] + b[1]) / n, name, v, a[0], b[0])
+            while i < n and column[i][0] == v:
+                below[column[i][1]] += 1
+                i += 1
     _, name, th, above, below = best
     if name is None:
-        return sum(y == default for _, y in test) / len(test), f"always {default}"
-    hits = sum((above if x.get(name, 0) >= th else below) == y for x, y in test)
-    return hits / len(test), f"{name} >= {th} -> {above}, else {below}"
+        return (lambda x: default), f"always {default}"
+    return (lambda x: above if x.get(name, 0) >= th else below), f"{name} >= {th} -> {above}, else {below}"
 
 
-def lexicon(train, test, allowed=None, size=3):
+def stump(train, test, allowed=None):
+    predict, desc = fit_stump(train, allowed)
+    return _score(predict, test), desc
+
+
+def fit_lexicon(train, allowed=None, size=3):
     """Best OR of up to ``size`` present features for one label (greedy on the tuning cases)."""
     labels = Counter(y for _, y in train)
-    sets = [({k for k, v in x.items() if v and (allowed is None or allowed(k))}, y) for x, y in train]
+    keep = (lambda k: allowed is None or allowed(k))
+    sets = [({k for k, v in x.items() if v and keep(k)}, y) for x, y in train]
     df = Counter(k for s, _ in sets for k in s)
     vocab = sorted(k for k, c in df.items() if 0.03 < c / len(train) < 0.97)
 
@@ -236,23 +343,27 @@ def lexicon(train, test, allowed=None, size=3):
         a = acc(rule(label, lex))
         if a > best_acc:
             best, best_acc, desc = rule(label, lex), a, f"{label} iff any of {sorted(lex)}"
-    test_sets = [({k for k, v in x.items() if v and (allowed is None or allowed(k))}, y) for x, y in test]
-    return sum(best(s) == y for s, y in test_sets) / len(test_sets), desc
+    return (lambda x: best({k for k, v in x.items() if v and keep(k)})), desc
 
 
-def _vectorise(rows, index, allowed):
+def lexicon(train, test, allowed=None, size=3):
+    predict, desc = fit_lexicon(train, allowed, size)
+    return _score(predict, test), desc
+
+
+def _vectorise(rows, index):
     return [[(index[k], math.log1p(v)) for k, v in x.items() if v and k in index] for x in rows]
 
 
-def logistic(train, test, allowed=None, epochs=12, rate=0.2, l2=1e-3, seed=0):
-    """Softmax regression on log(1 + count) features. Returns (score, description)."""
+def fit_logistic(train, allowed=None, epochs=12, rate=0.2, l2=1e-3, seed=0):
+    """Softmax regression on log(1 + count) features."""
     labels = sorted({y for _, y in train})
     df = Counter(k for x, _ in train for k, v in x.items() if v and (allowed is None or allowed(k)))
     index = {k: i for i, k in enumerate(sorted(k for k, c in df.items() if 2 <= c <= len(train) - 2))}
     if len(labels) < 2 or not index:
         default = _majority([y for _, y in train])
-        return sum(y == default for _, y in test) / len(test), "constant"
-    xs, ys = _vectorise([x for x, _ in train], index, allowed), [labels.index(y) for _, y in train]
+        return (lambda x: default), "constant"
+    xs, ys = _vectorise([x for x, _ in train], index), [labels.index(y) for _, y in train]
     w = [[0.0] * (len(index) + 1) for _ in labels]
     order, rng = list(range(len(xs))), random.Random(seed)
 
@@ -272,9 +383,104 @@ def logistic(train, test, allowed=None, epochs=12, rate=0.2, l2=1e-3, seed=0):
                 for i, v in xs[n]:
                     row[i] -= lr * (g * v + l2 * row[i])
                 row[-1] -= lr * g
-    tx = _vectorise([x for x, _ in test], index, allowed)
-    hits = sum(labels[max(range(len(labels)), key=lambda c: scores(x)[c])] == y for x, (_, y) in zip(tx, test))
-    return hits / len(test), f"{len(index)} features"
+
+    def predict(x):
+        s = scores(_vectorise([x], index)[0])
+        return labels[max(range(len(labels)), key=lambda c: s[c])]
+    return predict, f"{len(index)} features"
+
+
+def logistic(train, test, allowed=None, epochs=12, rate=0.2, l2=1e-3, seed=0):
+    predict, desc = fit_logistic(train, allowed, epochs, rate, l2, seed)
+    return _score(predict, test), desc
+
+
+def _columns(xs, max_thresholds=5):
+    """Binary columns x[f] >= th (up to ``max_thresholds`` per feature), as index lists."""
+    n = len(xs)
+    cols = []
+    for k in sorted({k for x in xs for k in x}):
+        column = [x.get(k, 0) for x in xs]
+        vals = sorted(set(column))
+        if len(vals) < 2:
+            continue
+        step = max(1, len(vals) // max_thresholds)
+        for th in vals[1::step][:max_thresholds]:
+            idx = [i for i, v in enumerate(column) if v >= th]
+            if 3 <= len(idx) <= n - 3:
+                cols.append((k, th, idx))
+    return cols
+
+
+def _boost(cols, ys, rounds=60):
+    """AdaBoost with decision stumps on binary columns; ys in {+1, -1}. Returns [(k, th, sign, alpha)]."""
+    n = len(ys)
+    w = [1 / n] * n
+    model = []
+    for _ in range(rounds):
+        wpos = sum(wi for wi, y in zip(w, ys) if y > 0)
+        best = None
+        for k, th, idx in cols:
+            err = wpos - sum(w[i] * ys[i] for i in idx)     # predict +1 inside the column
+            for sign, e in ((1, err), (-1, 1 - err)):
+                if best is None or e < best[0] - 1e-12:
+                    best = (e, k, th, sign, idx)
+        if best is None:
+            break
+        e, k, th, sign, idx = best
+        e = min(max(e, 1e-9), 1 - 1e-9)
+        if e >= 0.5:
+            break
+        alpha = 0.5 * math.log((1 - e) / e)
+        model.append((k, th, sign, alpha))
+        inside = set(idx)
+        w = [wi * math.exp(-alpha * ys[i] * sign * (1 if i in inside else -1)) for i, wi in enumerate(w)]
+        z = sum(w)
+        w = [wi / z for wi in w]
+    return model
+
+
+def _boost_score(model, x):
+    return sum(a * s * (1 if x.get(k, 0) >= th else -1) for k, th, s, a in model)
+
+
+def fit_boost(train, rounds=60):
+    """One-vs-rest AdaBoost over decision stumps on every feature (ported from the ladder-5 review)."""
+    labels = sorted({y for _, y in train})
+    if len(labels) < 2:
+        return (lambda x: labels[0]), "constant"
+    xs = [x for x, _ in train]
+    models = []
+    for label in (labels[1:] if len(labels) == 2 else labels):
+        ys = [1 if y == label else -1 for _, y in train]
+        models.append((label, _boost(_select(_columns(xs), ys), ys, rounds)))
+    if len(labels) == 2:
+        (label, m), = models
+        return (lambda x: label if _boost_score(m, x) > 0 else labels[0]), f"{len(m)} rounds"
+    return (lambda x: max(models, key=lambda lm: _boost_score(lm[1], x))[0]), f"{rounds} rounds x {len(labels)}"
+
+
+def fit_knn(train, k=7):
+    """k nearest neighbours by cosine similarity of log(1 + count) features (ported from the
+    ladder-5 review)."""
+    df = Counter(f for x, _ in train for f, v in x.items() if v)
+    keep = {f for f, c in df.items() if 2 <= c <= len(train) - 2}
+
+    def vec(x):
+        v = {f: math.log1p(c) for f, c in x.items() if c and f in keep}
+        norm = math.sqrt(sum(a * a for a in v.values())) or 1.0
+        return {f: a / norm for f, a in v.items()}
+
+    rows = [(vec(x), y) for x, y in train]
+
+    def predict(x):
+        v = vec(x)
+        sims = sorted(((sum(a * r.get(f, 0.0) for f, a in v.items()), -i, y) for i, (r, y) in enumerate(rows)),
+                      reverse=True)[:k]
+        votes = Counter(y for _, _, y in sims)
+        top = max(votes.values())
+        return next(y for _, _, y in sims if votes[y] == top)
+    return predict, f"k={k}, {len(keep)} features"
 
 
 # --- copied values ---------------------------------------------------------------------------
@@ -292,18 +498,66 @@ def _pattern(value, text):
     return None, None
 
 
-def candidates(case, key):
+def _record_extra(case, i, pi, qids, qtok, n):
+    text = case.records[i]
+    f = {"qshare": len(set(tokens(text)) & qtok), "qid": len(set(_IDS.findall(text)) & qids),
+         "fields": len(text.split(" / ")), "lines": text.count("\n") + 1}
+    if pi is not None:
+        f["inpos"] = int(i == pi)
+        f["adjpos"] = abs(i - pi) / max(n - 1, 1)
+    for tok in set(tokens(text)):
+        f[f"tok:{tok}"] = 1
+    return f
+
+
+def record_rows(case):
+    """Per-record surface features for REF-list fields: (ref, features) in prompt order."""
+    types = [source_type(t) for t in case.records]
+    n = len(case.records)
+    pi, qids, qtok = positional(case), question_ids(case), set(tokens(case.question))
+    vals = [_plain_values(t, qids) for t in case.records]
+    neg = [bool(_NEGATION.search(t.split(" / ")[-1])) for t in case.records]
+    out = []
+    for i, ref in enumerate(case.refs):
+        f = {"first": i / max(n - 1, 1), "ref": _rank(int(ref), [int(r) for r in case.refs]),
+             "words": len(tokens(case.records[i])), "neg": int(neg[i]), f"type:{types[i]}": 1,
+             "shares": sum(bool(vals[i] & vals[j]) for j in range(n) if j != i)}
+        if case.positions:
+            f["pos"] = case.positions[i] / 100
+            f["centre"] = -abs(case.positions[i] - 50) / 50
+        f.update(_record_extra(case, i, pi, qids, qtok, n))
+        out.append((ref, f))
+    return out
+
+
+def candidate_pattern(case, key):
+    """The candidate pattern of a copied answer, read from one (tuning) case: (kind, pattern,
+    numeric key), or None. See candidates(..., like=...)."""
+    value, kind = case.expected[key], case.kinds[key]
+    if kind == "refs":
+        return ("refs", None, None) if value and "," not in value else None
+    if kind != "fact" or value in ("UNKNOWN", "NONE"):
+        return None
+    pattern, numkey = _pattern(value, "\n".join(case.records))
+    return ("fact", pattern, numkey) if pattern else None
+
+
+def candidates(case, key, like=None):
     """[(candidate, is_expected, features)] for a copied answer, or None if the field is not one.
 
     A copied answer is an id or number stated in the records (fact), or a single REF (refs).
-    Positions are observable (where the record sits in the context); the requested depth is not."""
+    Positions are observable (where the record sits in the context); the requested depth is not.
+    With ``like`` (a candidate_pattern of a tuning case), the pattern comes from it and never
+    from this case's answer, so a predictor can use the list."""
     value, kind = case.expected[key], case.kinds[key]
     types = [source_type(t) for t in case.records]
     n = len(case.records)
-    vals = [values(t) for t in case.records]
+    pi, qids, qtok = positional(case), question_ids(case), set(tokens(case.question))
+    vals = [_plain_values(t, qids) for t in case.records]
     neg = [bool(_NEGATION.search(t.split(" / ")[-1])) for t in case.records]
     words = [len(tokens(t)) for t in case.records]
-    if kind == "refs" and value and "," not in value and case.refs:
+    if case.refs and ((like is None and kind == "refs" and value and "," not in value)
+                      or (like is not None and like[0] == "refs")):
         items = []
         nums = {}
         for i, text in enumerate(case.records):
@@ -320,12 +574,15 @@ def candidates(case, key):
                 mine = [v for j, v in items_k if j == i]
                 if mine and len(items_k) > 1:
                     f[f"mag:{k}"] = _rank(mine[0], [v for _, v in items_k])
+            f.update(_record_extra(case, i, pi, qids, qtok, n))
             items.append((ref, ref == value, f))
         return items
-    if kind != "fact" or value in ("UNKNOWN", "NONE"):
+    if like is None and (kind != "fact" or value in ("UNKNOWN", "NONE")):
+        return None
+    if like is not None and like[0] != "fact":
         return None
     text = "\n".join(case.records)
-    pattern, numkey = _pattern(value, text)
+    pattern, numkey = _pattern(value, text) if like is None else like[1:]
     if pattern is None:
         return None
     mentions = defaultdict(list)       # candidate -> record indices, in prompt order
@@ -335,7 +592,7 @@ def candidates(case, key):
             if re.search(rf"(?<![\w-]){re.escape(c)}(?![\w-])", case.question):
                 continue
             mentions[c].append(i)
-    if value not in mentions or len(mentions) < 2:
+    if (like is None and value not in mentions) or len(mentions) < (2 if like is None else 1):
         return None
     freq = {c: len(ix) for c, ix in mentions.items()}
     out = []
@@ -355,53 +612,97 @@ def candidates(case, key):
             f["centre"] = -min(abs(case.positions[i] - 50) for i in ix) / 50
         if numkey:
             f["mag"] = _rank(int(c), [int(o) for o in mentions])
+        if pi is not None:
+            f["inpos"] = int(pi in ix)
+            f["adjpos"] = min(abs(i - pi) for i in ix) / max(n - 1, 1)
+        f["qshare"] = max(len(set(tokens(case.records[i])) & qtok) for i in ix)
+        f["qid"] = max(len(set(_IDS.findall(case.records[i])) & qids) for i in ix)
+        f["fields"] = max(len(case.records[i].split(" / ")) for i in ix)
+        f["lines"] = max(case.records[i].count("\n") + 1 for i in ix)
         for i in ix:
             f[f"type:{types[i]}"] = 1
+            for tok in set(tokens(case.records[i])):
+                f[f"tok:{tok}"] = 1
         out.append((c, c == value, f))
+    # Odd one out: a feature value no other candidate has.
+    for name in ("freq", "ntypes", "ref", "qshare", "fields", "words", "lines"):
+        counts = Counter(f.get(name) for _, _, f in out)
+        for _, _, f in out:
+            f[f"unique:{name}"] = int(counts[f.get(name)] == 1)
     return out
 
 
-VALUE_FAMILY = {"mag": "magnitude", "freq": "co-occurrence", "freqrank": "co-occurrence", "cooc": "co-occurrence",
+VALUE_FAMILY = {"mag": "magnitude", "freq": "frequency", "freqrank": "frequency", "cooc": "co-occurrence",
                 "shares": "co-occurrence", "first": "position/order", "last": "position/order",
-                "ref": "position/order", "pos": "position/order", "centre": "position/order", "words": "length", "neg": "negation",
-                "ntypes": "source types", "type": "source types"}
+                "ref": "position/order", "pos": "position/order", "centre": "position/order",
+                "inpos": "position/order", "adjpos": "position/order", "words": "length", "fields": "length",
+                "lines": "length", "neg": "negation", "ntypes": "source types", "type": "source types",
+                "qshare": "question overlap", "qid": "question overlap", "tok": "lexical", "unique": "co-occurrence"}
 
 
 def value_family(name):
     return VALUE_FAMILY[name.split(":", 1)[0]]
 
 
-def _pick(cands, key, sign):
-    """Expected accuracy of picking the candidate with the extreme ``key`` (ties uniformly)."""
-    scored = [(sign * f.get(key, 0), ok) for _, ok, f in cands]
-    top = max(s for s, _ in scored)
-    tied = [ok for s, ok in scored if s == top]
-    return sum(tied) / len(tied)
+QUESTION = "question overlap"
 
 
-def _within(cands, key):
-    """Expected accuracy of a uniform pick among candidates that have feature ``key``."""
-    inside = [ok for _, ok, f in cands if f.get(key)]
-    return sum(inside) / len(inside) if inside else 1 / len(cands)
+def no_question(f):
+    """Case features without the question-overlap family."""
+    return {k: v for k, v in f.items() if FAMILY_OF[k.split(":", 1)[0]] != QUESTION}
 
 
-def rank_rule(train, test, allowed=None):
-    """Best argmax/argmin/within-type rule on the tuning cases, scored on the reserved ones."""
+def no_question_value(f):
+    """Candidate or record features without the question-overlap family."""
+    return {k: v for k, v in f.items() if value_family(k) != QUESTION}
+
+
+def _strip_cands(cands, question):
+    return cands if question or cands is None else [(c, ok, no_question_value(f)) for c, ok, f in cands]
+
+
+def _top(scored):
+    """Candidates tied at the top score: [(value, is_expected)]. ``scored``: [(score, value, ok)]."""
+    top = max(v for v, _, _ in scored)
+    return [(c, ok) for v, c, ok in scored if abs(v - top) < 1e-12]
+
+
+def _expected(tied):
+    return sum(ok for _, ok in tied) / len(tied)
+
+
+def _choose(tied):
+    """A deterministic pick among tied candidates that does not depend on which one is right."""
+    return min(tied, key=lambda t: str(t[0]))[0]
+
+
+def fit_rank_rule(train, allowed=None):
+    """Best argmax/argmin/within-type rule on the tuning candidate lists. Returns (top, desc):
+    top(cands) gives the tied candidates the rule picks."""
     names = sorted({k for cands in train for _, _, f in cands for k in f if allowed is None or allowed(k)})
     rules = []
     for k in names:
-        if k.startswith("type:"):
-            rules.append((f"uniform within {k}", lambda c, k=k: _within(c, k)))
-        else:
-            rules += [(f"argmax {k}", lambda c, k=k: _pick(c, k, 1)), (f"argmin {k}", lambda c, k=k: _pick(c, k, -1))]
+        if k.startswith(("type:", "tok:", "unique:")) or k in ("inpos",):
+            rules.append((f"uniform within {k}", lambda c, k=k: _top([(float(bool(f.get(k))), v, ok)
+                                                                        for v, ok, f in c])))
+        if not k.startswith(("type:", "tok:")):
+            rules += [(f"argmax {k}", lambda c, k=k: _top([(f.get(k, 0), v, ok) for v, ok, f in c])),
+                      (f"argmin {k}", lambda c, k=k: _top([(-f.get(k, 0), v, ok) for v, ok, f in c]))]
     if not rules:
         return None, ""
-    name, fn = max(rules, key=lambda r: (sum(r[1](c) for c in train), r[0]))
-    return sum(fn(c) for c in test) / len(test), name
+    name, fn = max(rules, key=lambda r: (sum(_expected(r[1](c)) for c in train), r[0]))
+    return fn, name
 
 
-def ranker(train, test, epochs=20, rate=0.2, l2=1e-3, seed=0):
-    """Logistic regression over candidate features; picks the best-scored candidate."""
+def rank_rule(train, test, allowed=None):
+    fn, name = fit_rank_rule(train, allowed)
+    if fn is None:
+        return None, ""
+    return sum(_expected(fn(c)) for c in test) / len(test), name
+
+
+def fit_ranker(train, epochs=20, rate=0.2, l2=1e-3, seed=0):
+    """Logistic regression over candidate features; top(cands) gives the best-scored ones."""
     names = sorted({k for cands in train for _, _, f in cands for k in f})
     index = {k: i for i, k in enumerate(names)}
     w = [0.0] * (len(names) + 1)
@@ -421,13 +722,57 @@ def ranker(train, test, epochs=20, rate=0.2, l2=1e-3, seed=0):
             for i, v in x:
                 w[i] -= lr * (g * v + l2 * w[i])
             w[-1] -= lr * g
-    hits = 0.0
-    for cands in test:
-        s = [(score([(index[k], v) for k, v in f.items() if k in index]), ok) for _, ok, f in cands]
-        top = max(v for v, _ in s)
-        tied = [ok for v, ok in s if abs(v - top) < 1e-12]
-        hits += sum(tied) / len(tied)
-    return hits / len(test), f"{len(names)} features"
+
+    def top(cands):
+        return _top([(score([(index[k], v) for k, v in f.items() if k in index]), c, ok) for c, ok, f in cands])
+    return top, f"{len(names)} features"
+
+
+def ranker(train, test, epochs=20, rate=0.2, l2=1e-3, seed=0):
+    top, desc = fit_ranker(train, epochs, rate, l2, seed)
+    return sum(_expected(top(c)) for c in test) / len(test), desc
+
+
+def fit_boost_ranker(train, rounds=40):
+    """AdaBoost over candidate features (is this candidate the answer?); top picks the best."""
+    xs = [f for cands in train for _, _, f in cands]
+    ys = [1 if ok else -1 for cands in train for _, ok, _ in cands]
+    model = _boost(_select(_columns(xs), ys), ys, rounds)
+
+    def top(cands):
+        return _top([(_boost_score(model, f), c, ok) for c, ok, f in cands])
+    return top, f"{len(model)} rounds"
+
+
+def _select(cols, ys, top=400):
+    if len(cols) <= top:
+        return cols
+    half = 0.5 * sum(ys)
+    return sorted(cols, key=lambda c: (-abs(sum(ys[i] for i in c[2]) - half), c[0], c[1]))[:top]
+
+
+# --- REF lists -------------------------------------------------------------------------------
+
+def _record_feats(case, question):
+    return [(ref, f if question else no_question_value(f)) for ref, f in _memo("rows", case)]
+
+
+def _list_predictor(tuning, key, learner, question=False):
+    """Fit a per-record learner on the tuning cases (is this record's REF in the list?)."""
+    rows = [(f, ref in set(c.expected[key].split(","))) for c in tuning for ref, f in _record_feats(c, question)]
+    if learner == "stump":
+        predict, desc = fit_stump(rows)
+    elif learner == "boost":
+        predict, desc = fit_boost(rows, rounds=40)
+    else:
+        predict, desc = fit_logistic(rows, epochs=8)
+
+    def fn(case):
+        return ",".join(sorted((ref for ref, f in _record_feats(case, question) if predict(f)), key=int))
+    return fn, desc
+
+
+LIST_LEARNERS = ("stump", "logistic")
 
 
 # --- reporting -------------------------------------------------------------------------------
@@ -462,8 +807,76 @@ class Row:
     def over(self):
         return self.score > self.base + LIMIT
 
+    def over_by(self, margin):
+        return self.score > self.base + margin
 
-def _label_rows(group, key, train, test):
+
+def _neighbours(train_x, test_x, k=7):
+    """Indices of the k most similar tuning cases (cosine of log counts) for each reserved case."""
+    df = Counter(f for x in train_x for f, v in x.items() if v)
+    keep = {f for f, c in df.items() if 2 <= c <= len(train_x) - 2}
+
+    def vec(x):
+        v = {f: math.log1p(c) for f, c in x.items() if c and f in keep}
+        norm = math.sqrt(sum(a * a for a in v.values())) or 1.0
+        return {f: a / norm for f, a in v.items()}
+
+    rows = [vec(x) for x in train_x]
+    out = []
+    for x in test_x:
+        v = vec(x)
+        sims = sorted(((sum(a * r.get(f, 0.0) for f, a in v.items()), -i) for i, r in enumerate(rows)), reverse=True)
+        out.append([-i for _, i in sims[:k]])
+    return out
+
+
+def _vote(ys):
+    votes = Counter(ys)
+    top = max(votes.values())
+    return next(y for y in ys if votes[y] == top)
+
+
+class _Cache:
+    """Per-group features, binary columns and neighbours, shared by every field."""
+
+    def __init__(self, tuning, reserved):
+        self.atrain = [_memo("features", c) for c in tuning]
+        self.atest = [_memo("features", c) for c in reserved]
+        # Learned baselines never see question overlap (see QUESTION rows in _label_rows).
+        self.ftrain, self.ftest = [no_question(f) for f in self.atrain], [no_question(f) for f in self.atest]
+        self._cols = self._nbrs = None
+
+    @property
+    def cols(self):
+        if self._cols is None:
+            self._cols = _columns(self.ftrain)
+        return self._cols
+
+    @property
+    def nbrs(self):
+        if self._nbrs is None:
+            self._nbrs = _neighbours(self.ftrain, self.ftest)
+        return self._nbrs
+
+
+def _boost_labels(cols, train_y, rounds=60):
+    labels = sorted(set(train_y))
+    if len(labels) < 2:
+        return lambda x: labels[0]
+    models = []
+    for label in (labels[1:] if len(labels) == 2 else labels):
+        ys = [1 if y == label else -1 for y in train_y]
+        models.append((label, _boost(_select(cols, ys), ys, rounds)))
+    if len(labels) == 2:
+        (label, m), = models
+        return lambda x: label if _boost_score(m, x) > 0 else labels[0]
+    return lambda x: max(models, key=lambda lm: _boost_score(lm[1], x))[0]
+
+
+def _label_rows(group, key, train, test, cache=None):
+    """``train``/``test``: (all features, label). Per-family rows use one family each; learned
+    rows use every family except question overlap, which has its own rows: a reader that
+    matches the question's ids to the records does the intended retrieval of every family."""
     base = Counter(y for _, y in test).most_common(1)[0][1] / len(test)
     chance = 1 / len({y for _, y in train + test})
     out = []
@@ -471,12 +884,25 @@ def _label_rows(group, key, train, test):
         allowed = (lambda k, fam=fam: family_of(k) == fam)
         score, detail = stump(train, test, allowed)
         out.append(Row(group, key, f"{fam}: stump", score, base, chance, len(test), detail))
+    score, detail = logistic(train, test)
+    out.append(Row(group, key, f"{QUESTION}: logistic regression, all features with question overlap",
+                   score, base, chance, len(test), detail))
+    train = [(no_question(x), y) for x, y in train]
+    test = [(no_question(x), y) for x, y in test]
     score, detail = lexicon(train, test, lambda k: family_of(k) == "lexical")
     out.append(Row(group, key, "lexical: OR-lexicon <= 3", score, base, chance, len(test), detail))
     score, detail = stump(train, test)
     out.append(Row(group, key, "learned: best stump, all features", score, base, chance, len(test), detail))
     score, detail = logistic(train, test)
     out.append(Row(group, key, "learned: logistic regression, all features", score, base, chance, len(test), detail))
+    cols = cache.cols if cache else _columns([x for x, _ in train])
+    predict = _boost_labels(cols, [y for _, y in train])
+    out.append(Row(group, key, "learned: boosted stumps, all features", _score(predict, test), base, chance,
+                   len(test), "60 rounds"))
+    nbrs = cache.nbrs if cache else _neighbours([x for x, _ in train], [x for x, _ in test])
+    ys = [y for _, y in train]
+    knn = sum(_vote([ys[i] for i in nb]) == y for nb, (_, y) in zip(nbrs, test)) / len(test)
+    out.append(Row(group, key, "learned: kNN (k=7), all features", knn, base, chance, len(test), "cosine"))
     return out
 
 
@@ -491,19 +917,42 @@ def _value_rows(group, key, train, test):
         if score is not None:
             out.append(Row(group, key, f"{fam}: rank rule", score, base, chance, len(test), detail))
     score, detail = ranker(train, test)
+    out.append(Row(group, key, f"{QUESTION}: logistic ranker, all features with question overlap",
+                   score, base, chance, len(test), detail))
+    train, test = [_strip_cands(c, False) for c in train], [_strip_cands(c, False) for c in test]
+    score, detail = ranker(train, test)
     out.append(Row(group, key, "learned: logistic ranker, all features", score, base, chance, len(test), detail))
+    top, detail = fit_boost_ranker(train)
+    out.append(Row(group, key, "learned: boosted ranker, all features",
+                   sum(_expected(top(c)) for c in test) / len(test), base, chance, len(test), detail))
     return out
 
 
-def audit(tuning, reserved, label_keys=None, max_labels=6):
+def _list_rows(group, key, tuning, reserved):
+    truth = [c.expected[key] for c in reserved]
+    base = Counter(truth).most_common(1)[0][1] / len(truth)
+    out = []
+    for learner in LIST_LEARNERS:
+        fn, desc = _list_predictor(tuning, key, learner)
+        score = sum(fn(c) == y for c, y in zip(reserved, truth)) / len(truth)
+        out.append(Row(group, key, f"learned: per-record {learner}, exact list", score, base, 0.0, len(truth), desc))
+    return out
+
+
+def _is_list(cases, key):
+    return cases[0].kinds.get(key) == "refs" and any("," in c.expected[key] or not c.expected[key] for c in cases)
+
+
+def audit(tuning, reserved, label_keys=None, max_labels=6, lists=True):
     """Rows for every answer field of a group of cases (all of the same family or pool).
 
     Decision fields, and computed fields with at most ``max_labels`` values, are labels;
-    fact fields and single-REF fields are copied values. ``tuning`` fits, ``reserved`` scores."""
+    fact fields and single-REF fields are copied values; other REF fields are lists, scored as
+    exact lists predicted record by record. ``tuning`` fits, ``reserved`` scores."""
     group = reserved[0].group
     keys = label_keys or list(reserved[0].expected)
     out = []
-    ftrain, ftest = [features(c) for c in tuning], [features(c) for c in reserved]
+    cache = _Cache(tuning, reserved)
     for key in keys:
         kind = reserved[0].kinds.get(key, "decision")
         ys_train = [c.expected[key] for c in tuning]
@@ -512,12 +961,14 @@ def audit(tuning, reserved, label_keys=None, max_labels=6):
         if is_label:
             if len(set(ys_test)) < 2:
                 continue
-            out += _label_rows(group, key, list(zip(ftrain, ys_train)), list(zip(ftest, ys_test)))
+            out += _label_rows(group, key, list(zip(cache.atrain, ys_train)), list(zip(cache.atest, ys_test)), cache)
             continue
-        if kind == "refs" and any("," in c.expected[key] or not c.expected[key] for c in tuning + reserved):
-            continue   # a list of varying length: selecting by its size would condition on the answer
-        train = [c for c in (candidates(x, key) for x in tuning) if c]
-        test = [c for c in (candidates(x, key) for x in reserved) if c]
+        if _is_list(tuning + reserved, key):
+            if lists:
+                out += _list_rows(group, key, tuning, reserved)
+            continue
+        train = [c for c in (_memo("candidates", x, key) for x in tuning) if c]
+        test = [c for c in (_memo("candidates", x, key) for x in reserved) if c]
         if len(test) >= max(10, len(reserved) // 4) and train:
             out += _value_rows(group, key, train, test)
     return out
@@ -525,9 +976,145 @@ def audit(tuning, reserved, label_keys=None, max_labels=6):
 
 def classify(tuning, reserved, label, group):
     """Rows for a binary split of pooled cases, e.g. _gap control vs positive case."""
-    train = [(features(c), label(c)) for c in tuning]
-    test = [(features(c), label(c)) for c in reserved]
-    return _label_rows(group, "control vs positive", train, test)
+    cache = _Cache(tuning, reserved)
+    train = list(zip(cache.atrain, [label(c) for c in tuning]))
+    test = list(zip(cache.atest, [label(c) for c in reserved]))
+    return _label_rows(group, "control vs positive", train, test, cache)
+
+
+# --- full answers ----------------------------------------------------------------------------
+
+def _case_feats(case, question):
+    f = _memo("features", case)
+    return f if question else no_question(f)
+
+
+def _gate(cases, test, question=False):
+    """A case-level stump for ``test(case)`` (e.g. "the answer is UNKNOWN"), or None if it never holds."""
+    ys = [bool(test(c)) for c in cases]
+    if not any(ys):
+        return None
+    if all(ys):
+        return lambda c: True
+    predict, _ = fit_stump([(_case_feats(c, question), y) for c, y in zip(cases, ys)])
+    return lambda c: predict(_case_feats(c, question))
+
+
+_ABSENT = ("UNKNOWN", "NONE", "")
+
+
+def _field_predictors(tuning, key, max_labels=6, question=False):
+    """Shortcut predictors for one field: [(name, fit)], fit(cases) -> predict(case) -> string.
+    Predictors read only the records and the question; a copied value or list is first gated by
+    a stump that predicts an absent answer (UNKNOWN, NONE or an empty list)."""
+    kind = tuning[0].kinds.get(key, "decision")
+    ys = [c.expected[key] for c in tuning]
+    if kind == "decision" or (kind == "computed" and len(set(ys)) <= max_labels):
+        def label_fit(fitter):
+            def fit(cases):
+                predict, _ = fitter([(_case_feats(c, question), c.expected[key]) for c in cases])
+                return lambda c: predict(_case_feats(c, question))
+            return fit
+        return [("stump", label_fit(fit_stump)), ("logistic", label_fit(fit_logistic)),
+                ("boost", label_fit(fit_boost))]
+
+    def gated(fit_value):
+        def fit(cases):
+            absent = _gate(cases, lambda c: c.expected[key] in _ABSENT, question)
+            common = Counter(c.expected[key] for c in cases if c.expected[key] in _ABSENT).most_common(1)
+            value = fit_value([c for c in cases if c.expected[key] not in _ABSENT])
+
+            def predict(c):
+                if absent is not None and absent(c):
+                    return common[0][0]
+                return value(c) if value else ""
+            return predict
+        return fit
+
+    if _is_list(tuning, key):
+        def list_fit(name):
+            def fit(cases):
+                if not cases:
+                    return None
+                return _list_predictor(cases, key, name, question)[0]
+            return fit
+        return [(f"per-record {n}", gated(list_fit(n))) for n in LIST_LEARNERS]
+    if kind == "names":
+        def names_fit(cases):
+            if not cases:
+                return None
+            shape_of = shape(cases[0].expected[key].split(",")[0]) or ""
+            prefix = shape_of.strip("<>")
+
+            def first_id(text):
+                m = re.search(rf"(?<![\w-]){prefix}-[0-9a-f]{{6}}(?![\w-])", text)
+                return m[0] if m else None
+            rows = [(f, first_id(t) in set(c.expected[key].split(",")))
+                    for c in cases for (_, f), t in zip(_record_feats(c, question), c.records)]
+            predict, _ = fit_logistic(rows, epochs=8)
+
+            def fn(c):
+                picked = {first_id(t) for (_, f), t in zip(_record_feats(c, question), c.records) if predict(f)}
+                picked -= {None}
+                picked -= question_ids(c)
+                return ",".join(sorted(picked))
+            return fn
+        return [("per-record logistic", gated(names_fit))]
+    if kind in ("fact", "refs"):
+        like = next((p for p in (candidate_pattern(c, key) for c in tuning) if p), None)
+        if like is None:
+            common = Counter(ys).most_common(1)[0][0]
+            return [("constant", lambda cases: (lambda c: common))]
+
+        def value_fit(fitter):
+            def fit(cases):
+                train = [_strip_cands(x, question) for x in (_memo("candidates", c, key) for c in cases) if x]
+                if not train:
+                    return None
+                top, _ = fitter(train)
+                if top is None:
+                    return None
+
+                def predict(c):
+                    cands = _strip_cands(_memo("candidates", c, key, like), question)
+                    return _choose(top(cands)) if cands else "UNKNOWN"
+                return predict
+            return fit
+        return [("rank rule", gated(value_fit(fit_rank_rule))), ("ranker", gated(value_fit(fit_ranker))),
+                ("boosted ranker", gated(value_fit(fit_boost_ranker)))]
+    common = Counter(ys).most_common(1)[0][0]
+    return [("constant", lambda cases: (lambda c: common))]
+
+
+def full_answer(tuning, reserved, assess, group=None, field_bases=None, question=False):
+    """Whole answers assembled from the best shortcut predictor of each field, then graded.
+
+    Each field's predictor is chosen on the tuning cases (fit on one half, scored on the other)
+    and refitted on all of them. ``assess(case, answer)`` returns (correct, grounded). The base
+    is the smallest base rate among the critical fields (``field_bases``: field -> base): a
+    whole answer cannot be right more often than its least predictable field."""
+    group = group or reserved[0].group
+    half = len(tuning) // 2
+    fit_a, score_a = tuning[:half], tuning[half:]
+    answers = [dict() for _ in reserved]
+    chosen = {}
+    for key in reserved[0].expected:
+        options = _field_predictors(tuning, key, question=question)
+        best = max(options, key=lambda o: (sum(str(o[1](fit_a)(c)) == c.expected[key] for c in score_a), o[0])) \
+            if len(options) > 1 else options[0]
+        predict = best[1](tuning)
+        chosen[key] = best[0]
+        for a, c in zip(answers, reserved):
+            a[key] = str(predict(c))
+    graded = [assess(c, a) for c, a in zip(reserved, answers)]
+    base = min(field_bases.values()) if field_bases else 0.0
+    detail = ", ".join(f"{k}: {v}" for k, v in chosen.items())
+    n = len(reserved)
+    tag = f"{QUESTION}: " if question else ""
+    return [Row(group, "full answer", f"{tag}correct, best predictor per field", sum(c for c, _ in graded) / n,
+                base, 0.0, n, detail),
+            Row(group, "full answer", f"{tag}correct and grounded, best predictor per field",
+                sum(c and g for c, g in graded) / n, base, 0.0, n, detail)]
 
 
 def pair_diff(a, b):
@@ -541,6 +1128,18 @@ def pair_diff(a, b):
             changed = [j for j in range(max(len(fx), len(fy))) if fx[j:j + 1] != fy[j:j + 1]]
             out.append((i, changed))
     return out
+
+
+def text_diff(a, b):
+    """Lines of two rendered prompts that differ, as (removed, added) lists (difflib)."""
+    import difflib
+    la, lb = a.splitlines(), b.splitlines()
+    removed, added = [], []
+    for line in difflib.unified_diff(la, lb, lineterm="", n=0):
+        if line.startswith(("---", "+++", "@@")):
+            continue
+        (removed if line.startswith("-") else added).append(line[1:])
+    return removed, added
 
 
 def table(rows):

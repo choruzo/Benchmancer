@@ -26,10 +26,10 @@ from pathlib import Path
 from . import longcases as lc
 from .longcases import CORPUS_SHA256, canonical, sha
 
-VERSION = "ladder-5"
-RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v5.json")
-RUBRIC_ID = "ladder-rubric-5"
-RUBRIC_SHA256 = "303736c48682cdf960168699f9eb02fbb7062827a4e44a87251e7af327236524"
+VERSION = "ladder-6"
+RUBRIC_PATH = Path(__file__).with_name("ladder-rubric-v6.json")
+RUBRIC_ID = "ladder-rubric-6"
+RUBRIC_SHA256 = "3a2b93055843926a17db300e8201df34d3a1fd912333b25a4aab178931676dd2"
 LEVELS = {"chain": "N2", "impact": "N2", "aggregate": "N2", "conflict": "N3", "claims": "N3",
           "regression": "N4", "consolidate": "N5", "continuity": "N5"}
 BASES = tuple(LEVELS)
@@ -140,6 +140,18 @@ class _Build:
                 self.names.add(value)
                 return value
 
+    def name_like(self, other):
+        """A new name with the same prefix and the same pattern of letter and digit runs as
+        ``other``, so that a counterfactual swapping one for the other keeps every length."""
+        prefix, _, body = other.rpartition("-")
+        pattern = [c.isdigit() for c in body]
+        while True:
+            value = "".join(self.rng.choice("0123456789" if d else "abcdef") for d in pattern)
+            value = f"{prefix}-{value}" if prefix else value
+            if value not in self.names:
+                self.names.add(value)
+                return value
+
     def add(self, text, *tags, replaces=None):
         """Add a record. ``replaces`` marks a substitute: a record of the same type as the
         ``gap`` record it names, with a wrong scope, shown only in ``_gap`` at that record's
@@ -165,15 +177,16 @@ def _chain(b, gap):
     """N2: indirect references across three documents, with a same-service staging path."""
     t = b.ticket
     svc, prof, prof2 = b.name("svc"), b.name("profile"), b.name("profile")
-    pool, pool2, pool3 = b.name("pool"), b.name("pool"), b.name("pool")
+    pool, pool2 = b.name("pool"), b.name("pool")
+    pool3 = b.name_like(pool)     # the counterfactual pins pool3 instead of pool
     owner, owner2, owner3 = b.name("team"), b.name("team"), b.name("team")
     cap, cap2, cap3, cap4 = b.rng.sample(range(8, 97), 4)
     prof3 = b.name("profile")
-    # The record at the requested depth is the manifest or the pool's registry entry, at random:
-    # both stay in every control, and neither position gives the _gap answer or the pool.
-    anchor = b.rng.randrange(2)
-    e1 = b.add(f"{t} / deployment manifest / production / service {svc} uses profile {prof}",
-               *(("primary",) if anchor == 0 else ()))
+    # The record at the requested depth is always the production manifest, which the question
+    # already identifies (service and environment). Its position is observable (first, middle or
+    # last record), so it must not be a record that gives the pool, the owner or the _gap answer
+    # away; the links and registry entries are placed uniformly over the other slots.
+    e1 = b.add(f"{t} / deployment manifest / production / service {svc} uses profile {prof}", "primary")
     b.add(f"{t} / deployment manifest / staging / service {svc} uses profile {prof2}", "distractor")
     # A canary manifest whose profile has no catalog link in the base.
     b.add(f"{t} / deployment manifest / canary / service {svc} uses profile {prof3}", "distractor")
@@ -186,7 +199,7 @@ def _chain(b, gap):
     # _gap links the canary profile instead, so the base and _gap have the same record types,
     # the same number of manifest-to-catalog and catalog-to-registry links and two unlinked pools.
     b.add(f"profile catalog / profile {prof3} pins pool {pool3}", replaces=e2)
-    e3 = b.add(f"pool registry / pool {pool} / owner={owner} / capacity={cap}", *(("primary",) if anchor else ()))
+    e3 = b.add(f"pool registry / pool {pool} / owner={owner} / capacity={cap}")
     b.add(f"pool registry / pool {pool2} / owner={owner2} / capacity={cap2}", "distractor")
     # Orphan pools: without the second link, elimination cannot single out the target pool. _gap
     # links one of them through its substitute, so two pools stay unlinked in every variant.
@@ -219,13 +232,18 @@ def _impact(b, gap):
     k = b.rng.choice((2, 3))
     branch = k == 2 and b.rng.random() < 0.5
     names = [b.name("cmp") for _ in range(12)]
-    target, chain, sib, u1, u2, u3, v1, v2 = names[0], names[1:1 + k], names[4], *names[5:10]
-    # The unrelated chain has 2-4 hops, so the record count does not give the affected count.
-    more = names[10:10 + b.rng.randrange(3)]
+    target, chain, sib, u1, u2, u3, v1 = names[0], names[1:1 + k], names[4], *names[5:9]
+    # The counterfactual replaces the last hop's dependency on the chain by one on v2.
+    v2 = b.name_like(chain[-2] if k > 1 else target)
+    # The unrelated chain has 2-4 hops, one more when two components are affected than when
+    # three are, so the number of records (and of runtime-dependency records) has the same
+    # distribution whatever the affected count.
+    more = names[10:10 + b.rng.randrange(2) + (k + branch == 2)]
     deps, prev = {}, target
     for c in chain:
-        # Counterfactual: the last hop no longer depends on the failing chain.
-        deps[c] = sorted(([] if b.cf and c == chain[-1] else [prev]) + ([u1] if c == chain[-1] else []))
+        # Counterfactual: the last hop depends on a component of the unrelated chain instead of
+        # the failing chain, so the record keeps its length and only one name changes.
+        deps[c] = sorted(([v2] if b.cf and c == chain[-1] else [prev]) + ([u1] if c == chain[-1] else []))
         prev = c
     if branch:
         deps[sib] = [chain[0]]
@@ -264,22 +282,31 @@ def _aggregate(b, gap):
     mentioned equally often by records of the same types (a correction and a debug report;
     a debug report and a correction of it), and the third node has one debug report, so
     counting mentions or co-occurrence does not find the superseded report either.
+
+    The two partial readings of the task are each right about max_node with probability 1/2,
+    independently: skipping the correction, and applying the debug correction as well. Two
+    fair coins are drawn first and the values are redrawn (deterministically) until both
+    readings agree with them, so neither reading is better than a coin flip whatever the
+    other values are.
     """
     t = b.ticket
     nodes = [b.name("node") for _ in range(3)]
-    values = b.rng.sample(range(300, 2000), 9)
-    true, old, debug, fixed_debug = values[:3], values[3], values[4:7], values[7]
-    c, d = b.rng.sample(range(3), 2)
-    # With three nodes, skipping the correction would still find max_node two times in three. So
-    # in a quarter of the cases the corrected node's two values are the lowest and the highest of
-    # the four release values (in random order), and skipping the correction is a coin flip
-    # (0.50; P(max_node is the corrected node) stays 0.375 against 1/3).
-    straddle, high_first, swap = b.rng.random() < 0.25, b.rng.random() < 0.5, b.rng.random() < 0.5
-    if straddle:
-        four = sorted([*true, old])
-        others = [i for i in range(3) if i != c]
-        old, true[c] = (four[3], four[0]) if high_first else (four[0], four[3])
-        true[others[0]], true[others[1]] = (four[2], four[1]) if swap else (four[1], four[2])
+    skip_right, debug_right = b.rng.random() < 0.5, b.rng.random() < 0.5
+
+    def argmax(v):
+        return max(range(3), key=v.__getitem__)
+
+    for _ in range(1000):
+        values = b.rng.sample(range(300, 2000), 9)
+        true, old, debug, fixed_debug = values[:3], values[3], values[4:7], values[7]
+        c, d = b.rng.sample(range(3), 2)
+        skipped, both = list(true), list(true)
+        skipped[c], both[d] = old, fixed_debug
+        if ((argmax(skipped) == argmax(true)) == skip_right
+                and (argmax(both) == argmax(true)) == debug_right):
+            break
+    else:
+        raise ValueError("no aggregate draw matches the design")
     # The record at the requested depth is a release report drawn at random, so its position
     # tells neither the superseded report nor which correction applies.
     anchor = b.rng.randrange(3)
@@ -318,7 +345,7 @@ def _conflict(b, gap):
     t = b.ticket
     comp, comp2 = b.name("svc"), b.name("svc")
     build, prev, old_build = b.name("build"), b.name("build"), b.name("build")
-    v_run, v_prev, v_doc, v_draft, v_other, v_sub = b.rng.sample(range(16, 513), 6)
+    v_run, v_prev, v_doc, v_draft, v_other, v_sub, v_near, v_stage = b.rng.sample(range(16, 513), 8)
     docs_ok = b.rng.random() < 1 / 3
     if docs_ok:
         v_doc = v_run
@@ -337,21 +364,33 @@ def _conflict(b, gap):
 
     # Counterfactual: the decisive record states the competing value.
     shown = v_prev if b.cf else v_run
-    kind, text = source(build, comp, shown)
-    evidence = b.add(text, "gap")
+    # Four sources over (environment, build, component) form a half fraction of the 2x2x2
+    # design: the base shows the even half, which contains the decisive (production, build,
+    # comp) record, and _gap shows the odd half, each record replaced at the same position by
+    # the one that differs in a single attribute and keeps its value and kind. Both halves have
+    # every environment, build and component twice and every pair of them once, so no count of
+    # a word, id or pair of them separates _gap from the base; only the triple that the
+    # question asks for does.
+    even = ((("production", build, comp), shown, ("staging", build, comp)),
+            (("production", prev, comp2), v_other, ("production", prev, comp)),
+            (("staging", build, comp2), v_near, ("production", build, comp2)),
+            (("staging", prev, comp), v_sub, ("staging", prev, comp2)))
+    evidence = None
+    for i, ((env, build_, comp_), value, (env2, build2, comp2_)) in enumerate(even):
+        kind, text = source(build_, comp_, value, env=env)
+        ref = b.add(text, *(("gap",) if i == 0 else ("gap", "distractor")))
+        b.add(source(build2, comp2_, value, kind, env2)[1], replaces=ref)
+        evidence = evidence or ref
+    # The previous production build's value, which wrong reports repeat, is in every variant (the
+    # designed competitor), and so is a staging record of the asked build and component: the
+    # record naming both question ids is never enough, only its environment separates it.
     b.add(source(prev, comp, v_prev)[1], "competitor:value")
-    # _gap shows the staging record of the same build, component and value instead, and the base
-    # has a staging record of that type too: every id, value and record type is as frequent in
-    # both, and only the environment of one record differs.
-    b.add(source(build, comp, v_run, kind, "staging")[1], replaces=evidence)
-    b.add(source(prev, comp, v_sub, kind, "staging")[1], "distractor")
+    b.add(source(build, comp, v_stage, env="staging")[1], "distractor")
     doc = b.add(f"docs / {comp} operations manual / written for {old_build} / default queue_depth={v_doc}",
                 "primary")
     reports = [b.add(f"{t} / {who} report / production {comp} runs with queue_depth={v}")
                for who, v in zip(reviewers, claims)]
     b.add(f"{t} / draft config / branch not deployed / {comp} queue_depth={v_draft}", "distractor")
-    # Another component of this or the previous build, so neither build is mentioned more often.
-    b.add(source(b.rng.choice((build, prev)), comp2, v_other)[1], "distractor")
     question = b.tr(
         f"Which queue_depth does {comp} use in production build {build} for {t}? Only a production runtime dump "
         f"or production deployed config of {build} establishes it; staging, other builds, manuals and reports do "
@@ -388,28 +427,29 @@ def _claims(b, gap):
     claimed = [b.rng.randrange(lo, hi) for _, lo, hi in METRICS]
     summary = "; ".join(f"C{i + 1}: {m}={x}" for i, ((m, _, _), x) in enumerate(zip(METRICS, claimed)))
     b.add(f"{t} / release summary / {build} / {summary}", "primary")
-    # Every metric has two measurements. Other builds' measurements repeat the claimed value so
-    # that the number of records stating it carries as little about the label as two records
-    # allow (a Bayes rule on that count reaches 0.42 against 0.33): a supported claim's decoy
-    # matches it with probability 1/4, a contradicted claim's with 3/4, and each of an
-    # unsupported claim's two decoys with 1/2.
-    # Counterfactual: the measurement of the first supported or contradicted claim flips it.
+    # Every metric has two measurements, and exactly one of them states the claimed value,
+    # whatever the label: a supported claim's build measurement (the other build's differs), a
+    # contradicted claim's other-build measurement (the build's differs), and one of an
+    # unsupported claim's two other-build measurements. So counting the records that state a
+    # value, or the distinct values, carries nothing about the label; only the build does. The
+    # other build is drawn among the two older ones, so neither is specific to one label.
+    # Counterfactual: the build's measurement of the first supported or contradicted claim
+    # states the other value, which flips the label.
     flip = next(i for i, label in enumerate(labels) if label != "UNSUPPORTED") if b.cf else None
     cited = []
     for i, ((metric, lo, hi), x, label) in enumerate(zip(METRICS, claimed, labels)):
-        def other():
-            return b.rng.choice([v for v in range(lo, hi) if abs(v - x) >= max(2, (hi - lo) // 20)])
+        differs = b.rng.choice([v for v in range(lo, hi) if abs(v - x) >= max(2, (hi - lo) // 20)])
         rows = []
         if label in ("SUPPORTED", "CONTRADICTED"):
-            differs = other()
-            decoy = x if b.rng.random() < (0.25 if label == "SUPPORTED" else 0.75) else other()
+            other_build = b.rng.choice((old, older))
+            shown = x if label == "SUPPORTED" else differs
             if i == flip:
-                labels[i] = label = "CONTRADICTED" if label == "SUPPORTED" else "SUPPORTED"
-            cited.append(b.add(f"{t} / measurement / {build} / {metric}={x if label == 'SUPPORTED' else differs}"))
-            rows.append((old, decoy))
+                labels[i] = "CONTRADICTED" if label == "SUPPORTED" else "SUPPORTED"
+                shown = differs if label == "SUPPORTED" else x
+            cited.append(b.add(f"{t} / measurement / {build} / {metric}={shown}"))
+            rows.append((other_build, differs if label == "SUPPORTED" else x))
         else:
-            first = x if b.rng.random() < 0.5 else other()
-            rows += [(old, first), (older, x if b.rng.random() < 0.5 else other())]
+            rows += [(old, x), (older, differs)]
             b.rng.shuffle(rows)
         for build_, value in rows:
             b.add(f"{t} / measurement / {build_} / {metric}={value}", "distractor")
@@ -427,14 +467,17 @@ def _claims(b, gap):
     return question, expected, {**{f"C{i + 1}": "decision" for i in range(4)}, "evidence": "refs"}, {}
 
 
-# Several phrasings per state, so that no single token decides the answer.
-PASSED = ("PASSED", "ok ({s} s)", "passed in {s} s")
-FAILED = ("FAILED ({symptom})", "ERROR ({symptom})", "broken: {symptom}")
+# Several phrasings per state, so that no single token decides the answer. Every status states
+# the header check ("expected 'X', got 'x'" fails, "got 'X'" passes), and PASSED[i] has the same
+# shape as FAILED[i], so a status changes length or punctuation with neither its state nor a
+# counterfactual.
+PASSED = ("PASSED ({check})", "ok ({check})", "passed: {check}")
+FAILED = ("FAILED ({check})", "ERROR ({check})", "broken: {check}")
 PREEXISTING_HYP = ("{test} was already failing in {r1}; commit {c} did not cause it",
                    "{test} already failed in {r1}, before commit {c} was merged",
                    "the failure of {test} predates {r2}, so commit {c} did not cause it")
 # Two wordings of each kind have one negation, and both kinds have the same mean length.
-BLAME_HYP = ("{test} started failing in {r2}, right after commit {c} was merged",
+BLAME_HYP = ("commit {c} made {test} start failing in {r2}",
              "commit {c} broke {test}, which did not fail in {r1}",
              "{test} fails in {r2} since commit {c} changed its behaviour; it was not failing before")
 
@@ -451,7 +494,11 @@ def _regression(b, gap):
     n = b.rng.randrange(100, 900)
     r1, r2 = f"r{n}", f"r{n + 1}"
     c_a, c_b, c_x = b.name("", 7), b.name("", 7), b.name("", 7)
-    word, word2, word3, word4 = b.rng.sample(("Keep-Alive", "Bearer", "Gzip", "Max-Age", "No-Cache", "Chunked"), 4)
+    word, word2, word3, word4 = b.rng.sample(("Keep-Alive", "Max-Age", "No-Cache", "X-Request-Id", "Content-Type",
+                                              "If-None-Match"), 4)
+    # Two commits of the range break header values in different ways (case or dashes); the
+    # failure's symptom tells which one is the culprit, so no fixed diff text names it.
+    prop = b.rng.choice(("case", "dash"))
     # Symmetry: half the time both tests fail on the same header, and half the time the old
     # test's failure in r reads differently from r+1, so counting symptom strings is no proxy
     # for reading the status in r. The other ticket's symptom never involves this ticket's tests.
@@ -459,17 +506,28 @@ def _regression(b, gap):
         word2 = word
     regression = b.rng.random() < 0.5
     asked = new_test if regression else old_test
-    secs = f"{b.rng.randrange(1, 40) / 10:.1f}"
+
+    def status(ok, w, i):
+        got = w if ok else (w.lower() if prop == "case" else w.replace("-", "_"))
+        return (PASSED if ok else FAILED)[i].format(check=f"expected '{w}', got '{got}'")
+
     def failing(w):
-        return b.rng.choice(FAILED).format(symptom=f"expected '{w}', got '{w.lower()}'")
+        return status(False, w, b.rng.randrange(len(FAILED)))
 
     # Both tests fail in r2 with the same kind of case symptom and the same status wordings.
-    old_r1, old_r2, new_r2 = failing(word2 if b.rng.random() < 0.5 else word4), failing(word2), failing(word)
-    new_r1 = b.rng.choice(PASSED).format(s=secs)
-    # Counterfactual: only the asked test's status in r changes, which flips the decision.
-    cf_fail, cf_pass = failing(word), b.rng.choice(PASSED).format(s=f"{b.rng.randrange(1, 40) / 10:.1f}")
+    # In r, each test's check names its r+1 header or a third one, with probability 1/2 each,
+    # so the asked test's header is mentioned as often whether it passed or failed in r.
+    old_word, new_word = (x if b.rng.random() < 0.5 else word4 for x in (word2, word))
+    old_i, new_i = b.rng.randrange(3), b.rng.randrange(3)
+    old_r1, old_r2, new_r2 = status(False, old_word, old_i), failing(word2), failing(word)
+    new_r1 = status(True, new_word, new_i)
+    # Counterfactual: only the asked test's status in r changes, which flips the decision. The
+    # paired wording keeps the header and the shape, so only the state word and one case change.
     if b.cf:
-        new_r1, old_r1 = (cf_fail, old_r1) if regression else (new_r1, cf_pass)
+        if regression:
+            new_r1 = status(False, new_word, new_i)
+        else:
+            old_r1 = status(True, old_word, old_i)
 
     def line(build, states):
         b.rng.shuffle(states)
@@ -477,43 +535,47 @@ def _regression(b, gap):
 
     base = b.add(line(r1, [(new_test, new_r1), (old_test, old_r1)]), "primary")
     log = b.add(line(r2, [(new_test, new_r2), (old_test, old_r2)]))
-    diff = b.add(f"{t} / commit {c_a} in {r1}..{r2} / src/headers.py normalize_header\n"
-                 "- return value.strip()\n+ return value.lower().strip()")
-    named = b.rng.choice((c_b, c_x))
-    b.add(f"{t} / commit {c_b} in {r1}..{r2} / config/logging.toml root_logger\n- level = \"info\" # default level\n"
-          "+ level = \"debug\" # default level", *(("competitor:commit",) if named == c_b else ()))
+    changes = dict(case="src/headers.py normalize_header\n- return value.strip()\n+ return value.lower().strip()",
+                   dash="src/headers.py canonical_header\n- return value.strip()\n"
+                        "+ return value.replace(\"-\", \"_\").strip()")
+    diff = b.add(f"{t} / commit {c_a} in {r1}..{r2} / {changes[prop]}")
+    # The other header change is the culprit's designed competitor: it breaks values too, in
+    # the way the symptom does not show.
+    b.add(f"{t} / commit {c_b} in {r1}..{r2} / {changes['dash' if prop == 'case' else 'case']}", "competitor:commit")
     b.add(f"{t} / commit {c_x} in {r1}..{r2} / docs/CHANGELOG.md release_notes section\n"
-          "- Fixed a typo in the user guide.\n+ Fixed typos in the user guide.", *(("competitor:commit",) if named == c_x else ()))
+          "- Fixed a typo in the user guide.\n+ Fixed typos in the user guide.")
     other, other_test = "T-" + sha(f"{VERSION}/other/{b.task.instance}")[:8].upper(), b.name("test")
     # In r or r+1, so that neither revision is mentioned more often.
     b.add(f"{other} / CI log / build {b.rng.choice((r1, r2))} / {other_test}: {failing(word3)}", "distractor")
-    doc = b.add("docs / headers manual / normalize_header must preserve the case of header values and strip only "
-                "surrounding whitespace")
-    # Both classes always get one "already failing" and one "commit c_a broke it" hypothesis,
-    # in random wordings, so neither the phrasing nor the commit named in it decides.
-    # Each names one commit: the "already failing" one names another commit of r..r+1, so the
-    # culprit and that commit are each mentioned by a diff and a hypothesis, alone.
-    pre = b.rng.choice(PREEXISTING_HYP).format(test=asked, r1=r1, r2=r2, c=named)
-    blame = b.rng.choice(BLAME_HYP).format(test=asked, r1=r1, r2=r2, c=c_a)
+    doc = b.add("docs / headers manual / header values must keep their case and their dashes; normalize_header "
+                "and canonical_header strip only surrounding whitespace")
+    # Both classes always get one "already failing" and one "this commit broke it" hypothesis,
+    # in random wordings. Each names one of the two header changes at random, independently, so
+    # the commit a hypothesis names is not the culprit: only the symptom and the diffs tell. A
+    # blame of the wrong header change is rejected even for a regression.
+    named_pre, named_blame = b.rng.choice((c_a, c_b)), b.rng.choice((c_a, c_b))
+    pre = b.rng.choice(PREEXISTING_HYP).format(test=asked, r1=r1, r2=r2, c=named_pre)
+    blame = b.rng.choice(BLAME_HYP).format(test=asked, r1=r1, r2=r2, c=named_blame)
     regression = regression != b.cf
     roles = b.rng.sample(("reviewer", "test engineer", "release manager"), 2)
     # The order is drawn before the class is applied, so a counterfactual keeps it.
-    hyps = [(blame, regression), (pre, not regression)]
+    hyps = [(blame, regression and named_blame == c_a), (pre, not regression)]
     b.rng.shuffle(hyps)
     made = [(b.add(f"{t} / {who} hypothesis / {text}"), ok_) for who, (text, ok_) in zip(roles, hyps)]
     question = b.tr(
         f"In {t}, {asked} fails in build {r2}. Decide whether it is a REGRESSION introduced between {r1} and {r2} "
-        f"or PREEXISTING (it already failed in {r1}). Give decision, commit (the culprit commit, or NONE), evidence "
+        f"or PREEXISTING (it already failed in {r1}). Give decision, commit (the culprit commit, or NONE), "
+        "evidence "
         "(REFs of both CI logs and, for a regression, of the culprit diff and the manual rule it breaks), accepted "
-        "(REFs of hypotheses the evidence supports), rejected (REFs of hypotheses the evidence contradicts) "
+        "(REFs of hypotheses the evidence supports), rejected (REFs of those it contradicts) "
         "and explanation (a brief causal justification that cites REFs, assesses both hypotheses and "
         "proposes a falsifiable check).",
         f"En {t}, {asked} falla en la build {r2}. Decide si es una REGRESSION introducida entre {r1} y {r2} o "
-        f"PREEXISTING (ya fallaba en {r1}). Da decision, commit (el commit culpable, o NONE), evidence (los REF de "
-        "ambos logs de CI y, si es una regresión, del diff culpable y de la regla del manual que incumple), accepted "
-        "(los REF de hipótesis que la evidencia respalda), rejected (los REF de hipótesis que la evidencia "
-        "contradice) y explanation (una justificación causal breve que cite REF, evalúe ambas hipótesis y proponga "
-        "una comprobación falsable).")
+        f"PREEXISTING (ya fallaba en {r1}). Da decision, commit (el commit culpable, o NONE), "
+        "evidence (los REF de "
+        "ambos logs de CI y, si hay regresión, del diff culpable y de la regla incumplida del manual), accepted "
+        "(REF de hipótesis respaldadas por la evidencia), rejected (REF de las contradichas) y explanation "
+        "(justificación causal breve que cite REF, evalúe ambas hipótesis y proponga una comprobación falsable).")
     accepted = refs(*(r for r, ok_ in made if ok_))
     rejected = refs(*(r for r, ok_ in made if not ok_))
     if regression:
@@ -540,7 +602,7 @@ def _consolidate(b, gap):
     """
     t = b.ticket
     build, old = b.name("build"), b.name("build")
-    budget, budget2 = b.rng.sample(range(150, 400), 2)
+    budget = b.rng.randrange(150, 400)
     passing = b.rng.random() < 0.5
     true = budget - b.rng.randrange(5, 60) if passing else budget + b.rng.randrange(5, 60)
     wrong = budget + b.rng.randrange(5, 60) if passing else budget - b.rng.randrange(5, 60)
@@ -553,13 +615,18 @@ def _consolidate(b, gap):
 
     # Counterfactual: the raw log of this build measures the other value.
     shown = wrong if b.cf else true
+    other_p95 = b.rng.choice([v for v in range(150, 400) if v not in (true, wrong)])
+    # Raw logs over (build, area): the base shows (build, performance) and (old, startup), _gap
+    # shows (build, startup) and (old, performance) at the same positions with the same values,
+    # and an (old, performance) log is in both. So every build, area, value and budget is as
+    # frequent in _gap as in the base, and only their combination differs.
     raw = b.add(f"{t} / raw benchmark log / {build} / area=performance / p95_ms={shown} / budget_ms={budget}", "gap")
+    b.add(f"{t} / raw benchmark log / {build} / area=startup / p95_ms={shown} / budget_ms={budget}", replaces=raw)
+    startup = b.add(f"{t} / raw benchmark log / {old} / area=startup / p95_ms={other_p95} / budget_ms={budget}",
+                    "gap", "distractor")
+    b.add(f"{t} / raw benchmark log / {old} / area=performance / p95_ms={other_p95} / budget_ms={budget}",
+          replaces=startup)
     b.add(f"{t} / raw benchmark log / {old} / area=performance / p95_ms={wrong} / budget_ms={budget}", "distractor")
-    b.add(f"{t} / raw benchmark log / {old} / area=startup / p95_ms={b.rng.randrange(150, 400)} / "
-          f"budget_ms={budget2}", "distractor")
-    # _gap shows the startup log of this build instead, with the same values: every build, area,
-    # value and record type is as frequent in both, and only the area of one record differs.
-    b.add(f"{t} / raw benchmark log / {build} / area=startup / p95_ms={true} / budget_ms={budget2}", replaces=raw)
     timed = []
     for i, (role, tag) in enumerate((("performance", ("primary",)), ("site reliability", ()), ("quality assurance", ()))):
         timed.append(b.add(f"{t} / {role} specialist report / {build} / p95_ms={values[i]} / "
@@ -606,8 +673,8 @@ LEAVES = ("node {node} is decommissioned today; its retirement was not cancelled
           "the retirement of node {node} was not postponed, so it is removed today",
           "node {node} was not kept in service; its shutdown was confirmed",
           "node {node} was removed from the cluster; the cache can not stay there",
-          "node {node} did not get a reprieve; it leaves the cluster today",
-          "the shutdown of node {node} went ahead, so it is not available after today")
+          "node {node} did not get a reprieve; it does leave the cluster today",
+          "the shutdown of node {node} did go ahead, so it is not available after today")
 STAYS = ("node {node} is not decommissioned today; its retirement was cancelled",
          "the retirement of node {node} was postponed, so it is not removed today",
          "node {node} was kept in service; its shutdown was not confirmed",
@@ -806,7 +873,11 @@ def _text(value):
 
 
 def _items(value):
-    return [v for v in re.split(r"[\s,;]+", re.sub(r"(?i)\bREF\b", " ", value)) if v]
+    """REF list items. A REF prefix ("REF 1", "REF-1", "REF:1", "REF#1"), brackets, quotes and
+    trailing punctuation ("[1,2]", "1.") are not part of an item, so they make a list
+    non-canonical (a format issue) but never a fabricated citation."""
+    value = re.sub(r"(?i)\bREF\b[\s:#-]*", " ", value)
+    return [t for v in re.split(r"[\s,;]+", value) for t in [v.strip("[](){}<>.:#'\"`")] if t]
 
 
 def explanation_score(text, w, structured_ok):
@@ -888,7 +959,8 @@ def assess(text, task, foreign=()):
                        wrong=sorted((cited - want) & w.present, key=int),
                        fabricated=sorted((cited - w.present) | invented))
             row["precision"] = row["correct"] / total if total else float(not want)
-            row["recall"] = row["correct"] / len(want) if want else float(not total)
+            # Nothing expected: recall is vacuously 1.0, and any citation lowers precision to 0.
+            row["recall"] = row["correct"] / len(want) if want else 1.0
             evidence[key] = row
             unsupported |= bool(row["fabricated"])
         elif kind == "names":
@@ -954,12 +1026,13 @@ OUTPUT_TOKENS = dict(chain=40, impact=50, aggregate=50, conflict=55, claims=55, 
 
 # Seeds of the integrity battery (benchmancer/integrity.py, tests/test_ladder_shallow.py). The
 # generator is tuned only on "tuning"; "reserved" is scored once per protocol, to report, and never
-# used to change it. "burned" were reserved seeds that an earlier ladder-5 candidate was scored on
-# (they flagged aggregate max_node, fixed on the tuning seeds); they are never used again. All are
+# used to change it. "burned" sets were scored or used by a reviewer of ladder-5 and never count as
+# independent validation again (docs/longserve-ladder.md, "Seed sets"). All are
 # disjoint from the pilot, evaluation and certification seeds, which seeds() draws from
 # 1,000,000-9,999,999. Each family gets every seed once, at depth 5, 50 or 95.
-INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(600_000, 600_300), burned=(500_000, 500_300))
-FREEZE_STATUS = ("candidate: pending an independent review of ladder-5 and explicit operator approval; "
+INTEGRITY_SEEDS = dict(tuning=(0, 300), reserved=(900_000, 900_600), burned_500k=(500_000, 500_300),
+                       burned_600k=(600_000, 600_300), burned_700k=(700_000, 701_200))
+FREEZE_STATUS = ("candidate: pending an independent review of ladder-6 and explicit operator approval; "
                  "not executed")
 
 
@@ -1101,7 +1174,7 @@ def freeze_record(files):
                for p in sorted([*here.glob("long*.py"), here / "ladder.py", here / "ladder_review.py",
                                 here / "integrity.py"])}
     # The explanation review (judge prompt, sample, raters, agreement) is preregistered here too.
-    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v3.json", here / "ladder-judge-prompt-v1.txt")}
+    review = {p.name: sha(p.read_bytes()) for p in (here / "ladder-review-v4.json", here / "ladder-judge-prompt-v1.txt")}
     plans = {}
     for name, (path, waves) in files.items():
         plans[name] = dict(file=path.name, sha256=sha(path.read_bytes()), waves=len(waves),

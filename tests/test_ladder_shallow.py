@@ -36,7 +36,13 @@ from benchmancer import ladder as L
 ROOT = Path(__file__).resolve().parents[1]
 REPORT = ROOT / "docs" / "longserve-ladder-integrity.md"
 DEPTHS = (5, 50, 95)
+# Symmetry limits: |P(true > competitor) - 0.5| pooled over depths, and per depth (about a third of
+# the cases each, so a wider band); total variation of record types.
 SYMMETRY_LIMIT = 0.1
+SYMMETRY_DEPTH_LIMIT = 0.15
+# Development gate on the tuning seeds (operator decision for ladder-6): every gated rule within
+# base + 0.08, so that the reserved run (limit base + 0.15) is not tuned to its edge.
+TUNING_LIMIT = 0.08
 
 
 def case(w):
@@ -445,6 +451,187 @@ def _(c):
     return ("A" if len(parts) > 1 and re.search(r"\b(not|no)\b", parts[1]) else "C") == c.expected["option"]
 
 
+# --- ladder-6 review (of ladder-5) (reviewer scripts hand.py, aggbig.py, pos.py, chaingap.py, gap.py) -----
+
+def _agg_parts(c):
+    """(ref, node, value) lists of release reports, debug reports and corrections; a correction
+    also carries the report type it supersedes. Lists are in prompt order."""
+    rel = [(ref, m[1], int(m[2])) for ref, m in find(c, r"/ release node report / (\S+) / used_mib=(\d+)")]
+    dbg = [(ref, m[1], int(m[2])) for ref, m in find(c, r"/ debug node report / (\S+) / used_mib=(\d+)")]
+    cor = [(ref, m[1], int(m[2]), m[3]) for ref, m in
+           find(c, r"/ correction / (\S+) / used_mib=(\d+) / supersedes the (release|debug) node report")]
+    return rel, dbg, cor
+
+
+def _in_prompt_order(c, items):
+    index = {ref: i for i, ref in enumerate(c.refs)}
+    return sorted(items, key=lambda x: index[x[0]])
+
+
+def _argmax_node(values):
+    return max(values.items(), key=lambda kv: kv[1])[0]
+
+
+for _name, _how in (
+        ("apply every correction, of a release or a debug report (ladder-6 review I2)",
+         lambda c, r, d, k: _argmax_node({**{n: v for _, n, v in r}, **{x[1]: x[2] for x in k}})),
+        ("argmax over release reports and every correction",
+         lambda c, r, d, k: max(r + [x[:3] for x in k], key=lambda x: x[2])[1]),
+        ("last value per node in prompt order, any record type",
+         lambda c, r, d, k: _argmax_node({n: v for _, n, v in _in_prompt_order(c, r + d + [x[:3] for x in k])})),
+        ("largest mean per node over every record",
+         lambda c, r, d, k: max({n for _, n, _ in r}, key=lambda n: (
+             sum(v for _, m, v in r + d + [x[:3] for x in k] if m == n)
+             / sum(1 for _, m, _ in r + d + [x[:3] for x in k] if m == n), n))),
+        ("skip the release correction, apply the debug one",
+         lambda c, r, d, k: _argmax_node({**{n: v for _, n, v in r}, **{x[1]: x[2] for x in k if x[3] == "debug"}}))):
+    @rule("aggregate", "max_node", _name)
+    def _(c, how=_how):
+        r, d, cor = _agg_parts(c)
+        return how(c, r, d, cor) == c.expected["max_node"]
+
+
+@rule("aggregate", "total", "release values with every correction applied, release or debug")
+def _(c):
+    r, d, cor = _agg_parts(c)
+    return str(sum({**{n: v for _, n, v in r}, **{x[1]: x[2] for x in cor}}.values())) == c.expected["total"]
+
+
+def _superseded_rule(pick):
+    def fn(c):
+        r, d, cor = _agg_parts(c)
+        cands = [x for x in r if any(x[1] == y[1] for y in cor)]
+        if not cands:
+            return None
+        chosen = pick(cands, r, cor, c)
+        if isinstance(chosen, list):     # a uniform pick among several
+            return sum(x[0] == c.expected["superseded"] for x in chosen) / len(chosen)
+        return chosen[0] == c.expected["superseded"]
+    return fn
+
+
+def _extreme(cands, r, cor, c, middle=False):
+    vals = sorted(v for *_, v in r)
+    targets = {vals[len(vals) // 2]} if middle else {vals[0], vals[-1]}
+    hit = [x for x in cands if x[2] in targets]
+    return hit[0] if len(hit) == 1 else cands
+
+
+def _correction_of(x, cor):
+    return next(y for y in cor if y[1] == x[1])
+
+
+for _name, _pick in (
+        ("corrected node's release report with an extreme release value", _extreme),
+        ("corrected node's release report with the middle release value",
+         lambda cands, r, cor, c: _extreme(cands, r, cor, c, middle=True)),
+        ("corrected node whose correction is closest to its release value",
+         lambda cands, r, cor, c: min(cands, key=lambda x: abs(x[2] - _correction_of(x, cor)[2]))),
+        ("corrected node whose correction is farthest from its release value",
+         lambda cands, r, cor, c: max(cands, key=lambda x: abs(x[2] - _correction_of(x, cor)[2]))),
+        ("corrected node's release report with the lowest REF", lambda cands, *a: min(cands, key=lambda x: int(x[0]))),
+        ("corrected node's release report with the highest REF", lambda cands, *a: max(cands, key=lambda x: int(x[0]))),
+        ("corrected node's release report adjacent in REF order to its correction",
+         lambda cands, r, cor, c: min(cands, key=lambda x: abs(int(x[0]) - int(_correction_of(x, cor)[0]))))):
+    rule("aggregate", "superseded", _name)(_superseded_rule(_pick))
+
+
+def _asked_symptoms(c):
+    t, test, logs = _regression_logs(c)
+    (_, old), (_, new) = logs
+    return test, old[2], new[2]
+
+
+@rule("regression", "decision", "PREEXISTING iff the asked test's r+1 header appears in the r log",
+      _count_label("decision"))
+def _(c):
+    test, old, new = _asked_symptoms(c)
+    s = _symptom(new, test)
+    return ("PREEXISTING" if s and f"'{s}'" in old else "REGRESSION") == c.expected["decision"]
+
+
+@rule("regression", "decision", "PREEXISTING iff both tests share the r+1 header", _count_label("decision"))
+def _(c):
+    test, old, new = _asked_symptoms(c)
+    other = [x for x in re.findall(r"test-[0-9a-f]{6}", new) if x != test]
+    if not other:
+        return None
+    return ("PREEXISTING" if _symptom(new, test) == _symptom(new, other[0]) else "REGRESSION") == c.expected["decision"]
+
+
+def _hypotheses(c):
+    return [(p, ref, text) for p, ref, text in zip(c.positions, c.refs, c.records) if "hypothesis" in text]
+
+
+@rule("regression", "accepted", "the longer hypothesis")
+def _(c):
+    return max(_hypotheses(c), key=lambda h: (len(h[2]), h[1]))[1] == c.expected["accepted"]
+
+
+@rule("regression", "accepted", "the hypothesis with a negation, when exactly one has one")
+def _(c):
+    neg = [ref for _, ref, text in _hypotheses(c) if re.search(r"\bnot\b", text)]
+    return neg[0] == c.expected["accepted"] if len(neg) == 1 else None
+
+
+def _turns(c):
+    t = ticket(c)
+    news = next(x for x in c.records if x.startswith(t) and "session turn 3" in x)
+    plan = next(x for x in c.records if x.startswith(t) and "session turn 2" in x)
+    return news, plan
+
+
+_LEAVE = (r"is decommissioned today|was not postponed|was not kept in service|was removed from the cluster|"
+          r"did not get a reprieve|did go ahead")
+
+
+@rule("continuity", "option", "C iff the news says the node leaves (decision ignored)", _count_label("option"))
+def _(c):
+    news, _ = _turns(c)
+    return ("C" if re.search(_LEAVE, news) else "A") == c.expected["option"]
+
+
+@rule("continuity", "option", "C iff the decision moves the cache off the node (news ignored)",
+      _count_label("option"))
+def _(c):
+    _, plan = _turns(c)
+    return ("C" if "off node" in plan else "A") == c.expected["option"]
+
+
+@rule("continuity", "option", "C iff (negation in the first clause of the news) XOR (decision moves off)",
+      _count_label("option"))
+def _(c):
+    news, plan = _turns(c)
+    first = re.split(r"[;,]", news.split(" / ")[-1])[0]
+    return ("C" if bool(re.search(r"\bnot\b|n't", first)) ^ ("off node" in plan) else "A") == c.expected["option"]
+
+
+def _claim_base(cs):
+    labels = Counter(c.expected[f"C{i}"] for c in cs for i in range(1, 5))
+    return labels.most_common(1)[0][1] / sum(labels.values())
+
+
+@rule("claims", "per claim", "label by how many measurements state the claimed value, build ignored",
+      _claim_base)
+def _(c):
+    hits = 0
+    for i, (metric, x) in enumerate(_claims(c)):
+        n = sum(1 for _, m in find(c, rf"measurement / build-\w+ / {metric}=(\d+)") if m[1] == x)
+        hits += {0: "CONTRADICTED", 1: "SUPPORTED"}.get(n, "UNSUPPORTED") == c.expected[f"C{i + 1}"]
+    return hits / len(_claims(c))
+
+
+@rule("chain", "pool", "the positional record's pool if it is a registry entry, else a uniform linked pool "
+                       "(ladder-6 review I1)")
+def _(c):
+    i = I.positional(c)
+    text = c.records[i]
+    linked = [m[1] for _, m in find(c, r"pins pool (pool-[0-9a-f]{6})")]
+    if "pool registry" in text:
+        return re.search(r"pool (pool-[0-9a-f]{6})", text)[1] == c.expected["pool"]
+    return sum(p == c.expected["pool"] for p in linked) / len(linked) if linked else 0.0
+
+
 def _claims_count_rule(fit, score):
     """Lookup: (number of measurements of the claim's metric) -> most frequent label."""
     def items(cs):
@@ -490,6 +677,37 @@ def gap_rules(family, fit, score):
                 for c, y in zip(score, label))
         out.append(I.Row("chain+_gap", "decision", "review rule: INSUFFICIENT iff fewer catalog links than manifests",
                          s / len(label), base, 0.5, len(label)))
+    # ladder-6 review B1: one word counted (the _gap substitute changed the environment or area).
+    word = dict(conflict="staging", consolidate="area=startup", chain="pins pool")[family]
+    counts = sorted({sum(x.count(word) for x in c.records) for c in fit})
+    for th in counts[1:]:
+        s = sum((sum(x.count(word) for x in c.records) >= th) == y for c, y in zip(score, label))
+        out.append(I.Row(f"{family}+_gap", "decision", f"review rule: INSUFFICIENT iff '{word}' occurs >= {th} times",
+                         max(s, len(label) - s) / len(label), base, 0.5, len(label)))
+    if family == "chain":
+        def unlinked(c):
+            # ladder-6 review I1: is the entity of the record at the observable position linked?
+            text = c.records[I.positional(c)]
+            catalog = [x for x in c.records if x.startswith("profile catalog")]
+            m = re.search(r"pool (pool-[0-9a-f]{6})", text) if "pool registry" in text else \
+                re.search(r"profile (profile-[0-9a-f]{6})", text)
+            return not any(m[1] in x for x in catalog) if m else False
+        s = sum(unlinked(c) == y for c, y in zip(score, label))
+        # Since ladder-6 the record at the observable position is always the production manifest,
+        # which the question names anyway, so this rule is the intended first-hop check.
+        out.append(I.Row("chain+_gap", "decision", "review rule: sanity (intended reasoning, ladder-6 review I1): "
+                         "INSUFFICIENT iff the positional record's entity has no catalog link",
+                         s / len(label), 1.0, 0.5, len(label)))
+
+        def manifest_unlinked(c):
+            svc = re.search(r"svc-[0-9a-f]{6}", c.question)[0]
+            prof = re.search(rf"deployment manifest / production / service {svc} uses profile (profile-[0-9a-f]{{6}})",
+                             "\n".join(c.records))[1]
+            return not any(x.startswith(f"profile catalog / profile {prof} ") for x in c.records)
+        s = sum(manifest_unlinked(c) == y for c, y in zip(score, label))
+        out.append(I.Row("chain+_gap", "decision", "review rule: sanity (intended reasoning): INSUFFICIENT iff the "
+                         "production manifest named by the question has no catalog link",
+                         s / len(label), 1.0, 0.5, len(label)))
     if family == "consolidate":
         def unresolved(c):
             build = re.search(r"build-[0-9a-f]{6}", c.question)[0]
@@ -503,14 +721,15 @@ def gap_rules(family, fit, score):
 
 # --- symmetry ------------------------------------------------------------------------------
 
-def symmetry(family, which):
+def symmetry(family, which, depth=None):
     """[(field, feature, statistic, value, n)] comparing the true value of a copied answer with its
     designed competitor (the value or REF of the records tagged "competitor:<field>"). For
     every numeric surface feature of integrity.candidates, the statistic is P(true > competitor)
     + P(tie) / 2, 0.5 when the true value's rank is uniform; for the record types the true value
     and the competitor come from, it is the total variation distance of the two distributions."""
     out = []
-    cs = cases(family, which)
+    cs = [c for c in cases(family, which) if depth is None or c.depth == depth]
+    where = "all depths" if depth is None else f"depth {depth}"
     for key in cs[0].kinds:
         pairs, n = [], 0
         for c in cs:
@@ -529,32 +748,97 @@ def symmetry(family, which):
         for name in names:
             auc = sum(sum((tf.get(name, 0) > f.get(name, 0)) + 0.5 * (tf.get(name, 0) == f.get(name, 0))
                           for f in rivals) / len(rivals) for tf, rivals in pairs) / len(pairs)
-            out.append((key, name, "P(true > competitor)", auc, len(pairs)))
+            out.append((key, name, f"P(true > competitor), {where}", auc, len(pairs)))
 
-        def types(f):
-            return tuple(sorted(k.split(":", 1)[1].split()[-1] for k in f if k.startswith("type:")))
-        t, d = Counter(types(tf) for tf, _ in pairs), Counter()
-        for _, rivals in pairs:
-            for f in rivals:
-                d[types(f)] += 1 / len(rivals)
-        tv = sum(abs(t[v] - d[v]) for v in set(t) | set(d)) / 2 / len(pairs)
-        out.append((key, "record types", "total variation", tv, len(pairs)))
+        # Record types that state the value: for each type, the share of cases in which it
+        # states the true value minus the (rival-averaged) share in which it states a rival.
+        kinds_ = {k for tf, rivals in pairs for f in [tf, *rivals] for k in f if k.startswith("type:")}
+        diff = max((abs(sum(bool(tf.get(k)) for tf, _ in pairs)
+                        - sum(sum(bool(f.get(k)) for f in rivals) / len(rivals) for _, rivals in pairs))
+                    / len(pairs), k) for k in kinds_) if kinds_ else (0.0, "")
+        out.append((key, f"record types ({diff[1][5:]})", f"largest type share difference, {where}", diff[0],
+                    len(pairs)))
+    return out
+
+
+def symmetry_all(family, which):
+    """Pooled and per-depth symmetry rows."""
+    return [x for d in (None, *DEPTHS) for x in symmetry(family, which, d)]
+
+
+_COUNTS = ("c", "seg", "kvs", "t", "n", "qrec", "Q", "NQ", "idf", "qidf", "kvmax", "kvdistinct", "words",
+           "fields", "lines", "share", "maxfreq", "agree", "distinct")
+
+
+def gap_symmetry(base, which, support=0.1):
+    """_gap control vs positive case on every frequency or count feature (token, field and
+    key=word counts, record counts and lengths): P(_gap count > positive count) + P(tie) / 2,
+    pooled and per depth, for features present in at least ``support`` of the cases."""
+    out = []
+    for depth in (None, *DEPTHS):
+        pos = [I._memo("features", c) for c in cases(base, which) if depth is None or c.depth == depth]
+        gap = [I._memo("features", c) for c in cases(base + "_gap", which) if depth is None or c.depth == depth]
+        names = Counter(k for x in pos + gap for k, v in x.items() if v and k.split(":", 1)[0] in _COUNTS)
+        where = "all depths" if depth is None else f"depth {depth}"
+        for name, df in sorted(names.items()):
+            if df < support * (len(pos) + len(gap)):
+                continue
+            a, b = sorted(x.get(name, 0) for x in gap), [x.get(name, 0) for x in pos]
+            auc = sum(sum(v > w for w in b) + 0.5 * sum(v == w for w in b) for v in a) / (len(a) * len(b))
+            out.append((f"{base}+_gap", name, f"P(_gap > positive), {where}", auc, len(a) + len(b)))
     return out
 
 
 def asymmetric(x):
+    """Over the symmetry limit (pooled) or the per-depth limit. Question-overlap features (a
+    record naming the question's ids) are the intended retrieval and are reported only."""
     key, feature, stat, value, n = x
-    return value > SYMMETRY_LIMIT if stat == "total variation" else abs(value - 0.5) > SYMMETRY_LIMIT
+    # Per depth: at least 0.15, wider when the depth has few cases (three standard errors of a
+    # proportion, 1.5 / sqrt(n)).
+    limit = SYMMETRY_LIMIT if stat.endswith("all depths") else max(SYMMETRY_DEPTH_LIMIT, 1.5 / n ** 0.5)
+    if stat.startswith("largest type share"):
+        return value > limit
+    base = feature.split(":", 1)[0]
+    if I.VALUE_FAMILY.get(base) == I.QUESTION or I.FAMILY_OF.get(base) == I.QUESTION:
+        return False
+    return abs(value - 0.5) > limit
 
 
 # --- the battery ---------------------------------------------------------------------------
 
-def battery(fit="tuning", score="reserved"):
+def _assess(c, answer):
+    """Grade an assembled shortcut answer; explained families get a generic cited explanation."""
+    import json
+    w = W(c)
+    if w.task.base in L.EXPLAINED:
+        cited = [x for k in ("evidence", "accepted", "rejected") for x in answer.get(k, "").split(",") if x]
+        answer = dict(answer, explanation="The decision follows from the cited records of this ticket and build: "
+                      + ", ".join(f"REF {x}" for x in cited) + ". Check: rerun the test on the build.")
+    r = L.assess(json.dumps(answer), w)
+    return r["correct"], r["grounded"]
+
+
+def _field_bases(cs):
+    """Base rate of each critical field: most frequent label, or 0.5 for a copied or computed
+    value (its designed competitor). REF lists are justification, not critical fields."""
+    out = {}
+    for key, kind in cs[0].kinds.items():
+        if kind == "refs":
+            continue
+        ys = Counter(c.expected[key] for c in cs)
+        out[key] = ys.most_common(1)[0][1] / len(cs) if kind == "decision" else 0.5
+    return out
+
+
+def battery(fit="tuning", score="reserved", full=True, question_full=True):
     rows = []
     for family in L.FAMILIES:
         a, b = cases(family, fit), cases(family, score)
         rows += I.audit(list(a), list(b))
         rows += family_rules(family, a, b)
+        if full and family in L.BASES:
+            for q in ((False, True) if question_full else (False,)):
+                rows += I.full_answer(list(a), list(b), _assess, field_bases=_field_bases(b), question=q)
     for base in L.GAPPED:
         a = list(cases(base, fit)) + list(cases(base + "_gap", fit))
         b = list(cases(base, score)) + list(cases(base + "_gap", score))
@@ -563,6 +847,9 @@ def battery(fit="tuning", score="reserved"):
         rows += I.audit(a, b, label_keys=["decision"])
         rows += I.classify(a, b, lambda c: W(c).task.control == "gap", f"{base}+_gap")
         rows += gap_rules(base, a, b)
+        if full:
+            for q in ((False, True) if question_full else (False,)):
+                rows += I.full_answer(a, b, _assess, group=f"{base}+_gap", field_bases=_field_bases(b), question=q)
         for x in a + b:
             x.group = W(x).task.family
     return rows
@@ -585,7 +872,7 @@ class ShallowBatteryTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        cls.rows = battery("tuning-fit", "tuning-score")
+        cls.rows = battery("tuning-fit", "tuning-score", question_full=False)
 
     def test_every_rule_family_and_review_rule_is_covered(self):
         rules = {r.rule.split(":")[0] for r in self.rows}
@@ -602,18 +889,24 @@ class ShallowBatteryTests(unittest.TestCase):
 
     def test_no_rule_beats_the_base_rate(self):
         over = [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail)
-                for r in self.rows if gated(r)]
+                for r in self.rows if gated(r, TUNING_LIMIT)]
         self.assertEqual(over, [])
 
     def test_gap_controls_are_not_separable_from_positive_cases(self):
         for r in self.rows:
             if r.field == "control vs positive":
-                self.assertLessEqual(r.score, 0.5 + I.LIMIT, (r.group, r.rule, r.detail))
+                self.assertLessEqual(r.score, 0.5 + TUNING_LIMIT, (r.group, r.rule, r.detail))
+        bad = [x for base in L.GAPPED for x in gap_symmetry(base, "tuning") if asymmetric(x)]
+        self.assertEqual(bad, [])
+
+    def test_full_answers_are_covered(self):
+        groups = {r.group for r in self.rows if r.field == "full answer"}
+        self.assertEqual(groups, set(L.BASES) | {f"{b}+_gap" for b in L.GAPPED})
 
     def test_true_values_look_like_their_competitors(self):
         checked, bad = set(), []
         for family in L.FAMILIES:
-            for x in symmetry(family, "tuning"):
+            for x in symmetry_all(family, "tuning"):
                 checked.add((L.Task(family, 1, 50).base, x[0]))
                 if not family.endswith("_plain") and asymmetric(x):
                     bad.append((family, *x))
@@ -684,38 +977,120 @@ class CounterfactualTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             L.world(L.Task("chain_gap", 1, 50), counterfactual=True)
 
+    def test_rendered_prompts_differ_only_in_the_decisive_record(self):
+        """The whole rendered prompt (system, background filler, records, question) of a pair is
+        identical except for one line, the decisive record's, with the word codec; ids and
+        wordings swapped by a counterfactual have the same letter, digit and space runs, so the
+        filler does not move. With a server tokenizer two different ids or numbers can still
+        differ by a few tokens, and the filler by as many (documented limitation)."""
+        import tempfile
+        from benchmancer import longcases as lc
+        from tests.test_longcases import fixtures
+        with tempfile.TemporaryDirectory() as tmp:
+            corpus = fixtures(Path(tmp) / "corpus")
+            scope = L._RENDER.__globals__
+            original = scope["scenario"]
 
-def gated(r):
-    """_plain removes the decoys by design, so shallow rules are expected to solve it: its rows
-    are reported, not gated. The sanity row measures the intended reasoning."""
-    return r.over and not r.group.endswith("_plain") and not r.rule.startswith("review rule: sanity")
+            def render(task, cf):
+                scope["scenario"] = lambda t, facts=None: (lambda w: (w.prefix, w.records, "", w.question,
+                                                                     w.expected))(L.world(t, counterfactual=cf))
+                try:
+                    item = lc.Renderer.prepare(L.Renderer(corpus, L.WordCodec()), task, 8192, 512)
+                finally:
+                    scope["scenario"] = original
+                return "\n".join(m["content"] for m in item.messages)
+
+            for base in L.BASES:
+                for seed in range(10):
+                    for depth in DEPTHS:
+                        task = L.Task(base, seed, depth)
+                        a, b = render(task, False), render(task, True)
+                        removed, added = I.text_diff(a, b)
+                        self.assertEqual((len(removed), len(added)), (1, 1), (task, removed, added))
+                        rows = {r["ref"]: r["text"] for r in L.world(task).rows}
+                        (changed,), = [[ref for ref in rows if rows[ref] in removed[0]]]
+                        self.assertIn(rows[changed], removed[0])
+                        codec = L.WordCodec()
+                        self.assertEqual(len(codec.text(a)), len(codec.text(b)), task)
 
 
-def report(rows, sym, fit, score):
+JUSTIFICATION = ("evidence", "accepted", "rejected")
+
+
+def gated(r, margin=I.LIMIT):
+    """Rows that invalidate a main task when over base + margin: critical fields (decisions,
+    copied or computed values, labels), full answers and control-vs-positive splits of base
+    families and of _gap pooled with them. Reported, not gated: _plain (it removes the decoys by
+    design, so shallow rules are expected to solve it), sanity rows (the intended reasoning),
+    question-overlap rows (matching the question's ids to records is the intended retrieval of
+    every family) and the REF lists evidence, accepted and rejected (justification; covered by
+    the grounded full answer)."""
+    if r.group.endswith("_plain") or r.field in JUSTIFICATION:
+        return False
+    if r.rule.startswith(("review rule: sanity", I.QUESTION)):
+        return False
+    return r.over_by(margin)
+
+
+SEED_SETS = (
+    ("tuning", "0-299", "development of every protocol; fit for the battery", "tuning only, never validation"),
+    ("burned_500k", "500000-500299", "ladder-5 reserved set 1, scored once; flagged aggregate", "burned"),
+    ("burned_600k", "600000-600299", "ladder-5 reserved set 2, scored once", "burned"),
+    ("burned_700k", "700000-701199", "ladder-5 independent review (reviewer's fresh seeds)", "burned"),
+    ("reserved", "900000-900599", "ladder-6 reserved set, scored once for this report", "validation of ladder-6"),
+)
+
+
+def report(rows, sym, gsym, fit, score):
+    named = sorted({(r.group.split("+")[0].replace("_plain", "").replace("_gap", ""), r.rule)
+                    for r in rows if r.rule.startswith("review rule")})
+    full = [r for r in rows if r.field == "full answer"]
     lines = [f"# LS-03 integrity report (`{L.VERSION}`)", "",
-             f"Generated by `python3 -m tests.test_ladder_shallow`. Rules and learners are fitted on the "
+             f"Generated by `python3 -m tests.test_ladder_shallow --write`. Rules and learners are fitted on the "
              f"{fit} seeds and scored on the {score} seeds {L.INTEGRITY_SEEDS.get(score, '')}, depths 5, 50 and 95. "
              "Score is the share of seeds solved (or expected accuracy for uniform picks), 95% CI is the "
              "Wilson interval, base is the base rate of the field (most frequent label, or 0.5 for a copied "
              "value with a designed competitor, see docs/longserve-ladder.md), chance is one over the number "
-             "of labels or candidates. The limit is base + 0.15; passing it is not proof that no shortcut "
-             "exists.", "", "## Best rule per field and rule family", "", I.table(sorted(summary(rows),
-             key=lambda r: (r.group, r.field, r.rule))), "", "## Symmetry (true value vs designed competitors)",
-             "", "| Family | Field | Feature | Statistic | Value | n |", "|---|---|---|---|---|---|"]
+             "of labels or candidates. The gate is base + 0.15 on this set (base + 0.08 on the tuning seeds "
+             "during development); passing it is not proof that no shortcut exists.", "",
+             "Rows of `_plain` groups are reported and not gated: `_plain` removes the decoys by design. "
+             "Rows of base families and of `<family>+_gap` (the control pooled with its positive cases) are "
+             "gated. `sanity` rows measure the intended reasoning.", "",
+             f"Review rules ported from earlier reviews: {len(named)} distinct (family, rule) pairs.", "",
+             "## Seed sets", "", "| Set | Seeds | Use | Status |", "|---|---|---|---|"]
+    lines += [f"| `{a}` | {b} | {c} | {d} |" for a, b, c, d in SEED_SETS]
+    lines += ["", "## Over the gate", ""]
+    over = [r for r in rows if gated(r)]
+    lines += [I.table(over) if over else "None.", "", "## Full answers (best shortcut predictor per field)", "",
+              I.table(full), "", "## Best rule per field and rule family", "",
+              I.table(sorted(summary(rows), key=lambda r: (r.group, r.field, r.rule))), "",
+              "## Symmetry (true value vs designed competitors, pooled and per depth)", "",
+              "| Family | Field | Feature | Statistic | Value | n |", "|---|---|---|---|---|---|"]
     lines += [f"| `{f}` | {k} | {feat} | {stat} | {v:.3f} | {n} |" for f, k, feat, stat, v, n in sym]
+    worst = sorted(gsym, key=lambda x: -abs(x[3] - 0.5))[:60]
+    lines += ["", "## _gap vs positive on frequency and count features (largest 60 effects)", "",
+              "| Group | Feature | Statistic | Value | n |", "|---|---|---|---|---|"]
+    lines += [f"| `{g}` | {feat} | {stat} | {v:.3f} | {n} |" for g, feat, stat, v, n in worst]
     lines += ["", "## Every rule", "", I.table(rows), ""]
     return "\n".join(lines)
 
 
 if __name__ == "__main__":
     fit, score = ("tuning-fit", "tuning-score") if "--tuning" in sys.argv else ("tuning", "reserved")
+    which = "tuning" if "--tuning" in sys.argv else score
     rows = battery(fit, score)
-    sym = [(f, *x) for f in L.FAMILIES for x in symmetry(f, "tuning" if "--tuning" in sys.argv else score)]
-    over = [r for r in rows if gated(r)]
-    print(I.table(sorted(summary(rows), key=lambda r: (r.score - r.base), reverse=True)[:40]))
-    print("over the limit:", [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in over])
+    sym = [(f, *x) for f in L.FAMILIES for x in symmetry_all(f, which)]
+    gsym = [x for base in L.GAPPED for x in gap_symmetry(base, which)]
+    margin = TUNING_LIMIT if "--tuning" in sys.argv else I.LIMIT
+    over = [r for r in rows if gated(r, margin)]
+    print(I.table(sorted([r for r in summary(rows) if not r.group.endswith("_plain")],
+                         key=lambda r: (r.score - r.base), reverse=True)[:40]))
+    print(I.table([r for r in rows if r.field == "full answer"]))
+    print("over the gate:", [(r.group, r.field, r.rule, round(r.score, 3), round(r.base, 3), r.detail) for r in over])
     print("asymmetric:", [x for x in sym if not x[0].endswith("_plain") and asymmetric(x[1:])])
+    print("gap asymmetric:", [x for x in gsym if asymmetric(x)])
     print("worst symmetry:", sorted([x for x in sym if not x[0].endswith("_plain")],
-                                    key=lambda x: -(x[4] if x[3] == "total variation" else abs(x[4] - 0.5)))[:12])
+                                    key=lambda x: -(x[4] if x[3].startswith("largest") else abs(x[4] - 0.5)))[:10])
+    print("worst gap symmetry:", sorted(gsym, key=lambda x: -abs(x[3] - 0.5))[:10])
     if "--write" in sys.argv:
-        REPORT.write_text(report(rows, sym, fit, score), encoding="utf-8")
+        REPORT.write_text(report(rows, sym, gsym, fit, score), encoding="utf-8")

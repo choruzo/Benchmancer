@@ -15,7 +15,9 @@
   change only the decisive record field, and the answer with it. The grader scores format, facts,
   decision, evidence (missing, wrong, fabricated), abstention and leaks separately.
   Fabricated non-numeric citations count in the citation total and lower precision.
-  Explanations use the pinned rubric `ladder-rubric-5`, which scores 0 unless the decision,
+  Citations are normalised (`123.`, `[123, 456]`, `REF-123`, `REF 123`), and recall is 1 when
+  no citation is expected.
+  Explanations use the pinned rubric `ladder-rubric-6`, which scores 0 unless the decision,
   the facts and at least one supporting citation are correct. Its item A6 requires 12 words
   of prose, excluding REFs, labels and generated identifiers. It measures the presence of
   prose, not its quality. `auto` is never reported without
@@ -25,15 +27,20 @@
   class distribution) are balanced between the answer and its designed competitor, and
   `_gap` substitutes share every surface pattern with a base distractor.
 - Adds `benchmancer/integrity.py`, a reusable integrity battery. It has surface feature
-  extractors, rule families (magnitude, co-occurrence, position, length, lexical n-grams,
-  negation, source types, record counts), learned baselines (stump, OR-lexicon, logistic
-  regression, logistic candidate ranker), Wilson intervals and a counterfactual diff.
+  extractors, rule families (magnitude, frequency and counts, co-occurrence, position,
+  length, lexical n-grams, negation, source types, record counts, question overlap), learned
+  baselines (stump over every threshold, OR-lexicon, logistic regression, boosted stumps,
+  k-nearest neighbours, logistic and boosted candidate rankers), exact REF-list predictors,
+  full-answer predictors, Wilson intervals and record and rendered-text diffs.
   `tests/test_ladder_shallow.py` applies it to every family, pools `_gap` with its
-  positive cases, checks true-vs-competitor symmetry, and keeps every shortcut from the
-  `ladder-2` to `ladder-5` reviews as a regression rule (68 rules). Rules are fitted on
-  tuning seeds and reported on reserved seeds, and none beats its base rate by more than
-  15 points ([report](docs/longserve-ladder-integrity.md)). Passing is not proof that no
-  shortcut exists. Earlier findings, now fixed:
+  positive cases, checks true-vs-competitor symmetry pooled and per depth and `_gap`-vs-positive
+  symmetry on every count feature, and keeps every shortcut from the
+  `ladder-2` to `ladder-6` reviews as a regression rule. Rules are fitted on
+  tuning seeds (gate base + 0.08) and scored once on the new reserved seeds 900,000–900,599
+  (gate base + 0.15): no gated row exceeds it (highest +0.09), every `_gap` count feature is
+  balanced (P = 0.500), and one per-depth symmetry statistic out of 996 crosses its band
+  ([report](docs/longserve-ladder-integrity.md)). The burned seed sets of `ladder-5` are
+  recorded and never reused. Passing is not proof that no shortcut exists. Earlier findings, now fixed:
   - `ladder-3`: the "was already failing" hypothesis and the `FAILED` status decided
     `regression`, the majority `queue_depth` value decided `conflict`, and a three-word
     lexicon decided `continuity`.
@@ -41,18 +48,24 @@
     symptom decided `regression`, and the raw log sided with the majority in
     `consolidate`. `_gap` controls were detectable by a phrase or a link count, and a
     lexicon memorised the `continuity` wordings.
+  - `ladder-5` (rejected by independent review): one word count separated `conflict_gap`
+    and `consolidate_gap` from their positives; the `chain` primary position and the
+    pool registry leaked the pool; the `aggregate` debug correction decided `max_node`;
+    the `regression` blame hypothesis always named the culprit. Its tuning and reserved
+    procedure was also found too loose.
 - `ladder render --tokenizer` prepares every wave with the server's tokenizer files,
   offline, as a prerequisite before any window. The 8K and 128K extensions are separate
   blocks, and an 8K wave that fails to prepare is skipped, not a stop.
 - Adds the hybrid explanation evaluation ([docs](docs/longserve-ladder-evaluation.md),
-  `ladder_review.py`, `ladder-review-v3.json`, `ladder-judge-prompt-v1.txt`). Deterministic
+  `ladder_review.py`, `ladder-review-v4.json`, `ladder-judge-prompt-v1.txt`). Deterministic
   fields are final. An independent judge, pinned by model, version, prompt SHA-256, rubric
   and temperature 0, gives provisional scores only. A blinded, seeded, stratified human
   sample (family × outcome × judge band) gives the definitive scores, with Krippendorff's α,
   Cohen's κ and Fleiss' κ:
   - The judge must differ from every listed evaluated model after id normalisation and by
-    lineage (family stem through an alias table, e.g. QwQ → qwen). Every evaluated model
-    needs a declared family.
+    lineage (family stem through an alias table, e.g. QwQ → qwen). Distilled, merged and
+    fine-tuned names count the base family too (`deepseek-r1-distill-qwen-32b` is both
+    deepseek and qwen). Every evaluated model needs a declared family.
   - Raters see records in REF order, so the depth is hidden.
   - Undefined agreement is reported as not estimable.
   - Human effort is estimated at 4.35 h per rater per configuration, and at most 11.6 h
@@ -63,11 +76,12 @@
 - Keeps 10 seeds per cell as an exploratory campaign. A certification subset is
   specified, not frozen: 30 disjoint seeds per cell, a Wilson lower bound ≥ 0.70 on both
   `correct` and `grounded`, and no leak anywhere in the run.
-- Versioned as `ladder-5`, outside `long*.py`. `ladder-1` to `ladder-4` were revised after
-  independent reviews, before any collection. Earlier rubrics, snapshots and the
-  `ladder-review-1` spec stay unchanged. The explanation field `gated` is now `zeroed`. v1 and LS-02 families, module digests and
+- Versioned as `ladder-6`, outside `long*.py`. `ladder-1` to `ladder-5` were revised after
+  independent reviews, before any collection. Earlier rubrics, snapshots and review
+  specs stay unchanged. The rejected `ladder-5` plan is kept in `examples/ls03/rejected/ladder-5`
+  with unchanged plan bytes and a `rejected` status. The explanation field `gated` is now `zeroed`. v1 and LS-02 families, module digests and
   receipts are unchanged. Adds a pilot and evaluation plan in [examples/ls03](examples/ls03),
-  frozen as a **candidate** pending an independent review of `ladder-5`. The
+  frozen as a **candidate** pending an independent review of `ladder-6`. The
   [physical campaign](docs/longserve-ladder-campaign.md) awaits that review and operator approval.
   No collection has been run.
 

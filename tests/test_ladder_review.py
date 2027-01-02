@@ -58,7 +58,7 @@ class SpecTests(unittest.TestCase):
         self.assertEqual(s["judge"]["temperature"], 0)
         self.assertIsNone(s["judge"]["pinned"])
         record = json.loads((ROOT / "examples/ls03/ls03-freeze.json").read_text(encoding="utf-8"))
-        self.assertEqual(record["review"]["ladder-review-v3.json"], R.SPEC_SHA256)
+        self.assertEqual(record["review"]["ladder-review-v4.json"], R.SPEC_SHA256)
         self.assertEqual(record["review"]["ladder-judge-prompt-v1.txt"], s["judge"]["prompt_sha256"])
         self.assertIn("ladder_review.py", record["modules"])
 
@@ -101,7 +101,14 @@ class JudgeTests(unittest.TestCase):
             self.assertIn("the evaluated models must be listed, each with a model_id and a model_family",
                           R.judge_problems(JUDGE, missing))
         for judge, evaluated in (("QwQ-32B", "qwen3.6-35b-a3b"), ("qwq", "Qwen3.6"), ("Mixtral-8x7B", "mistral-small"),
-                                 ("codegemma-7b", "gemini-2.5-pro"), ("CodeLlama-34B", "llama-3.1-8b")):
+                                 ("codegemma-7b", "gemini-2.5-pro"), ("CodeLlama-34B", "llama-3.1-8b"),
+                                 # Distilled, merged or base-model ids count their base families.
+                                 ("deepseek-r1-distill-qwen-32b", "Qwen3.6-35B-A3B"),
+                                 ("DeepSeek-R1-Distill-Llama-70B-Q4_K_M.gguf", "llama-3.1-8b"),
+                                 ("hermes-3-llama-3.1-8b", "llama-3.1-8b"),
+                                 ("mymodel-distilled-from-gemma", "gemma-3-27b"),
+                                 ("acme-merged-qwen-14b", "qwen3"),
+                                 ("Qwen4-35B-A3B", "deepseek-r1-distill-qwen-32b")):
             self.assertIn("judge model family matches an evaluated model",
                           R.judge_problems(dict(JUDGE, model_id=judge, model_family="unrelated"),
                                            [dict(model_id=evaluated, model_family="also-unrelated")]), judge)
