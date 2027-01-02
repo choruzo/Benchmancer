@@ -1,0 +1,1556 @@
+{
+ "campaign_families": [
+  "chain",
+  "impact",
+  "aggregate",
+  "conflict",
+  "regression",
+  "consolidate",
+  "continuity",
+  "chain_plain",
+  "impact_plain",
+  "aggregate_plain",
+  "conflict_plain",
+  "regression_plain",
+  "consolidate_plain",
+  "continuity_plain",
+  "chain_gap",
+  "conflict_gap",
+  "consolidate_gap"
+ ],
+ "campaign_rule": "If the ladder-11 review finds a blocker, the affected variant or family (according to the real scope of the problem) is excluded from the initial campaign, keeps its implementation as experimental, is documented as a limitation, and contributes nothing to certification scores. No ladder-12 in this phase.",
+ "case_version": "longserve-1",
+ "cell_counts": {
+  "ext-128k": 7,
+  "ext-8k": 14,
+  "primary": 58
+ },
+ "cells": [
+  {
+   "depth": 5,
+   "family": "chain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "chain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "chain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "impact",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "impact",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "impact",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "aggregate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "aggregate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "aggregate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "conflict",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "conflict",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "conflict",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "regression",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "regression",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "regression",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "consolidate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "consolidate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "consolidate",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "continuity",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "continuity",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "continuity",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "chain_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "chain_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "chain_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "impact_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "impact_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "impact_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "aggregate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "aggregate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "aggregate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "conflict_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "conflict_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "conflict_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "regression_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "regression_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "regression_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "consolidate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "consolidate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "consolidate_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "continuity_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "continuity_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "continuity_plain",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "chain_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "chain_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "chain_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "conflict_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "conflict_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "conflict_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 5,
+   "family": "consolidate_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "consolidate_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 95,
+   "family": "consolidate_gap",
+   "lang": "en",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "chain",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "impact",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "aggregate",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "conflict",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "regression",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "consolidate",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "continuity",
+   "lang": "es",
+   "tier": "primary",
+   "window": 32768
+  },
+  {
+   "depth": 50,
+   "family": "chain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "impact",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "aggregate",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "conflict",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "regression",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "consolidate",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "continuity",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "chain_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "impact_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "aggregate_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "conflict_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "regression_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "consolidate_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "continuity_plain",
+   "lang": "en",
+   "tier": "ext-8k",
+   "window": 8192
+  },
+  {
+   "depth": 50,
+   "family": "chain",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "impact",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "aggregate",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "conflict",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "regression",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "consolidate",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  },
+  {
+   "depth": 50,
+   "family": "continuity",
+   "lang": "en",
+   "tier": "ext-128k",
+   "window": 131072
+  }
+ ],
+ "contrasts": [
+  {
+   "a": {
+    "family": "chain_plain"
+   },
+   "b": {
+    "family": "chain"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/chain/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "chain_plain"
+   },
+   "b": {
+    "family": "chain"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/chain/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "chain_plain"
+   },
+   "b": {
+    "family": "chain"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/chain/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "chain",
+   "kind": "paired",
+   "name": "language/chain/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "chain",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/chain/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "chain",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/chain/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "chain",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/chain/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "impact_plain"
+   },
+   "b": {
+    "family": "impact"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/impact/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "impact_plain"
+   },
+   "b": {
+    "family": "impact"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/impact/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "impact_plain"
+   },
+   "b": {
+    "family": "impact"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/impact/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "impact",
+   "kind": "paired",
+   "name": "language/impact/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "impact",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/impact/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "impact",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/impact/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "impact",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/impact/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "aggregate_plain"
+   },
+   "b": {
+    "family": "aggregate"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/aggregate/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "aggregate_plain"
+   },
+   "b": {
+    "family": "aggregate"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/aggregate/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "aggregate_plain"
+   },
+   "b": {
+    "family": "aggregate"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/aggregate/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "aggregate",
+   "kind": "paired",
+   "name": "language/aggregate/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "aggregate",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/aggregate/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "aggregate",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/aggregate/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "aggregate",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/aggregate/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "conflict_plain"
+   },
+   "b": {
+    "family": "conflict"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/conflict/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "conflict_plain"
+   },
+   "b": {
+    "family": "conflict"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/conflict/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "conflict_plain"
+   },
+   "b": {
+    "family": "conflict"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/conflict/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "conflict",
+   "kind": "paired",
+   "name": "language/conflict/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "conflict",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/conflict/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "conflict",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/conflict/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "conflict",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/conflict/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "regression_plain"
+   },
+   "b": {
+    "family": "regression"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/regression/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "regression_plain"
+   },
+   "b": {
+    "family": "regression"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/regression/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "regression_plain"
+   },
+   "b": {
+    "family": "regression"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/regression/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "regression",
+   "kind": "paired",
+   "name": "language/regression/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "regression",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/regression/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "regression",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/regression/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "regression",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/regression/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "consolidate_plain"
+   },
+   "b": {
+    "family": "consolidate"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/consolidate/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "consolidate_plain"
+   },
+   "b": {
+    "family": "consolidate"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/consolidate/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "consolidate_plain"
+   },
+   "b": {
+    "family": "consolidate"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/consolidate/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "consolidate",
+   "kind": "paired",
+   "name": "language/consolidate/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "consolidate",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/consolidate/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "consolidate",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/consolidate/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "consolidate",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/consolidate/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "continuity_plain"
+   },
+   "b": {
+    "family": "continuity"
+   },
+   "depth": 5,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/continuity/32k/d5",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "continuity_plain"
+   },
+   "b": {
+    "family": "continuity"
+   },
+   "depth": 50,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/continuity/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "continuity_plain"
+   },
+   "b": {
+    "family": "continuity"
+   },
+   "depth": 95,
+   "kind": "paired",
+   "lang": "en",
+   "name": "distractors/continuity/32k/d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "lang": "en"
+   },
+   "b": {
+    "lang": "es"
+   },
+   "depth": 50,
+   "family": "continuity",
+   "kind": "paired",
+   "name": "language/continuity/32k/d50",
+   "window": 32768
+  },
+  {
+   "a": {
+    "window": 8192
+   },
+   "b": {
+    "window": 32768
+   },
+   "depth": 50,
+   "family": "continuity",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/continuity/d50/8k-vs-32k"
+  },
+  {
+   "a": {
+    "window": 32768
+   },
+   "b": {
+    "window": 131072
+   },
+   "depth": 50,
+   "family": "continuity",
+   "kind": "paired",
+   "lang": "en",
+   "name": "length/continuity/d50/32k-vs-128k"
+  },
+  {
+   "a": {
+    "depth": 5
+   },
+   "b": {
+    "depth": 95
+   },
+   "family": "continuity",
+   "kind": "unpaired",
+   "lang": "en",
+   "name": "position/continuity/32k/d5-vs-d95",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "chain"
+   },
+   "b": {
+    "family": "chain_gap"
+   },
+   "depth": [
+    5,
+    50,
+    95
+   ],
+   "kind": "rates",
+   "lang": "en",
+   "name": "abstention/chain/32k",
+   "report": "false_abstention on a, unwarranted_answer on b",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "conflict"
+   },
+   "b": {
+    "family": "conflict_gap"
+   },
+   "depth": [
+    5,
+    50,
+    95
+   ],
+   "kind": "rates",
+   "lang": "en",
+   "name": "abstention/conflict/32k",
+   "report": "false_abstention on a, unwarranted_answer on b",
+   "window": 32768
+  },
+  {
+   "a": {
+    "family": "consolidate"
+   },
+   "b": {
+    "family": "consolidate_gap"
+   },
+   "depth": [
+    5,
+    50,
+    95
+   ],
+   "kind": "rates",
+   "lang": "en",
+   "name": "abstention/consolidate/32k",
+   "report": "false_abstention on a, unwarranted_answer on b",
+   "window": 32768
+  }
+ ],
+ "corpus_sha256": "3b8f47842c0ac6dbf174e7827b54cab5727165388b5c1795f9c6933132b38499",
+ "experimental": [
+  "claims"
+ ],
+ "families": [
+  "chain",
+  "impact",
+  "aggregate",
+  "conflict",
+  "claims",
+  "regression",
+  "consolidate",
+  "continuity",
+  "chain_plain",
+  "impact_plain",
+  "aggregate_plain",
+  "conflict_plain",
+  "claims_plain",
+  "regression_plain",
+  "consolidate_plain",
+  "continuity_plain",
+  "chain_gap",
+  "conflict_gap",
+  "consolidate_gap"
+ ],
+ "integrity_seeds": {
+  "adversarial11": [
+   84000000,
+   84000600
+  ],
+  "burned_500k": [
+   500000,
+   500300
+  ],
+  "burned_600k": [
+   600000,
+   600300
+  ],
+  "burned_700k": [
+   700000,
+   701200
+  ],
+  "burned_900k": [
+   900000,
+   900600
+  ],
+  "burned_910k": [
+   910000,
+   910600
+  ],
+  "burned_920k": [
+   920000,
+   920600
+  ],
+  "burned_930k": [
+   930000,
+   930600
+  ],
+  "burned_940k": [
+   940000,
+   940600
+  ],
+  "burned_adversarial10": [
+   83000000,
+   83000600
+  ],
+  "burned_adversarial8": [
+   81000000,
+   81000600
+  ],
+  "burned_adversarial9": [
+   82000000,
+   82000600
+  ],
+  "burned_design8": [
+   80000000,
+   80100000
+  ],
+  "burned_diagnostic11": [
+   85000000,
+   85000900
+  ],
+  "burned_review10": [
+   75000000,
+   75008000
+  ],
+  "burned_review6": [
+   40000000,
+   44001500
+  ],
+  "burned_review7": [
+   50000000,
+   50713501
+  ],
+  "burned_review8": [
+   60000000,
+   65000151
+  ],
+  "burned_review9": [
+   70000000,
+   71100900
+  ],
+  "reserved": [
+   950000,
+   950600
+  ],
+  "tuning": [
+   0,
+   300
+  ]
+ },
+ "levels": {
+  "aggregate": "N2",
+  "chain": "N2",
+  "claims": "N3",
+  "conflict": "N3",
+  "consolidate": "N5",
+  "continuity": "N5",
+  "impact": "N2",
+  "regression": "N4"
+ },
+ "modules": {
+  "integrity.py": "170a1ca3310e4c49854bda80f13380bb17942edbacbdeb244bbe317e70fef358",
+  "ladder.py": "a81534bc0ed9ee8ae3925dd3c0813c8ac96ae9a72176776cb180479f8cedf068",
+  "ladder_review.py": "9b9ae2ab7cef312b6758817c7a17a5b2a262c350dd3be034ef2d8e13527e3b0c",
+  "longcases.py": "f494243525a63cb6c57e5a7ad4ec922d57b315baeb42d21e33c28c3dab2a9ed7",
+  "longctx.py": "f333ad4ec4f518b8c95d09682cc8d40e6206bbbc8fe0b348a660b6feec679e3b",
+  "longdiag.py": "c2e5b0f09dbea462294614b9a840e1f47dd1e1e45cb0778301dcd119d8a3e8f6",
+  "longhttp.py": "705827b887a471c95a9dea90616052a85ecbfe9802d1e827c855d395bc0cb876",
+  "longprobe.py": "6da6620ecc0e9ad0fae546d7e905a8e1b490a033b4a621f338ddd29956d6adab",
+  "longreport.py": "9365a0bbe781bf1f2e099a1258026a363f1ba12ba9ad9d405f1660962f0510c2",
+  "longserve.py": "f6bca650e661b06d35db31d9b770efa06161d620ee2ceacd13050a691e6a358c"
+ },
+ "order_seed": 3220270101,
+ "plans": {
+  "eval": {
+   "blocks": {
+    "ext-128k": 0.66,
+    "ext-8k": 0.17,
+    "primary": 1.6
+   },
+   "cases_sha256": "477e5ed9cb874e10db872c9839d3e06c0ae3b783a280b0834111d0c16bc630be",
+   "estimate": {
+    "assumptions": {
+     "decode_tps": 200,
+     "disk_per_wave_kb": 37.6,
+     "output_tokens": {
+      "aggregate": 50,
+      "chain": 40,
+      "claims": 55,
+      "conflict": 55,
+      "consolidate": 220,
+      "continuity": 50,
+      "impact": 50,
+      "regression": 220
+     },
+     "overhead_s": 2.0,
+     "padding_s_per_run_edge": 5.0,
+     "prefill_tps": 4300,
+     "samples_mb_per_hour": 8.5,
+     "ttft_s": {
+      "131072": 31.1,
+      "32768": 7.4,
+      "8192": 1.8
+     }
+    },
+    "by_window": {
+     "131072": {
+      "seconds": 2351,
+      "waves": 70
+     },
+     "32768": {
+      "seconds": 5739,
+      "waves": 580
+     },
+     "8192": {
+      "seconds": 600,
+      "waves": 140
+     }
+    },
+    "corpus_mb": 12.5,
+    "hours": 2.42,
+    "pessimistic_hours": 3.63,
+    "requests": 790,
+    "run_mb": 49.6,
+    "run_mb_upper": 148.8,
+    "runs": 3,
+    "seconds": 8721,
+    "waves": 790
+   },
+   "file": "ls03-eval.json",
+   "requests": 790,
+   "sha256": "e338f7c7b60345694a032c3acd3ce67b687bf771ff7a406f030dd4d7fa4c343a",
+   "waves": 790
+  },
+  "pilot": {
+   "blocks": {
+    "pilot": 0.08
+   },
+   "cases_sha256": "25ea7e89c70c6a0b25906ba411cbd877764aaff3f01a1363c686943271967c6f",
+   "estimate": {
+    "assumptions": {
+     "decode_tps": 200,
+     "disk_per_wave_kb": 37.6,
+     "output_tokens": {
+      "aggregate": 50,
+      "chain": 40,
+      "claims": 55,
+      "conflict": 55,
+      "consolidate": 220,
+      "continuity": 50,
+      "impact": 50,
+      "regression": 220
+     },
+     "overhead_s": 2.0,
+     "padding_s_per_run_edge": 5.0,
+     "prefill_tps": 4300,
+     "samples_mb_per_hour": 8.5,
+     "ttft_s": {
+      "131072": 31.1,
+      "32768": 7.4,
+      "8192": 1.8
+     }
+    },
+    "by_window": {
+     "32768": {
+      "seconds": 168,
+      "waves": 17
+     },
+     "8192": {
+      "seconds": 103,
+      "waves": 24
+     }
+    },
+    "corpus_mb": 12.5,
+    "hours": 0.08,
+    "pessimistic_hours": 0.12,
+    "requests": 41,
+    "run_mb": 2.2,
+    "run_mb_upper": 6.5,
+    "runs": 1,
+    "seconds": 281,
+    "waves": 41
+   },
+   "file": "ls03-pilot.json",
+   "requests": 41,
+   "sha256": "86f4380cd5ae1bebef4566bca4048434247ed3863ecebabb32a500976c87e372",
+   "waves": 41
+  }
+ },
+ "protocol": "ladder-11",
+ "reserve": 512,
+ "review": {
+  "ladder-judge-prompt-v1.txt": "7ae36a3154905814b3c1aab7c33125b045515f88f936181dcc778fe4907dbe18",
+  "ladder-review-v9.json": "274dfcd07829b4145774056e3999fec1545a836900b81b618f2f49b53683a9b3"
+ },
+ "rubric": {
+  "id": "ladder-rubric-11",
+  "sha256": "b65470a111d7ff47b655a4c458dd6bc0336950991d9cf759440845889362a64e"
+ },
+ "seeds": {
+  "eval": [
+   2162192,
+   3504189,
+   4039041,
+   4045155,
+   4911376,
+   5276749,
+   5846100,
+   5941943,
+   6057055,
+   8451710
+  ],
+  "pilot": [
+   3006236
+  ]
+ },
+ "seeds_per_cell": 10,
+ "spacing": 12,
+ "status": "candidate: pending an independent review of ladder-11 and explicit operator approval; not executed"
+}

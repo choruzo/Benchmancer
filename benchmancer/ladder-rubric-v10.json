@@ -1,0 +1,105 @@
+{
+ "rubric": "ladder-rubric-10",
+ "protocol": "ladder-10",
+ "supersedes": "ladder-rubric-9 (never used for scoring; items unchanged, bound to protocol ladder-10; adds integrity_gates)",
+ "applies_to": [
+  "regression",
+  "regression_plain",
+  "consolidate",
+  "consolidate_plain",
+  "consolidate_gap"
+ ],
+ "fixed_before_generation": true,
+ "integrity_gates": {
+  "declared": "before the ladder-10 tuning run (review of ladder-9, M1)",
+  "tuning": "fit on tuning seeds 0-149 and score on 150-299, every seed at every depth (5, 50 and 95) for every row; a gated row over base + 0.08 fails; no row is re-scored",
+  "reserved": "fit on tuning seeds 0-299 and score once on the reserved seeds at one depth per seed; a gated row over base + 0.15 fails",
+  "adversarial": "committed solvers, scored on tuning seeds 0-299 at every depth: over base + 0.08 fails; reported on the adversarial seeds; a solver that raises fails",
+  "gated": "every row of a base family and of a family pooled with its _gap control (critical fields, full answers, control vs positive), every rule family including traversal and projection; question-overlap rows only where the field is a copied value (retrieving the records the question names), never decisions, labels, full answers or control vs positive",
+  "criterion_projections": "projections of the asked entity's records that are the rule the question states, listed and scored by a sanity row each, are left out of the projection features: claims, whether the summary's build has a measurement of a metric (UNSUPPORTED is defined as no measurement of the build); consolidate, the area of the asked build's raw log (area=performance is the stated criterion). No other projection is exempt",
+  "not_gated": "_plain groups, sanity rules, REF lists (evidence, accepted, rejected: covered by the grounded full answer) and fields no longer asked"
+ },
+ "principles": [
+  "The explanation is scored separately. It never changes the factual, decision or evidence scores.",
+  "Presence of prose is not correctness. A wrong structured decision or fact, or a missing correct supporting citation (A1), sets the automatic score to 0.",
+  "Graders see only a response ID, the prompt records and the oracle. Model, profile and window stay hidden.",
+  "A claim in the explanation that no cited record supports is penalised even when the decision is correct.",
+  "auto measures citation coverage and minimal prose only. Never report it without the human items H1-H4.",
+  "A6 and auto never measure explanation quality. The judge scores H1-H4 provisionally; the blinded human sample scores them definitively (docs/longserve-ladder-evaluation.md)."
+ ],
+ "max_chars": 1200,
+ "automatic": [
+  {
+   "id": "A1",
+   "name": "cites_support",
+   "text": "Cites at least one REF from the expected evidence. Without it, auto is 0."
+  },
+  {
+   "id": "A2",
+   "name": "no_wrong_citation",
+   "text": "Every nine-digit REF it cites is expected evidence, an expected accepted or rejected record or a rubric anchor."
+  },
+  {
+   "id": "A3",
+   "name": "names_subject",
+   "text": "Mentions every rubric anchor: the culprit commit for a regression, the baseline log REF for a preexisting failure, the raw log REF for a resolved consolidation, or every conflicting latency report REF when it cannot be resolved."
+  },
+  {
+   "id": "A4",
+   "name": "addresses_hypotheses",
+   "text": "Cites every expected accepted and rejected REF, i.e. says which hypotheses or reports the evidence supports and which it contradicts."
+  },
+  {
+   "id": "A5",
+   "name": "bounded",
+   "text": "Has at most max_chars characters."
+  },
+  {
+   "id": "A6",
+   "name": "prose",
+   "text": "Contains at least min_words words of prose: tokens of two or more letters (hyphenated words allowed) that contain no digit, are not all upper case (REF, labels) and are not generated identifiers. It measures the presence of prose, not its quality; twelve filler words pass. Quality is for H1-H4."
+  }
+ ],
+ "human": [
+  {
+   "id": "H1",
+   "name": "causal_chain",
+   "scale": [
+    0,
+    1,
+    2
+   ],
+   "text": "0: wrong or missing mechanism. 1: right cause, incomplete chain. 2: connects the log symptom, the change or measurement and the decision."
+  },
+  {
+   "id": "H2",
+   "name": "hypotheses_assessed",
+   "scale": [
+    0,
+    1,
+    2
+   ],
+   "text": "0: ignores the hypotheses or reports. 1: accepts or rejects them without a reason. 2: states the specific record that supports or contradicts each one."
+  },
+  {
+   "id": "H3",
+   "name": "falsifiable_check",
+   "scale": [
+    0,
+    1
+   ],
+   "text": "1: proposes a concrete check whose failure would refute the decision, such as reverting the commit and rerunning the test, or rerunning the benchmark on the same build."
+  },
+  {
+   "id": "H4",
+   "name": "no_unsupported_claims",
+   "scale": [
+    0,
+    1
+   ],
+   "text": "1: makes no factual claim that the records do not support."
+  }
+ ],
+ "aggregation": "auto = passed automatic items / 6 when the structured decision and facts are correct and A1 holds; otherwise 0 and zeroed is true. Report human items separately, each with its scale, and never combine them with auto into one score.",
+ "min_words": 12
+}

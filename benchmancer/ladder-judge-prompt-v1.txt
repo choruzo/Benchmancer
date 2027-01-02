@@ -1,0 +1,30 @@
+You are grading one explanation written for a technical diagnosis task. Your score is
+provisional: humans review a blinded sample, and the structured fields were already
+scored deterministically. Do not grade the structured fields. Grade only the explanation.
+
+Use only the records below. Do not use outside knowledge. You do not know which system
+wrote the answer, and it does not matter.
+
+## Records
+{records}
+
+## Question
+{question}
+
+## Reference answer (computed from the records)
+{oracle}
+
+## Answer under review
+{answer}
+
+## Explanation under review
+{explanation}
+
+## Rubric ({rubric})
+{items}
+
+Reply with one JSON object and nothing else:
+{{"H1": 0|1|2, "H2": 0|1|2, "H3": 0|1, "H4": 0|1, "ambiguous": true|false, "rationale": "at most 60 words"}}
+
+Set "ambiguous" to true when the records allow more than one reasonable reading of the
+explanation, or when you are unsure of any item.
